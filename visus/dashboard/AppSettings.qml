@@ -1,0 +1,201 @@
+import QtQuick
+import Quickshell.Io
+
+FocusScope {
+    id: view
+    signal closed(bool goHome)
+    property var state: ({ apps: [], server: "", localInstalled: false })
+    property string dialog: ""
+    property bool localKeyRequired: false
+    property string notice: ""
+    property string action: ""
+    property int choice: 0
+    readonly property var selected: state.apps[list.currentIndex - 1] ?? null
+    readonly property bool canReset: !!selected?.profile && state.active !== selected.id
+    readonly property bool spotify: selected?.id === "spotify"
+    readonly property var choices: {
+        if (dialog === "reset") return ["cancel", "archive"]
+        const items = ["open"]
+        if (spotify && state.active !== "spotify") items.push("original")
+        if (canReset) items.push("reset")
+        return items
+    }
+
+    function call(name, payload) {
+        if (request.running) return
+        notice = ""
+        action = name
+        request.command = payload ? ["visusctl", name, JSON.stringify(payload)] : ["visusctl", name]
+        request.running = true
+    }
+    function cancel() {
+        dialog = ""
+        notice = ""
+        choice = 0
+        keys.forceActiveFocus()
+    }
+    function select(index) {
+        if (request.running || dialog || !state.apps.length) return
+        list.currentIndex = index
+        notice = ""
+        if (!index) {
+            if (state.active === "jellyfin") { notice = "Close Jellyfin first."; return }
+            dialog = "server"
+            server.text = state.server ?? ""
+            server.forceActiveFocus()
+            server.selectAll()
+        } else if (selected) {
+            dialog = "app"
+            choice = 0
+        } else notice = "Choose Videos or Music in Apps to browse local files."
+    }
+    function accept(localKey = false) {
+        if (request.running) return
+        if (localKeyRequired && !localKey && (dialog === "server" || (dialog === "reset" && choice === 1))) {
+            notice = "Press F12 on the TV keyboard to confirm"
+            return
+        }
+        if (!dialog) { select(list.currentIndex); return }
+        if (dialog === "server") {
+            const url = server.text.trim()
+            if (url && !/^https?:\/\/[a-zA-Z0-9._:\[\]-]+(\/[a-zA-Z0-9._~\/-]*)?$/.test(url)) {
+                notice = "Use http:// or https:// without credentials, query or fragment."
+                return
+            }
+            call("app.server", {url: url})
+        } else if (dialog === "app") {
+            if (choices[choice] === "reset" && canReset) { choice = 0; dialog = "reset" }
+            else if (!selected.installed) notice = "Client not installed."
+            else if (choices[choice] === "original") call("app.launch", {id: "spotify", original: true})
+            else call("app.launch", {id: selected.id})
+        } else if (choice === 1) call("app.reset", {id: selected.id, confirm: true})
+        else cancel()
+    }
+    Component.onCompleted: call("app.status")
+    Process {
+        id: request
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let result = null
+                try { result = JSON.parse(text) } catch (_) {}
+                if (!result || !Array.isArray(result.apps)) {
+                    view.notice = "Could not complete the request. Check the address and close any running client."
+                    return
+                }
+                const index = list.currentIndex
+                view.cancel()
+                view.state = result
+                list.currentIndex = Math.max(0, index)
+                if (view.action === "app.launch") view.closed(true)
+                else if (view.action === "app.server") view.notice = "Jellyfin address saved. Open Jellyfin to connect."
+                else if (view.action === "app.reset") view.notice = "Previous profile archived. Open the app to sign in again."
+            }
+        }
+    }
+    Item { id: keys; focus: true }
+    Keys.onPressed: event => {
+        event.accepted = true
+        if (event.key === Qt.Key_Home) { closed(true); return }
+        if (event.key === Qt.Key_F12 && !event.isAutoRepeat) { accept(true); return }
+        if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape ||
+            (event.key === Qt.Key_Backspace && dialog !== "server")) {
+            if (dialog) cancel()
+            else closed(false)
+        } else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key)) {
+            if (!event.isAutoRepeat) accept()
+        } else if (dialog !== "server" && !request.running) {
+            const next = event.key === Qt.Key_Down || event.key === Qt.Key_Right
+            const prev = event.key === Qt.Key_Up || event.key === Qt.Key_Left
+            if (dialog && (prev || next)) choice = Math.max(0, Math.min(choices.length - 1, choice + (next ? 1 : -1)))
+            else if (next) list.incrementCurrentIndex()
+            else if (prev) list.decrementCurrentIndex()
+        } else event.accepted = false
+    }
+
+    component Caption: Text {
+        color: "#edf5ff"
+        font.pixelSize: Appearance.px(32)
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+    }
+    Rectangle { anchors.fill: parent; color: "#060c17" }
+    MouseArea { anchors.fill: parent }
+    Glyph { x: 98; y: 80; width: 75; name: "apps"; tint: "#80dcff" }
+    Caption { x: 206; y: 74; text: "Applications"; font.pixelSize: Appearance.px(66); font.bold: true }
+    Caption {
+        x: 100; y: 190; color: "#b1c9de"
+        text: "Open a client to sign in or out, or start a fresh profile. A saved profile does not guarantee a login."
+    }
+    ListView {
+        id: list
+        x: 80; y: 265; width: 1760; height: 610; clip: true; spacing: 16
+        model: view.state.apps.length ? view.state.apps.length + 2 : 0
+        delegate: Panel {
+            required property int index
+            readonly property var app: view.state.apps[index - 1] ?? null
+            width: list.width; height: 107; scale: 1
+            highlighted: ListView.isCurrentItem && !view.dialog
+            Caption {
+                x: 38; width: 655; anchors.verticalCenter: parent.verticalCenter; font.bold: true
+                text: !index ? "Jellyfin server" : app?.name ?? "Local video & music"
+            }
+            Caption {
+                x: 700; width: 1020; anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                text: !index ? view.state.server === null ? "Check client settings" : view.state.server || "Set address" :
+                      !app ? view.state.localInstalled ? "mpv   ·   Installed" : "mpv unavailable" :
+                      !app.installed ? "Not installed" : view.state.active === app.id ? "Running" :
+                      (app.id === "jellyfin" ? "Native" : "Chrome") + (app.profile ? "   ·   Saved profile" : "   ·   Ready")
+            }
+            MouseArea { anchors.fill: parent; onClicked: view.select(index) }
+        }
+    }
+    Rectangle {
+        anchors.fill: parent; visible: !!view.dialog; color: "#da030915"
+        MouseArea { anchors.fill: parent; onClicked: view.cancel() }
+        Caption {
+            x: 190; y: 270; width: 1540; font.pixelSize: Appearance.px(54); font.bold: true
+            text: view.dialog === "server" ? "Jellyfin server" : (view.dialog === "reset" ? "Start a fresh profile for " : "") + (view.selected?.name ?? "")
+        }
+        Caption {
+            x: 190; y: 370; width: 1540; height: 148; wrapMode: Text.Wrap; color: "#b1c9de"
+            text: view.dialog === "server" ? "Only use a trusted Jellyfin server. HTTP sends data unencrypted.\nExample: https://media.example.org  ·  Clear to choose in Jellyfin." :
+                  view.dialog === "reset" ? "Your previous profile, including local sign-ins, will be archived on this TV. This will not revoke sessions on the server. Sign out in the app first to revoke access." :
+                  view.spotify && view.state.active === "spotify" ?
+                      "Spotify is open in the background. Use Stop before switching players or starting a fresh profile. Home keeps Spotify open." :
+                  view.spotify ? "Open original uses Spotify’s website without Visus navigation until you press Stop. Your sign-in stays in the same profile. Use the air mouse or phone touchpad." :
+                  "Use the account menu inside the app to sign in or out." + (view.canReset ? "\nTo start over on this TV, choose Fresh profile." : "")
+        }
+        Panel {
+            x: 190; y: 550; width: 1540; height: 110; highlighted: true; visible: view.dialog === "server"
+            TextInput {
+                id: server
+                anchors.fill: parent; anchors.margins: 28; maximumLength: 512
+                color: "white"; font.pixelSize: Appearance.px(38); clip: true; selectByMouse: true
+                onAccepted: view.accept()
+            }
+        }
+        Row {
+            x: 190; y: 550; spacing: 40; visible: view.dialog !== "server"
+            Repeater {
+                model: view.choices
+                delegate: Panel {
+                    required property int index
+                    required property string modelData
+                    width: view.choices.length === 3 ? 486 : 740; height: 110; highlighted: view.choice === index
+                    Caption {
+                        anchors.centerIn: parent
+                        text: ({open: "Open app", original: "Open original", reset: "Fresh profile",
+                                cancel: "Cancel", archive: "Archive and reset"})[parent.modelData]
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: { view.choice = index; view.accept() } }
+                }
+            }
+        }
+    }
+    Caption {
+        x: 95; y: 937; width: 1720; color: "#8deaff"
+        text: request.running ? "Working…" : view.notice || (view.dialog === "server" ? "Enter   Save      Escape   Cancel" :
+              "↑ ↓   Navigate      Enter   Select      Back   Return      Home   Dashboard")
+    }
+}

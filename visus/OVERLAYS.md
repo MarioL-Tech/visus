@@ -1,0 +1,116 @@
+# Visus overlays (API v1)
+
+Visus Core holds a single, transient overlay. The dashboard renders it in a
+Wayland overlay-layer window, independent of dashboard visibility. Passive
+notifications take no keyboard focus or pointer input, reserve no screen space
+and issue no playback commands. Explicitly focused overlays temporarily take
+keyboard focus; a player configured to pause on focus loss may pause. They are
+shown on Quickshell's default screen. Test with the NUC's actual compositor and
+players. Qt's `offscreen` plugin doesn't provide a panel backend; use a headless
+Wayland compositor for integration tests.
+
+Use the authenticated Core action endpoint, `POST /api/v1/action` with JSON.
+The examples below show the outer envelope for `show`, then just `data` for
+subsequent actions. Read `overlay.status` with `{}` after reconnecting.
+
+```json
+{"action":"overlay.show","data":{"type":"volume","text":"70%","value":70,"duration":2000,"position":"bottom-right"}}
+```
+
+Every successful action returns `{"overlay": null}` or `{"overlay": {...}}`.
+The object includes the normalized description, opaque `id`, integer `revision`
+(starting at 1) and `remainingMs`. Expiry is monotonic. The renderer hides the
+surface locally even if Core disconnects; Core drops expired state on the next
+request. There is no separate broadcast on timeout or history of missed events.
+A new `show` replaces the previous overlay, except that passive notifications
+are dropped while a focused overlay is visible. Check the returned state.
+
+## Description
+
+- `type`: `system` (default), `volume`, `network`, `ha` (Home Assistant),
+  `media`, `confirmation`, `ui` or the local-only `picks` presentation below.
+- `focus`: boolean. False by default; `ui` can opt in, `picks` requires true. `confirmation`
+  always has focus and shows built-in Cancel/Confirm buttons, initially Cancel.
+  Supply `text` but no custom controls or meter for confirmations.
+- `position`: `top-left`, `top-right`, `bottom-left`, `bottom-right`, `center`.
+  Default top right, or centered when focused.
+- `duration`: integer milliseconds, 500–120000. Default 4000, or 30000 when focused.
+- `title` (optional, 50 characters), `text` (160), `value` (optional integer
+  0–100 progress/volume meter). Include `text` or at least one component.
+- `components`: up to six rows in reading order. Each object has a `kind` and
+  a unique `id` matching `[A-Za-z][A-Za-z0-9_-]{0,31}`. No nesting. All strings
+  are nonblank, printable plain text. Long labels may be elided to fit the TV.
+
+| Kind | Other fields | Interaction |
+| --- | --- | --- |
+| `text` | `text` (120 characters) | None |
+| `image` | `asset` | None |
+| `card` | `text`, optional `detail` (100) | None |
+| `progress` | `text`, `value` (integer percent) | None |
+| `button` | `text` | Select; requires focus |
+| `recommendation` | `text`, optional `detail` and `asset` | Select; requires focus |
+| `slider` | `text`, `value` (integer percent) | Left/right ±5; requires focus |
+| `list`, `grid` | `items`: nonempty array of strings (48 each) | Select by index if focused |
+
+A list uses one row per item, a grid two items per row. All other components
+use one row each. `asset` is a closed local catalog: `aurora` (packaged photo),
+`film`, `jellyfin`, `music` (Visus glyphs). No filesystem paths, remote URLs,
+markup, arbitrary actions, dynamic QML or scripts are interpreted.
+
+```json
+{"action":"overlay.show","data":{"type":"ui","focus":true,"title":"Movie night","components":[
+  {"kind":"recommendation","id":"pick","text":"Featured film","detail":"Jellyfin","asset":"jellyfin"},
+  {"kind":"grid","id":"genre","items":["Comedy","Adventure","Drama","Mystery"]},
+  {"kind":"slider","id":"rating","text":"Minimum rating","value":70},
+  {"kind":"button","id":"more","text":"Show more"}
+]}}
+```
+
+## Movie-night prototype
+
+From the standalone Visus repository root in an isolated session with
+`visusctl` on PATH, run `python3 examples/movie-night.py`. This example
+uses fictional films and local illustrations. It needs no AI, network, account
+or media server. Left/Right selects a card, OK opens details, Down then OK
+requests another page, and Back returns to the row or dismisses the overlay.
+
+`type: "picks"` accepts one to four `recommendation` components and optionally
+one final `button`. Each recommendation may include a plain-text `reason`
+(200 characters) for the details view. Use `focus: true`, center position,
+and no meter. Selection emits the component ID; it never launches media.
+Replace the components via a revision-checked update to show another page.
+
+Only the local Core socket can create, edit or directly dismiss picks. A
+new row cannot interrupt an existing focused overlay, active pairing code or
+phone power prompt. This is not a private channel: paired remotes can see
+overlay events and navigate with keys. Do not send sensitive information.
+An external assistant still needs separate, scoped authorization.
+
+## Changes and events
+
+Use the latest `id` and `revision` for every change. An unknown field, stale
+revision, invalid value or expired id rejects the request without applying it.
+
+- `overlay.update`: `{"id":"…","revision":1,"component":"pick","patch":{"text":"Another film"}}`.
+  Omitting `component` patches the description instead, e.g. replace the entire
+  `components` array. The merge is shallow and revalidated atomically. Component
+  ids/kinds and top-level type/focus cannot be patched in place. A successful
+  patch increments the revision and restarts the timeout.
+- `overlay.dismiss`: `{"id":"…","revision":2}`. Back/Escape also dismiss a
+  focused overlay. Dismissal and expiry are not affirmative decisions.
+- `overlay.event`: sent by the local renderer, not accepted from paired phones.
+  The result includes `event` alongside `overlay`. On `/api/v1/events`, filter
+  for `{"event":"overlay","layers":{...}}` and read `layers.event` when present.
+  Example `layers.event`: `{"id":"…","revision":2,"component":"genre","value":1}`.
+  List/grid indices start at zero. Buttons and recommendations omit `value`.
+  Slider changes send the new percentage and increment the snapshot revision;
+  the event references the prior revision. `confirmation` uses `component` =
+  `decision` and a boolean `value`, then closes. Other selections stay visible.
+
+These events describe interactions, **not authority**. Never use a generated
+confirmation as a power prompt or proof of human approval. A future client must
+correlate known ids and revisions, authorize operations separately, and avoid
+putting secrets in visible or broadcast content. No AI, arbitrary commands,
+remote image fetcher, media search or implicit action dispatcher runs here.
+
+Run `python3 -m unittest tests.test_visus_overlays -v` from the repository root.

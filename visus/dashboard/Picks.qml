@@ -1,0 +1,201 @@
+import QtQuick
+
+// A presentation surface only. IDs go back to Core, never into a URL or command.
+Rectangle {
+    id: view
+    required property var overlay
+    signal selected(string component)
+    signal dismissed()
+    readonly property var items: overlay?.components ?? []
+    readonly property bool hasMore: items.length > 0 && items[items.length - 1].kind === "button"
+    readonly property var cards: hasMore ? items.slice(0, -1) : items
+    property int index: 0
+    property bool more: false
+    property bool details: false
+    color: "#f4091020"
+    onOverlayChanged: { index = 0; more = false; details = false }
+
+    function choose(i) {
+        if (!cards[i]) return
+        index = i
+        more = false
+        if (!details) {
+            details = true
+            selected(cards[i].id)
+        }
+    }
+    function keyPress(event) {
+        switch (event.key) {
+        case Qt.Key_Home: dismissed(); break
+        case Qt.Key_Backspace: case Qt.Key_Escape: case Qt.Key_Back:
+            if (details) details = false
+            else dismissed()
+            break
+        case Qt.Key_Left: case Qt.Key_Right:
+            if (!more && !details)
+                index = Math.max(0, Math.min(cards.length - 1, index + (event.key === Qt.Key_Left ? -1 : 1)))
+            break
+        case Qt.Key_Down: if (!details && hasMore) more = true; break
+        case Qt.Key_Up: more = false; break
+        case Qt.Key_Select: case Qt.Key_Return: case Qt.Key_Enter:
+            if (event.isAutoRepeat) return
+            if (details) details = false
+            else if (more && hasMore) selected(items[items.length - 1].id)
+            else choose(index)
+        }
+    }
+
+    component Copy: Text {
+        color: "#eff6ff"; font.pixelSize: Appearance.px(28)
+        textFormat: Text.PlainText; elide: Text.ElideRight
+    }
+    component Centered: Copy {
+        anchors.horizontalCenter: parent.horizontalCenter
+        horizontalAlignment: Text.AlignHCenter
+    }
+    MouseArea { anchors.fill: parent }
+    Image {
+        anchors.fill: parent; source: "aurora.jpg"; opacity: .14
+        fillMode: Image.PreserveAspectCrop
+    }
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter; y: 58
+        width: 76; height: width; radius: width / 2
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#99fff4" }
+            GradientStop { position: .6; color: "#4998ee" }
+            GradientStop { position: 1; color: "#594fb7" }
+        }
+        Rectangle {
+            anchors.centerIn: parent; radius: width / 2; width: 98; height: width
+            border.width: 2; border.color: "#8ccaf3ff"; color: "#1750beff"
+            SequentialAnimation on scale {
+                running: view.visible && Appearance.animations; loops: Animation.Infinite
+                NumberAnimation { to: 1.16; duration: 2100; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 1; duration: 2100; easing.type: Easing.InOutSine }
+            }
+        }
+    }
+    Centered {
+        y: 174; width: 1560; text: view.overlay?.title ?? "For you"
+        font.pixelSize: Appearance.px(52); font.weight: Font.DemiBold
+    }
+    Item {
+        x: parent.width - 154; y: 64; width: 84; height: 84
+        Glyph { anchors.centerIn: parent; width: 42; name: "close"; tint: "#b1cfe5" }
+        MouseArea { anchors.fill: parent; onClicked: view.dismissed() }
+    }
+
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter; y: 280; spacing: 40
+        Repeater {
+            model: view.cards
+            Column {
+                id: card
+                required property int index
+                required property var modelData
+                readonly property bool chosen: !view.more && view.index === index
+                width: 338; spacing: 14
+                opacity: chosen ? 1 : .78
+                Rectangle {
+                    width: parent.width; height: 440; radius: 22
+                    color: "#132237"
+                    scale: card.chosen ? 1.035 : 1
+                    Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: 130 } }
+                    // Original fallback artwork. No model-supplied image sources.
+                    Canvas {
+                        anchors.fill: parent
+                        onPaint: {
+                            const c = getContext("2d")
+                            const i = card.index
+                            const g = c.createLinearGradient(0, 0, 0, height)
+                            g.addColorStop(0, ["#27265f","#104146","#382356","#522337"][i])
+                            g.addColorStop(.72, ["#ff9078","#7dddc1","#d695ff","#ffbd63"][i])
+                            g.addColorStop(1, "#122338")
+                            c.fillStyle = g
+                            c.fillRect(0, 0, width, height)
+                            c.fillStyle = "#ffebbe"
+                            c.beginPath()
+                            c.arc(106 + i * 41, 199, 72 - i * 8, 0, 2 * Math.PI)
+                            c.fill()
+                            for (let layer = 0; layer < 3; ++layer) {
+                                c.fillStyle = ["#384064","#232945","#10182a"][layer]
+                                c.beginPath()
+                                c.moveTo(0, height)
+                                for (let x = 0; x <= width + 40; x += 38) {
+                                    const y = 225 + layer * 50 + 45 * Math.sin(x / 69 + layer + i * 2)
+                                    c.lineTo(x, y)
+                                    if (i % 2) c.lineTo(x + 38, y)
+                                }
+                                c.lineTo(width, height)
+                                c.fill()
+                            }
+                        }
+                    }
+                    Copy {
+                        x: 25; y: 33; width: parent.width - 50
+                        text: card.modelData.text; font.weight: Font.Bold
+                        font.pixelSize: Appearance.px(41); wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                    }
+                    Rectangle {
+                        anchors.fill: parent; color: "transparent"
+                        border.width: card.chosen ? 6 : 1
+                        border.color: card.chosen ? "#a4edff" : "#38ffffff"
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: view.choose(card.index) }
+                }
+                Copy {
+                    width: parent.width; text: card.modelData.text
+                    font.weight: Font.DemiBold; font.pixelSize: Appearance.px(31)
+                }
+                Copy {
+                    width: parent.width; text: card.modelData.detail ?? "Availability unknown"
+                    color: "#bdd3ed"; font.pixelSize: Appearance.px(24)
+                }
+            }
+        }
+    }
+    Rectangle {
+        visible: view.hasMore; y: 852; height: 64
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(780, moreLabel.implicitWidth + 82); radius: 32
+        color: view.more ? "#daf4ff" : "#22384e"
+        Centered {
+            id: moreLabel
+            anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52
+            color: view.more ? "#0e2031" : "#ddf2ff"
+            text: view.hasMore ? view.items[view.items.length - 1].text : ""
+        }
+        MouseArea { anchors.fill: parent; onClicked: view.selected(view.items[view.items.length - 1].id) }
+    }
+    Centered {
+        y: 958; width: 1660; color: "#bdd3ed"
+        text: view.overlay?.text ?? "OK for details    ·    Back to dismiss"
+    }
+    Rectangle {
+        visible: view.details; anchors.fill: parent; color: "#ce030814"
+        MouseArea { anchors.fill: parent; onClicked: view.details = false }
+        Rectangle {
+            anchors.centerIn: parent; width: 1130; height: 542; radius: 34
+            color: "#112139"; border.color: "#689cd4f0"
+            Column {
+                x: 64; y: 56; width: parent.width - 128; spacing: 20
+                Copy {
+                    width: parent.width; text: view.cards[view.index]?.text ?? ""
+                    font.pixelSize: Appearance.px(46); font.weight: Font.DemiBold
+                }
+                Copy {
+                    width: parent.width; text: view.cards[view.index]?.detail ?? "Availability unknown"
+                    color: "#9dddf7"
+                }
+                Copy {
+                    width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 5
+                    font.pixelSize: Appearance.px(34)
+                    text: view.cards[view.index]?.reason ?? "No further details available."
+                }
+            }
+            Copy { x: 64; y: 443; text: "OK or Back to return"; color: "#a7c7df" }
+        }
+    }
+}

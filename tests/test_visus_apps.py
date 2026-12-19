@@ -1,0 +1,195 @@
+import asyncio
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+source = Path(__file__).resolve().parents[1] / "visus/core/apps.py"
+spec = importlib.util.spec_from_file_location("visus_apps", source)
+apps = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(apps)
+
+
+class FakeClient:
+    returncode = None
+
+    def __init__(self):
+        self.done = asyncio.Event()
+
+    def terminate(self):
+        self.returncode = 0
+        self.done.set()
+
+    async def wait(self):
+        await self.done.wait()
+        return self.returncode
+
+
+class TestApps(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        with patch.dict(apps.os.environ, XDG_DATA_HOME=tmp.name):
+            self.clients = apps.Apps()
+        self.addAsyncCleanup(self.clients.close)
+        self.call = self.clients.handle
+        self.enterContext(patch.object(apps.shutil, "which", side_effect=lambda name: name))
+        self.spawn = self.enterContext(patch.object(asyncio, "create_subprocess_exec"))
+        self.spawn.side_effect = lambda *args, **kwargs: FakeClient()
+
+    async def test_native_client(self):
+        url = "https://jelly.example.com:8920/base"
+        result = await self.call("app.server", {"url": url})
+        self.assertEqual(result["server"], url)
+        root = self.root / "jellyfin-desktop"
+        uid = json.loads((root / "profiles.json").read_text())["defaultProfile"]
+        profile = root / "profiles" / uid
+        config = profile / "jellyfin-desktop.conf"
+        doc = json.loads(config.read_text())
+        self.assertEqual(doc, {"version": 7, "sections": {"main": {"userWebClient": url}}})
+        doc["sections"]["video"] = {"hardwareDecoding": "enabled"}
+        config.write_text(json.dumps(doc))
+        self.assertEqual((await self.call("app.launch", {"id": "jellyfin"}))["active"], "jellyfin")
+        self.assertEqual(self.spawn.call_args.args, ("jellyfin-desktop", "--tv", "--fullscreen"))
+        with self.assertRaises(ValueError):
+            await self.call("app.server", {"url": ""})
+        await self.call("app.home", {})
+        await self.call("app.server", {"url": "http://[::1]:8096"})
+        self.assertEqual(json.loads(config.read_text())["sections"]["video"], doc["sections"]["video"])
+        (profile / "storage.json").write_text("saved")
+        status = await self.call("app.reset", {"id": "jellyfin", "confirm": True})
+        self.assertEqual(status["server"], "http://[::1]:8096")
+        self.assertFalse((profile / "storage.json").exists())
+        self.assertEqual(next(profile.parent.glob("visus-archives/*/storage.json")).read_text(), "saved")
+
+    async def test_spotify_original_is_one_launch_with_the_same_profile(self):
+        for app, flag in (("youtube", True), ("spotify", "yes"), ("spotify", 1)):
+            with self.assertRaises(ValueError):
+                await self.call("app.launch", {"id": app, "original": flag})
+        self.spawn.assert_not_called()
+        profile = self.root / "visus/chrome/spotify"
+        profile.mkdir(parents=True)
+        marker = profile / "fixture"
+        marker.write_text("unchanged")
+        request = {"id": "spotify", "original": True}
+        await self.call("app.launch", request)
+        args = self.spawn.call_args.args
+        self.assertEqual(args[0], "google-chrome-stable")
+        self.assertIn("--app=https://open.spotify.com/", args)
+        self.assertIn("--user-data-dir=" + str(profile), args)
+        self.assertIsNone(self.clients.navigation)
+        self.assertEqual(self.spawn.call_args.kwargs["stdin"], asyncio.subprocess.DEVNULL)
+        with self.assertRaises(ValueError):
+            await self.call("app.launch", request)
+        await self.call("app.home", {})
+        await self.call("app.launch", {"id": "spotify"})
+        self.assertIsNotNone(self.clients.navigation)
+        self.assertIn("--user-data-dir=" + str(profile), self.spawn.call_args.args)
+        self.assertEqual(marker.read_text(), "unchanged")
+
+    async def test_browser_isolation_and_home(self):
+        seen = set()
+        for name in ("youtube", "netflix", "spotify", "prime", "joyn", "disney"):
+            self.assertEqual((await self.call("app.launch", {"id": name}))["active"], name)
+            args = self.spawn.call_args.args
+            self.assertNotIn("--enable-spatial-navigation", args)
+            self.assertFalse(any("remote-debugging-port" in arg for arg in args))
+            self.assertIn("--kiosk", args)
+            agents = [arg for arg in args if arg.startswith("--user-agent=")]
+            if name == "youtube":
+                self.assertIn("--app=https://www.youtube.com/tv", args)
+                self.assertEqual(len(agents), 1)
+                self.assertIn("SMART-TV", agents[0])
+                self.assertEqual(args[0], "google-chrome-stable")
+                self.assertIsNone(self.clients.navigation)
+            else:
+                self.assertEqual(agents, [])
+                self.assertEqual(Path(args[1]).name, "chrome.py")
+                self.assertEqual(self.spawn.call_args.kwargs["stdin"], asyncio.subprocess.PIPE)
+                self.assertEqual(self.spawn.call_args.kwargs["stdout"], asyncio.subprocess.PIPE)
+                self.assertIsNotNone(self.clients.navigation)
+            if name == "joyn":
+                self.assertIn("--app=https://www.joyn.at/", args)
+            self.assertNotIn("--no-sandbox", args)
+            seen.add(next(a for a in args if a.startswith("--user-data-dir=")))
+        self.assertEqual(len(seen), 6)
+        with self.assertRaises(ValueError):
+            await self.call("app.reset", {"id": "disney", "confirm": True})
+        self.assertEqual((await self.call("app.home", {}))["active"], "")
+        profile = self.root / "visus/chrome/disney"
+        (profile / "sample").write_text("mock")
+        with self.assertRaises(ValueError):
+            await self.call("app.reset", {"id": "disney", "confirm": 1})
+        self.assertTrue(profile.exists())
+        await self.call("app.reset", {"id": "disney", "confirm": True})
+        self.assertFalse(profile.exists())
+        self.assertEqual(next(profile.parent.glob("visus-archives/*/sample")).read_text(), "mock")
+
+    async def test_navigation_only_attaches_to_the_provider_tab(self):
+        process = Mock()
+        process.stdin.drain = AsyncMock()
+        process.stdout = asyncio.StreamReader()
+        targets = [
+            {"targetId": "other", "type": "page", "url": "https://open.spotify.com.example.org/"},
+            {"targetId": "player", "type": "page", "url": "https://open.spotify.com/search"},
+        ]
+        replies = [{"targetInfos": targets}, {"sessionId": "app"}, {}, {"identifier": "1"}]
+        for i, result in enumerate(replies, 1):
+            process.stdout.feed_data(json.dumps({"id": i, "result": result}).encode() + b"\0")
+        process.stdout.feed_eof()
+        await apps.install_navigation(process, "https://open.spotify.com/")
+        calls = [json.loads(c.args[0][:-1]) for c in process.stdin.write.call_args_list]
+        self.assertEqual([c["method"] for c in calls], [
+            "Target.getTargets", "Target.attachToTarget", "Page.enable",
+            "Page.addScriptToEvaluateOnNewDocument",
+        ])
+        self.assertEqual(calls[1]["params"]["targetId"], "player")
+        self.assertEqual(calls[-1]["sessionId"], "app")
+        self.assertTrue(calls[-1]["params"]["runImmediately"])
+        self.assertEqual(calls[-1]["params"]["worldName"], "VisusNavigation")
+        self.assertIn('location.origin === "https://open.spotify.com"', calls[-1]["params"]["source"])
+        self.assertIn('else if (location.origin === "https://accounts.spotify.com" || '
+                      'location.origin === "https://accounts.google.com")',
+                      calls[-1]["params"]["source"])
+        self.assertIn("visus-login-keyboard", calls[-1]["params"]["source"])
+
+    async def test_failed_reset_keeps_original_profile(self):
+        await self.call("app.server", {"url": "https://jelly.example.com/"})
+        config = next(self.root.rglob("jellyfin-desktop.conf"))
+        saved = config.read_bytes()
+        with patch.object(apps, "save_json", side_effect=OSError("No space")):
+            with self.assertRaises(OSError):
+                await self.call("app.reset", {"id": "jellyfin", "confirm": True})
+        self.assertEqual(config.read_bytes(), saved)
+
+    async def test_unavailable_client(self):
+        with patch.object(apps.shutil, "which", return_value=None):
+            status = await self.call("app.status", {})
+            self.assertFalse(any(item["installed"] for item in status["apps"]))
+            self.assertFalse(status["localInstalled"])
+            with self.assertRaises(ValueError):
+                await self.call("app.launch", {"id": "youtube"})
+        self.spawn.assert_not_called()
+
+    async def test_input_validation(self):
+        for value in ("../a", "javascript:alert(1)", "http://me:password@host", "https://host?token=x",
+                      "https://host/#x", "http://host:99999", "http://host\\evil", None, 1):
+            with self.assertRaises(ValueError):
+                await self.call("app.server", {"url": value})
+        for action in ("app.launch", "app.reset"):
+            with self.assertRaises(ValueError):
+                await self.call(action, {"id": "../other", "confirm": True})
+        self.spawn.assert_not_called()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    async def test_broken_settings_are_preserved(self):
+        await self.call("app.server", {"url": "https://example.com"})
+        config = next(self.root.rglob("jellyfin-desktop.conf"))
+        config.write_text("invalid")
+        self.assertIsNone((await self.call("app.status", {}))["server"])
+        with self.assertRaises(ValueError):
+            await self.call("app.server", {"url": ""})
+        self.assertEqual(config.read_text(), "invalid")

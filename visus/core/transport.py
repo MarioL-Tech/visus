@@ -1,0 +1,241 @@
+"""Owner-only Unix API and opt-in private HTTPS transport."""
+import asyncio
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import ssl
+import struct
+import time
+
+from aiohttp import web
+
+
+def save(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as stream:
+        os.chmod(tmp, 0o600)
+        json.dump(data, stream)
+    tmp.replace(path)
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+class Pairing:
+    def __init__(self, path):
+        self.path = path
+        self.devices = json.loads(path.read_text()) if path.exists() else {}
+        self.code = ""
+        self.expiry = 0
+        self.origin = ""
+
+    def issue(self):
+        if not self.origin:
+            raise ValueError("Remote HTTPS not configured")
+        self.code = secrets.token_urlsafe(32)
+        self.expiry = time.monotonic() + 90
+        return self.origin + "/#pair=" + self.code
+
+    def redeem(self, value):
+        if not (isinstance(value, str) and value.isascii() and self.code
+                and time.monotonic() < self.expiry and hmac.compare_digest(self.code, value)):
+            raise web.HTTPUnauthorized()
+        self.code = ""
+        secret = secrets.token_urlsafe(32)
+        devices = {**self.devices, digest(secret): time.strftime("%Y-%m-%d %H:%M")}
+        save(self.path, devices)
+        self.devices = devices
+        return secret
+
+    async def local(self, action):
+        if action == "pair":
+            url = self.issue()
+            proc = await asyncio.create_subprocess_exec(
+                "qrencode", "-t", "PNG", "-o", "-", "-s", "8",
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+            png, _ = await proc.communicate(url.encode())
+            if proc.returncode:
+                raise RuntimeError("QR unavailable")
+            return {"image": "data:image/png;base64," + base64.b64encode(png).decode()}
+        if action == "revoke":
+            save(self.path, {})
+            self.devices.clear()
+        if action in ("cancel", "revoke"):
+            self.code = ""
+        elif action != "status":
+            raise ValueError("Unknown pairing request")
+        return {"origin": self.origin, "count": len(self.devices),
+                "remaining": max(0, int(self.expiry - time.monotonic())) if self.code else 0}
+
+
+def tls_config(path):
+    cfg = json.loads(path.read_text())
+    address = ipaddress.IPv4Address(cfg["address"])
+    networks = ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "100.64.0.0/10")
+    if not any(address in ipaddress.ip_network(n) for n in networks):
+        raise ValueError("A private IPv4 address is required")
+    host = cfg["hostname"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,251}", host):
+        raise ValueError("Invalid host")
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cfg["cert"], cfg["key"])
+    return str(address), "https://" + host + ":8789", context
+
+
+def same_user(request):
+    sock = request.transport.get_extra_info("socket")
+    if sock.family != socket.AF_UNIX:
+        return False
+    cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+    return struct.unpack("3i", cred)[1] == os.getuid()
+
+
+def application(core, assets, local=False):
+    pairing = core.pairing
+
+    @web.middleware
+    async def guard(request, handler):
+        if local:
+            if not same_user(request):
+                raise web.HTTPForbidden()
+        else:
+            if not pairing.origin or "https://" + request.host != pairing.origin:
+                raise web.HTTPForbidden()
+            if request.headers.get("Origin", pairing.origin) != pairing.origin:
+                raise web.HTTPForbidden()
+            if request.path.startswith("/api/") and request.path != "/api/v1/pair":
+                auth = request.headers.get("Authorization", "")
+                key = digest(auth[7:])
+                if not auth.startswith("Bearer ") or key not in pairing.devices:
+                    raise web.HTTPUnauthorized()
+                request["key"] = key
+        try:
+            return await handler(request)
+        except (ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError):
+            return web.json_response({"error": "Unsupported or invalid request"}, status=400)
+        except (OSError, RuntimeError, asyncio.TimeoutError):
+            return web.json_response({"error": "Operation failed or unavailable"}, status=503)
+
+    async def headers(request, response):
+        response.headers.update({
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+                                       "base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        })
+
+    async def body(request):
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        obj = await request.json()
+        if not isinstance(obj, dict):
+            raise ValueError()
+        return obj
+
+    async def pair(request):
+        token = pairing.redeem((await body(request))["code"])
+        return web.json_response({"token": token})
+
+    async def photo(request):
+        key = request["key"]
+        receiver = core.photos
+        operation = request.match_info["operation"]
+        if operation == "chunk":
+            identifier = request.headers.get("X-Visus-Photo")
+            receiver.check(key, identifier)
+            if receiver.phase != "receiving":
+                raise web.HTTPConflict()
+            if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
+                raise web.HTTPUnsupportedMediaType()
+            offset = int(request.headers["X-Visus-Offset"])
+            async with asyncio.timeout(8):
+                pixels = await request.read()
+            if key not in pairing.devices:
+                raise web.HTTPUnauthorized()
+            return web.json_response(receiver.append(key, identifier, offset, pixels))
+        data = await body(request)
+        if key not in pairing.devices:
+            raise web.HTTPUnauthorized()
+        if operation == "offer":
+            return web.json_response(receiver.offer(key, request.remote, data))
+        result = receiver.check(key, data["id"])
+        if operation == "cancel":
+            receiver.close()
+            return web.json_response({})
+        return web.json_response(result)
+
+    async def action(request):
+        obj = await body(request)
+        name, data = obj["action"], obj.get("data", {})
+        if not isinstance(name, str) or not isinstance(data, dict):
+            raise ValueError()
+        if not local and request["key"] not in pairing.devices:
+            raise web.HTTPUnauthorized()
+        async with asyncio.timeout(40):
+            result = await core.handle(name, data, local)
+        return web.json_response(result)
+
+    async def events(request):
+        ws = request.path.endswith("/events")
+        response = web.WebSocketResponse(max_msg_size=1024, heartbeat=20) if ws else web.StreamResponse()
+        await response.prepare(request)
+        # aiohttp processes control frames only while receiving. Data frames
+        # from a subscriber are not commands; all actions use authenticated POST.
+        async def receive():
+            async for _ in response:
+                await response.close(code=1008, message=b"Read only")
+        reader = asyncio.create_task(receive()) if ws else None
+        queue = asyncio.Queue(64)
+        core.subscribers[queue] = local
+        try:
+            if local:
+                await queue.put(await core.snapshot())
+            while (not reader or not reader.done()) and (local or request["key"] in pairing.devices):
+                try:
+                    event = await asyncio.wait_for(queue.get(), 5)
+                except asyncio.TimeoutError:
+                    event = {"event": "heartbeat"}
+                if not local and request["key"] not in pairing.devices:
+                    break
+                if ws:
+                    await response.send_json(event)
+                else:
+                    await response.write(json.dumps(event).encode() + b"\n")
+        except (ConnectionError, asyncio.CancelledError):
+            pass
+        finally:
+            core.subscribers.pop(queue, None)
+            if ws:
+                reader.cancel()
+                await asyncio.gather(reader, return_exceptions=True)
+                await response.close()
+        return response
+
+    app = web.Application(middlewares=[guard], client_max_size=128 * 1024)
+    app.on_response_prepare.append(headers)
+    app.router.add_post("/api/v1/action", action)
+    app.router.add_get("/api/v1/events", events)
+    if local:
+        app.router.add_get("/api/v1/watch", events)
+    else:
+        app.router.add_post("/api/v1/pair", pair)
+        app.router.add_post("/api/v1/photo/{operation:offer|status|cancel|chunk}", photo)
+        for asset in assets.iterdir():
+            if asset.suffix not in {".js", ".css", ".html", ".png", ".svg", ".webmanifest", ".ico"}:
+                continue
+            async def serve(request, file=asset):
+                return web.FileResponse(file)
+            app.router.add_get("/" + asset.name, serve)
+            if asset.name == "index.html":
+                app.router.add_get("/", serve)
+    return app

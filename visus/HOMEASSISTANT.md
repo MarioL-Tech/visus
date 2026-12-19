@@ -1,0 +1,23 @@
+# Smart Home on Visus
+
+No Home Assistant server runs on Visus. If you skip setup, Visus makes no Home Assistant requests.
+
+1. On the existing Home Assistant server, create a dedicated **non-admin** user. Review which devices, scripts and scenes that user can access. Scripts and scenes can trigger more consequential operations than their names suggest. Treat people with TV or paired remote access as trusted users of those controls.
+2. In that account’s profile, under **Security → Long-lived access tokens**, create a token for Visus. Keep it private. Do not paste it into a command line, issue, Git file, Nix expression or screenshot.
+3. On the TV, open **Smart Home → Home Assistant settings**. Enter the HTTPS origin (for example `https://ha.example.org:8123`) and the token using a local keyboard. Use Up/Down or Enter to advance to **Save and connect**. Check the hostname before saving. Saving replaces the previous configuration, even if the server is offline. The token must be entered again on every save.
+4. Check for **Connected**. Left/Right changes rooms, including Favorites; Up/Down selects a device. Enter opens actions, including adding or removing a favorite. Enter applies the chosen action. Back closes the list; Home returns to the dashboard.
+
+HTTPS with a trusted certificate matching the hostname is required. Plain HTTP, redirects, URL credentials, paths and query strings are unsupported. A reverse proxy must pass `/api/websocket` upgrades and `/api/services/` requests. Do not disable certificate validation to work around an untrusted CA. A private endpoint is sufficient; this integration needs no inbound firewall opening.
+
+## Security and API
+
+The TV form passes settings to `visusctl ha.configure` over stdin. Core must authorize configuration **only on its same-user Unix socket**, never over the paired remote API. The token lives in the `tv` user's `~/.config/visus/homeassistant.json` (atomic replacement, mode `0600`). It is not encrypted at rest; protect the TV account and backups. **Forget server** removes the local file and favorites; separately revoke the token on the server. Changing origins clears favorites.
+
+Core actions return a snapshot or an `error` string. `ha.status` returns `url`, `connected`, `message` and `entities`, not credentials or raw attributes. `ha.favorite` toggles a known `entity_id`. `ha.control` takes `entity_id` and a `command` string from that entity’s current `actions`. Only predefined services and parameters are permitted. `ha.configure` accepts `url` and `token`, or `forget: true`. No API accepts arbitrary Home Assistant service requests.
+
+## Capabilities and checks
+
+- Lights, switches and switch-based plugs toggle. Scenes and scripts run. Temperature and humidity sensors show reported units. Climate supports advertised HVAC modes and single target temperature steps within reported bounds, not dual setpoints. Media controls depend on advertised playback, volume and power features.
+- Core subscribes to WebSocket `state_changed` events before requesting the initial snapshot. REST commands do not update the UI optimistically: verify the resulting state. The TV refreshes Core's local cache every 1.5 seconds while this page is open. Area assignments use entity then device area, falling back to **Other** when unavailable. Registry changes refresh on reconnect. Hidden/disabled entries are omitted when registry access is available.
+- On transport failure, controls are disabled and Core retries after 1–60 seconds. Invalid authentication stops retries; replace the token. On the NUC, test disconnect/reconnect, external changes, a safe light toggle, favorite persistence after restart and one unavailable entity. Never test a script or scene without reviewing its effects.
+- Offline regression tests (Python 3.11+ with `aiohttp`): `python3 -m unittest discover -s tests -p test_visus_ha.py -v`. They mock both network transports and use a temporary settings directory.

@@ -1,0 +1,307 @@
+'use strict';
+
+const $ = selector => document.querySelector(selector);
+const storageKey = 'visus.remote.token';
+let token;
+let pairing = false;
+let revision = 0;
+let checking = false;
+let hold;
+
+function message(text, error = false) {
+  $('#status').textContent = text;
+  $('#status').classList.toggle('error', error);
+}
+
+function showControls() {
+  $('#pair').hidden = Boolean(token);
+  $('main').hidden = $('#power').hidden = $('#active').hidden = !token;
+  renderState({ active: null, volume: null });
+  if (!token) {
+    $('#text').value = '';
+    $('#options').close();
+    $('#sharing').close();
+  }
+}
+
+function forget() {
+  token = null;
+  stopHold();
+  pending.length = 0;
+  showControls();
+  try { localStorage.removeItem(storageKey); }
+  catch { message('Clear browser site data to remove access.', true); return; }
+  message('Not paired');
+}
+
+async function post(endpoint, body, bearer, background = false) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch('/api/v1/' + endpoint, {
+      method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal,
+      mode: 'same-origin', credentials: 'omit', cache: 'no-store', redirect: 'error'
+    });
+    if (response.status === 401) {
+      if (!bearer) message('Invalid or expired link. Scan a new code on the TV.', true);
+      else if (token === bearer) {
+        forget();
+        message('Access expired or revoked. Pair again.', true);
+      }
+      return false;
+    }
+    const result = await response.json();
+    if (!response.ok || result?.error) {
+      if (!background) message(typeof result?.error === 'string' ? result.error.slice(0, 160) : 'Request rejected.', true);
+      return false;
+    }
+    return { result };
+  } catch {
+    if (!background) message('No response. Check your connection to Visus.', true);
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function pair(code) {
+  if (pairing) return;
+  if (!/^[\w-]{1,512}$/.test(code)) {
+    message('Invalid link. Scan a new code on the TV.', true);
+    return;
+  }
+  pairing = true;
+  message('Pairing…');
+  const reply = await post('pair', { code });
+  pairing = false;
+  if (!reply) return;
+  const key = reply.result?.token;
+  if (typeof key !== 'string' || !/^[\x21-\x7e]+$/.test(key)) {
+    message('Invalid pairing response.', true);
+    return;
+  }
+  token = key;
+  showControls();
+  try {
+    localStorage.setItem(storageKey, token);
+    message('Paired with Visus');
+    refresh();
+  } catch {
+    message('Paired for this session only. Browser storage unavailable.', true);
+  }
+}
+
+function renderState(state) {
+  if ('active' in state) {
+    let title = state.active === 'mpv' ? 'Local media' : state.active === '' ? 'Dashboard' : '';
+    for (const app of document.querySelectorAll('[data-app]')) {
+      const current = app.dataset.app === state.active;
+      app.setAttribute('aria-current', String(current));
+      if (current) title = app.textContent;
+    }
+    $('#active').textContent = !state.active && state.background === 'spotify'
+      ? 'Spotify · background' : title;
+  }
+  if ('volume' in state) {
+    const audio = state.volume;
+    $('#level').value = audio?.muted ? 0 : audio?.percent ?? 0;
+    $('#percent').textContent = audio ? audio.percent + '%' : '—';
+    const mute = $('[data-volume=mute]');
+    mute.textContent = audio?.muted ? 'Unmute' : 'Mute';
+    mute.setAttribute('aria-pressed', String(Boolean(audio?.muted)));
+  }
+}
+
+// Keep status reads out of the input queue. A late reply must not undo newer feedback.
+async function refresh() {
+  if (!token || pairing || checking || busy || document.hidden) return;
+  checking = true;
+  const bearer = token, before = revision;
+  const reply = await post('action', { action: 'remote.state', data: {} }, bearer, true);
+  checking = false;
+  if (bearer !== token || before !== revision) return;
+  if (!reply) {
+    renderState({ active: null, volume: null });
+    message('TV unreachable · retrying', true);
+    return;
+  }
+  renderState(reply.result);
+  message(reply.result.confirmPower ? 'Confirm with F12 on the TV keyboard.' : 'Connected');
+}
+
+// Keep gesture and key order, coalesce motion under load and discard stale input.
+const pending = [];
+let busy = false;
+function action(action, data = {}, onSuccess) {
+  if (!token || pairing) return;
+  if (!navigator.onLine && action !== 'remote.state') {
+    message('Offline · controls need a connection', true);
+    return;
+  }
+  revision++;
+  const last = pending.at(-1);
+  if (action === 'input.pointer' && 'dx' in data && last?.action === action && 'dx' in last.data) {
+    last.data.dx += data.dx;
+    last.data.dy += data.dy;
+    return;
+  }
+  if (pending.length >= 16) {
+    message('Visus is busy. Please wait.', true);
+    return;
+  }
+  pending.push({ action, data, onSuccess, time: Date.now() });
+  if (!busy) sendActions();
+}
+
+async function sendActions() {
+  busy = true;
+  while (pending.length) {
+    const { action, data, onSuccess, time } = pending.shift();
+    if (Date.now() - time > 2000) {
+      message('Slow connection. Input dropped.', true);
+      continue;
+    }
+    const bearer = token;
+    const reply = await post('action', { action, data }, bearer);
+    if (token !== bearer) continue;
+    if (!reply) {
+      stopHold();
+      pending.length = 0;
+      break;
+    }
+    if (action === 'volume.control') renderState({ volume: reply.result });
+    else renderState(reply.result);
+    message(action === 'power' || reply.result.confirmPower ? 'Confirm with F12 on the TV keyboard.' : 'Connected');
+    onSuccess?.();
+  }
+  busy = false;
+}
+
+function panel(id) {
+  stopHold();
+  for (const button of document.querySelectorAll('[data-panel]')) {
+    const selected = id === button.dataset.panel;
+    button.setAttribute('aria-pressed', String(selected));
+    $('#' + button.dataset.panel).hidden = !selected;
+  }
+}
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || !token) return;
+  const d = button.dataset;
+  if (d.panel) panel(d.panel);
+  if (d.key === 'Home' || d.key === 'Menu') panel('remote');
+  if (d.key) action('input.key', { key: d.key });
+  if (d.volume) action('volume.control', { command: d.volume });
+  if (d.media) action('media.control', { command: d.media });
+  if (d.app) action('app.launch', { id: d.app }, () => panel('remote'));
+  if (d.power) {
+    $('#options').close();
+    action('power', { command: d.power });
+  }
+});
+$('#power').onclick = () => $('#options').showModal();
+$('#cancel').onclick = () => $('#options').close();
+$('#check').onclick = () => action('remote.state');
+$('#forget').onclick = () => {
+  if (confirm('Forget access in this browser? To revoke access, use the TV’s revoke control too.')) forget();
+};
+$('#keyboard').onsubmit = event => {
+  event.preventDefault();
+  const text = $('#text').value;
+  if (text) action('input.text', { text }, () => {
+    if ($('#text').value === text) $('#text').value = '';
+  });
+};
+
+// Repeat only directions and volume steps. Never queue a backlog on a slow link.
+function stopHold() {
+  if (!hold) return;
+  clearTimeout(hold.timer);
+  hold = null;
+}
+for (const button of document.querySelectorAll('#remote button:not(.accent), [data-volume=up], [data-volume=down]')) {
+  button.onpointerdown = event => {
+    if (!token || !navigator.onLine || !event.isPrimary || event.button !== 0) return;
+    stopHold();
+    button.setPointerCapture(event.pointerId);
+    const key = button.dataset.key;
+    const press = () => key ? action('input.key', { key }) : action('volume.control', { command: button.dataset.volume });
+    press();
+    const repeat = () => {
+      if (!busy && !document.hidden) press();
+      hold.timer = setTimeout(repeat, 170);
+    };
+    hold = { id: event.pointerId, timer: setTimeout(repeat, 425) };
+  };
+  button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => {
+    if (hold?.id === event.pointerId) stopHold();
+  };
+  // Pointer presses already fired above. Keep keyboard and screen-reader clicks.
+  button.onclick = event => { if (event.detail) event.stopPropagation(); };
+  button.oncontextmenu = event => event.preventDefault();
+}
+window.addEventListener('blur', stopHold);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopHold();
+    pending.length = 0;
+    drag = null;
+  } else refresh();
+});
+window.addEventListener('online', refresh);
+window.addEventListener('offline', () => {
+  stopHold();
+  pending.length = 0;
+  if (token) message('Offline · controls need a connection', true);
+});
+const pad = $('#pad');
+let drag;
+pad.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  pad.setPointerCapture(event.pointerId);
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+};
+pad.onpointermove = event => {
+  if (event.pointerId !== drag?.id) return;
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  action('input.pointer', { dx: Math.round(dx * 3), dy: Math.round(dy * 3) });
+};
+pad.onpointerup = event => {
+  if (event.pointerId !== drag?.id) return;
+  if (!drag.moved) action('input.pointer', { click: true });
+  drag = null;
+};
+pad.onlostpointercapture = event => { if (event.pointerId === drag?.id) drag = null; };
+pad.onclick = event => { if (!event.detail) action('input.pointer', { click: true }); };
+
+function start() {
+  const fragment = location.hash;
+  if (fragment) history.replaceState(null, '', '/');
+  if (location.protocol !== 'https:' || !window.isSecureContext || window !== window.top) {
+    message('Open the trusted HTTPS address directly to pair.', true);
+    return;
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  $('#pairing').onsubmit = event => {
+    event.preventDefault();
+    const link = $('#code').value.trim();
+    $('#code').value = '';
+    const prefix = location.origin + '/#pair=';
+    pair(link.startsWith(prefix) ? link.slice(prefix.length) : '');
+  };
+  try { token = localStorage.getItem(storageKey); } catch { token = null; }
+  showControls();
+  if (fragment.startsWith('#pair=')) pair(fragment.slice(6));
+  else if (token) refresh();
+  else message('Not paired');
+  setInterval(refresh, 5000);
+}
+start();

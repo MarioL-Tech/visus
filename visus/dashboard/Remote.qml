@@ -1,0 +1,124 @@
+import QtQuick
+import Quickshell.Io
+
+FocusScope {
+    id: view
+    signal closed(bool goHome)
+    property int selected: 0
+    property string qr: ""
+    property bool confirm: false
+    property string notice: ""
+    property var status: ({ origin: "", count: 0, remaining: 0 })
+
+    function request(action) {
+        if (client.running) return
+        client.command = ["visusctl", "remote." + action, "{}"]
+        client.running = true
+    }
+    function select(index, localKey = false) {
+        if (index !== 2 && client.running) { notice = "Please try again in a moment"; return }
+        if (index === 0 && !status.origin) { notice = "Private HTTPS is not ready"; return }
+        if (!localKey && index !== 2) {
+            notice = "Press F12 on the TV keyboard to confirm"
+            return
+        }
+        notice = ""
+        if (index === 0 && status.origin) {
+            confirm = false
+            request("pair")
+        } else if (index === 1 && status.count) {
+            if (confirm) { request("revoke"); qr = "" }
+            confirm = !confirm
+        } else if (index === 2) closed(false)
+    }
+    Process {
+        id: client
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const reply = JSON.parse(text)
+                    if (reply.error) { view.notice = reply.error; return }
+                    if (reply.image) {
+                        view.qr = reply.image
+                        view.status = Object.assign({}, view.status, { remaining: 90 })
+                    }
+                    else {
+                        if (reply.count > view.status.count && view.qr) view.notice = "Phone paired"
+                        else if (reply.count < view.status.count) view.notice = "Phone access revoked"
+                        else if (view.qr && !reply.remaining) view.notice = "Code expired · press F12 for a new one"
+                        view.status = reply
+                        if (!reply.remaining) view.qr = ""
+                    }
+                } catch (_) { view.notice = "Remote unavailable" }
+            }
+        }
+    }
+    // Keep the command client free for F12 once HTTPS is ready. Only poll
+    // while waiting for the listener or counting down a displayed code.
+    Component.onCompleted: request("status")
+    Timer {
+        interval: 1000; repeat: true; running: !!view.qr || !view.status.origin
+        onTriggered: view.request("status")
+    }
+    Keys.onPressed: event => {
+        event.accepted = true
+        if (event.key === Qt.Key_Home) closed(true)
+        else if (event.key === Qt.Key_F12 && !event.isAutoRepeat) select(selected, true)
+        else if ([Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
+            if (confirm) confirm = false
+            else closed(false)
+        } else if ([Qt.Key_Return,Qt.Key_Select,Qt.Key_Enter].includes(event.key)) {
+            if (!event.isAutoRepeat) select(selected)
+        } else {
+            confirm = false
+            if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) selected = Math.max(0,selected-1)
+            if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) selected = Math.min(2,selected+1)
+        }
+    }
+    Rectangle { anchors.fill: parent; color: "#060c17" }
+    MouseArea { anchors.fill: parent }
+    Text { x: 100; y: 80; text: "Visus Remote"; font.pixelSize: Appearance.px(64); font.bold: true; color: "white" }
+    Text {
+        x: 100; y: 210; width: 1720; font.pixelSize: Appearance.px(31); color: "#bbd6ed"; wrapMode: Text.Wrap
+        text: view.status.origin ? view.status.origin + "    ·    Paired devices: " + view.status.count +
+              "\nOnly pair trusted phones. They can control apps and smart home devices."
+              : view.status.configured ? "Waiting for private HTTPS. Check the TV network, address and certificate in /etc/visus/remote.json."
+              : "Phone access is off. Set up private HTTPS in /etc/visus/remote.json first."
+    }
+    Column {
+        x: 100; y: 400; spacing: 30
+        Repeater {
+            model: ["Pair phone", view.confirm ? "Confirm: revoke all phones" : "Revoke all phones", "Back"]
+            Panel {
+                required property string modelData
+                required property int index
+                width: 800; height: 125
+                highlighted: index === view.selected
+                enabled: index === 2 || (index === 0 ? !!view.status.origin : view.status.count > 0)
+                opacity: enabled ? 1 : .45
+                Text { anchors.centerIn: parent; text: modelData; color: "white"; font.pixelSize: Appearance.px(36) }
+                MouseArea { anchors.fill: parent; onClicked: { view.selected = index; view.select(index) } }
+            }
+        }
+    }
+    Image { x: 1100; y: 320; width: 570; height: 570; source: view.qr; cache: false; smooth: false }
+    Column {
+        x: 1040; y: 397; spacing: 35; visible: !view.qr && !!view.status.origin
+        Repeater {
+            model: ["1   Select Pair phone and press F12 on the TV keyboard.",
+                    "2   Scan the QR code with your phone camera within 90 seconds.",
+                    "3   Open the link, then add Visus to your home screen."]
+            Text {
+                required property string modelData
+                text: modelData; width: 730; wrapMode: Text.Wrap
+                font.pixelSize: Appearance.px(34); color: "#d8eaff"
+            }
+        }
+    }
+    Text {
+        x: 100; y: 945; font.pixelSize: Appearance.px(31); color: "#a3ddff"
+        text: view.confirm ? "Press F12 again to revoke all phones · Back to cancel" :
+              view.qr ? "Scan now  ·  Expires in " + view.status.remaining + " s" :
+              view.notice || "Back   Settings"
+    }
+}

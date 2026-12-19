@@ -1,0 +1,235 @@
+import QtQuick
+import Quickshell.Io
+
+FocusScope {
+    id: view
+    signal closed(bool goHome)
+
+    property var snapshot: ({ url: "", connected: false, message: "Checking…", entities: [] })
+    property string notice: ""
+    property bool editing: false
+    property bool localKeyRequired: false
+    property bool forgetting: false
+    property int field: 0
+    property int room: 0
+    property string selectedId: ""
+    readonly property var rooms: ["All rooms", "Favorites"].concat(snapshot.entities.map(e => e.room).filter((r, i, a) => a.indexOf(r) === i))
+    readonly property var entries: snapshot.entities.filter(e => room === 0 || (room === 1 ? e.favorite : e.room === rooms[room]))
+    readonly property var device: snapshot.entities.find(e => e.entity_id === selectedId)
+    readonly property var actions: device ? device.actions.concat([device.favorite ? "Remove favorite" : "Add favorite"]) : []
+
+    function request(action, payload) {
+        if (client.running) return
+        client.action = action
+        client.payload = payload ?? null
+        client.stdinEnabled = !!client.payload
+        client.command = ["visusctl", "ha." + action]
+        client.running = true
+    }
+    function receive(line) {
+        let reply
+        try { reply = JSON.parse(line) } catch (_) { notice = "Invalid Core response"; return }
+        if (reply.error || !Array.isArray(reply.entities)) {
+            notice = reply.error || "Cannot read Home Assistant status"
+            return
+        }
+        const previous = entries[list.currentIndex - 2]?.entity_id
+        const oldRoom = rooms[room]
+        const oldActions = JSON.stringify(actions)
+        snapshot = reply
+        if (room >= 2) room = Math.max(0, rooms.indexOf(oldRoom, 2))
+        if (previous) {
+            const index = entries.findIndex(e => e.entity_id === previous)
+            list.currentIndex = index < 0 ? 1 : index + 2
+        }
+        if (selectedId && oldActions !== JSON.stringify(actions)) selectedId = ""
+        if (client.action === "configure") finishEditing()
+        notice = client.action === "control" ? "Command accepted" : ""
+    }
+    Process {
+        id: client
+        property string action
+        property var payload
+        onStarted: {
+            if (payload) {
+                write(JSON.stringify(payload) + "\n")
+                stdinEnabled = false
+                payload = null
+            }
+        }
+        stdout: SplitParser { onRead: line => view.receive(line) }
+        onExited: (code, status) => {
+            payload = null
+            if ((code !== 0 || status !== 0) && !view.notice) view.notice = "Cannot reach Visus Core"
+        }
+    }
+    Timer {
+        interval: 1500; running: !view.editing; repeat: true; triggeredOnStart: true
+        onTriggered: view.request("status")
+    }
+    function focusField(index) {
+        field = Math.max(0, Math.min(snapshot.url ? 3 : 2, index))
+        forgetting = false
+        if (field === 0) address.forceActiveFocus()
+        else if (field === 1) token.forceActiveFocus()
+        else keys.forceActiveFocus()
+    }
+    function finishEditing() {
+        token.clear()
+        editing = false
+        forgetting = false
+        keys.forceActiveFocus()
+    }
+    function filter(delta) {
+        room = (room + delta + rooms.length) % rooms.length
+        list.currentIndex = 1
+    }
+    function choose(index) {
+        if (client.running && client.action !== "status") return
+        notice = ""
+        list.currentIndex = index
+        if (index === 0) {
+            editing = true
+            address.text = snapshot.url || "https://"
+            focusField(0)
+        } else if (index === 1) filter(1)
+        else {
+            selectedId = entries[index - 2]?.entity_id || ""
+            choices.currentIndex = 0
+        }
+    }
+    function activate(localKey = false) {
+        if (client.running) { notice = "Please try again in a moment"; return }
+        if (editing) {
+            if (field < 2) focusField(field + 1)
+            else if (localKeyRequired && !localKey) notice = "Press F12 on the TV keyboard to confirm"
+            else if (field === 2) {
+                if (!token.text || !address.text) { notice = "Enter both address and token"; return }
+                request("configure", {url: address.text.trim(), token: token.text.trim()})
+                token.clear()
+            } else if (forgetting) request("configure", {forget: true})
+            else forgetting = true
+        } else if (device) {
+            const index = choices.currentIndex
+            if (index < 0) return
+            if (index === device.actions.length) request("favorite", {entity_id: selectedId})
+            else request("control", {entity_id: selectedId, command: actions[index]})
+            selectedId = ""
+        } else choose(list.currentIndex)
+    }
+    function key(event) {
+        event.accepted = true
+        const k = event.key
+        if (k === Qt.Key_Home) { closed(true); return }
+        if (editing && k === Qt.Key_F12 && !event.isAutoRepeat) { activate(true); return }
+        if (k === Qt.Key_Back || k === Qt.Key_Escape || (k === Qt.Key_Backspace && !editing)) {
+            if (editing) finishEditing()
+            else if (device) selectedId = ""
+            else closed(false)
+        } else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(k)) {
+            if (!event.isAutoRepeat) activate()
+        } else if (editing) {
+            if (k === Qt.Key_Up || k === Qt.Key_Backtab) focusField(field - 1)
+            else if (k === Qt.Key_Down || k === Qt.Key_Tab) focusField(field + 1)
+            else event.accepted = false
+        } else if (k === Qt.Key_Up || k === Qt.Key_Down) {
+            const target = device ? choices : list
+            if (k === Qt.Key_Up) target.decrementCurrentIndex()
+            else target.incrementCurrentIndex()
+        } else if (k === Qt.Key_Left || k === Qt.Key_Right) {
+            if (device) {
+                if (k === Qt.Key_Left) selectedId = ""
+                else choices.incrementCurrentIndex()
+            } else filter(k === Qt.Key_Left ? -1 : 1)
+        }
+    }
+    Item { id: keys; focus: true; Keys.onPressed: event => view.key(event) }
+    Rectangle { anchors.fill: parent; color: "#060c17" }
+    MouseArea { anchors.fill: parent }
+    component Caption: Text {
+        color: "#edf5ff"; font.pixelSize: Appearance.px(32)
+        textFormat: Text.PlainText; elide: Text.ElideRight
+    }
+    Caption { x: 98; y: 74; text: "Smart Home"; font.pixelSize: Appearance.px(66); font.bold: true }
+    Caption {
+        x: 100; y: 176; width: 1720; color: "#b1c9de"
+        text: view.editing ? "Home Assistant   ·   Use a trusted HTTPS server and a dedicated account" :
+              view.device ? view.device.name + "   ·   " + (view.device.available ? view.device.state : "Unavailable") :
+              view.snapshot.message + (view.snapshot.url ? "   ·   " + view.snapshot.url : "")
+    }
+    ListView {
+        id: list
+        visible: !view.editing && !view.device
+        x: 80; y: 255; width: 1760; height: 630; clip: true; spacing: 16
+        model: view.entries.length + 2
+        delegate: Panel {
+            required property int index
+            readonly property var entry: view.entries[index - 2]
+            width: list.width; height: 107; scale: 1
+            highlighted: ListView.isCurrentItem
+            Caption {
+                x: 38; width: 970; anchors.verticalCenter: parent.verticalCenter; font.bold: true
+                text: !index ? "Home Assistant settings" : index === 1 ? "‹   " + view.rooms[view.room] + "   ›" :
+                      entry ? (entry.favorite ? "★  " : "") + entry.name : ""
+            }
+            Caption {
+                x: 1020; width: 700; anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                text: !index ? "Server and access token" : index === 1 ? view.entries.length + " entities" :
+                      entry ? entry.room + "   ·   " + (entry.available ? entry.state : "Unavailable") : ""
+            }
+            MouseArea { anchors.fill: parent; onClicked: view.choose(index) }
+        }
+    }
+    ListView {
+        id: choices
+        visible: !!view.device
+        x: 80; y: 255; width: 1760; height: 630; clip: true; spacing: 16
+        model: view.actions.length
+        delegate: Panel {
+            required property int index
+            width: choices.width; height: 107; scale: 1; highlighted: ListView.isCurrentItem
+            Caption { x: 38; anchors.verticalCenter: parent.verticalCenter; text: view.actions[index] ?? "" }
+            MouseArea { anchors.fill: parent; onClicked: { choices.currentIndex = index; view.activate() } }
+        }
+    }
+    component Input: TextInput {
+        x: 45; width: 1650; anchors.verticalCenter: parent.verticalCenter
+        color: "white"; font.pixelSize: Appearance.px(38); clip: true; selectByMouse: true
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: event => view.key(event)
+    }
+    Item {
+        visible: view.editing; x: 80; y: 246
+        Caption { x: 30; text: "Server URL" }
+        Panel {
+            y: 50; width: 1760; height: 104; scale: 1; highlighted: view.field === 0
+            Input { id: address; maximumLength: 512; onActiveFocusChanged: if (activeFocus) view.field = 0 }
+        }
+        Caption { x: 30; y: 182; text: "Long-lived access token   ·   Required each time you save" }
+        Panel {
+            y: 232; width: 1760; height: 104; scale: 1; highlighted: view.field === 1
+            Input {
+                id: token; maximumLength: 4096; echoMode: TextInput.Password; passwordMaskDelay: 0
+                inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                onActiveFocusChanged: if (activeFocus) view.field = 1
+            }
+        }
+        Panel {
+            y: 380; width: 1760; height: 104; scale: 1; highlighted: view.field === 2
+            Caption { anchors.centerIn: parent; text: "Save and connect" }
+            MouseArea { anchors.fill: parent; onClicked: { view.focusField(2); view.activate() } }
+        }
+        Panel {
+            visible: !!view.snapshot.url; y: 510; width: 1760; height: 104; scale: 1; highlighted: view.field === 3
+            Caption { anchors.centerIn: parent; text: view.forgetting ? "Press again to forget credentials and favorites" : "Forget server" }
+            MouseArea { anchors.fill: parent; onClicked: { if (view.field !== 3) view.focusField(3); view.activate() } }
+        }
+    }
+    Caption {
+        x: 95; y: 937; width: 1720; color: "#8deaff"
+        text: view.notice || (view.editing ? "↑ ↓   Field      Enter   Next / confirm      Esc   Cancel" :
+              view.device ? "↑ ↓   Action      Enter   Apply      Back   Devices" :
+              "↑ ↓   Navigate      ← →   Rooms      Enter   Select      Back   Return      Home   Dashboard")
+    }
+}

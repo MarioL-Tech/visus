@@ -1,0 +1,129 @@
+# Visus applications
+
+Core needs `pkgs.jellyfin-desktop`, `pkgs.google-chrome` (unfree, verified `google-chrome-stable` and bundled Widevine in the pin) and `pkgs.mpv` on PATH. Use the `tv` session's normal HOME, XDG and Wayland environment. No extra wrapper flags, browser policies or Jellyfin server service required. Load `AppSettings.qml` at 1920 × 1080; it signals `closed(bool goHome)`.
+
+`Apps.handle` accepts `app.status`, `app.launch` (`id` = `jellyfin`, `youtube`, `netflix`, `prime`, `disney`, `spotify`, `joyn`), `app.home`, `app.server` (`url`: string, empty to clear) and `app.reset` (`id`, `confirm`: true). The last two **must be local-only**: Jellyfin hosts can serve native client code and resetting a profile changes authentication. Return value includes `active` (id or empty), `server`, `apps` and `localInstalled`; status does not inspect cookies or tokens. Use `await apps.close()` on exit. Local mpv playback and quick-launch customization are handled separately by the dashboard.
+
+Joyn opens the Austrian web player at https://www.joyn.at/ in its own Chrome profile. Use Apps → Quick launch to pin it without changing other slots.
+
+### Netflix, Prime Video, Disney+ and Joyn
+
+On recognized catalog grids Visus selects one link per poster and keeps
+essential navigation, search, login, form, carousel and playback controls.
+Secondary buttons such as sharing and card options are skipped. Unrecognized
+layouts, dialogs and fullscreen playback are not filtered as catalog grids.
+
+Left/Right follows native horizontal scrolling rows, revealing the next
+focusable card. At the end, a visible side arrow can receive focus; press
+OK to activate it. Visus does not click it automatically. Use Up/Down
+to change rows. Recognized shelves remember the column across shorter
+rows. The ice-blue outline follows the whole card when its wrapper is
+known. Left from the first poster enters a visible left navigation menu
+when Visus recognizes its links. Up/Down stays in that menu and Right
+returns to the poster. OK activates the site's focused link.
+
+If OK opens a detail view by adding a history entry in the same document,
+Back can return to the same poster, including after a short loading delay.
+A new key or pointer press cancels pending restoration. Full reloads,
+changed links and unloaded shelves can lose the selection. Sliders that move cards with CSS transforms rather than
+scrolling still depend on the site's own controls.
+
+Up/Down searches beyond the visible screen and scrolls to reveal the
+selected control, not by a fixed number of pixels. At the end of the
+catalog the selection should stay put. If pointer scrolling moved the
+selection off screen, the next vertical arrow first recovers a visible
+control. This also applies to the adapted Spotify player. Rows the site
+has not yet loaded cannot be selected by this mechanism.
+
+When a modal disappears and the site leaves focus on the document body,
+Visus tries to restore the previous control. A destination selected by
+the site takes precedence. Left/Right stays native in PIN and password
+fields. Large visible videos retain arrow controls during playback and
+when paused with native controls or fullscreen. Provider-specific overlays,
+embedded players and sign-in redirects can still need the pointer.
+
+### Spotify on Home
+
+Use an arrow to open the left sidebar. Up/Down selects Browse, Search,
+Library, Player or Login when available. Right or OK enters the section.
+Left/Right moves across a shelf; Up/Down changes shelves and remembers
+the column even across a shorter row. Left at the first item opens the
+sidebar. OK activates the original Spotify control. Player starts on
+play/pause when available and includes only previous, play/pause and next.
+
+Back returns to the selected card after a supported page change within
+Spotify, or opens the sidebar. This history is in memory only. Full page
+reloads, sign-in redirects and cards Spotify hasn't loaded may lose the
+selection. Text editing, dialogs and fullscreen playback keep their own
+controls. The adaptation depends on Spotify's website, not a playback API.
+
+**Sign in with the remote:** Select Login, then OK on Spotify's Log in
+button. The email field gets an ice-blue outline. Use Up/Down to switch
+fields or buttons and OK on a field to open the on-screen keyboard.
+Choose letters with arrows and OK. Shift toggles capitals, #+= switches
+symbols, and Erase deletes a character. Done or Back closes the keyboard
+without undoing the edits. Press Down to highlight Continue and OK to
+activate it. Spotify may advance automatically on a completed code.
+
+For **Continue with Google**, move down to that button and press OK.
+On Google's email or password field, OK opens the same keyboard. Choose
+Done or Back, then Down to focus Next and OK to activate it. Google
+controls account selection, verification and consent; some steps may
+require a phone or pointer.
+
+The keyboard edits the site's own input directly. It does not read the
+field, copy its contents to Core or submit the form. Password masking is
+provided by the site; anyone watching the TV can still see the selected
+keys. The keyboard is limited to top-level Spotify login and Google
+identifier/challenge pages in Spotify's managed tab. It is not available
+on OAuth consent pages, in embedded frames or in Open original mode.
+
+If the sidebar or arrow controls interfere, choose **Settings → Applications
+→ Spotify → Open original**. If Spotify is already running, close it with
+Stop first. This opens the same official URL and Chrome profile without
+the Visus page scripts or browser debugging pipe. Use the air mouse or
+phone touchpad. Home keeps that session running; Stop followed by a normal
+launch restores the TV controls. **Fresh profile** is unrelated and is
+not needed. Only the local API accepts `app.launch` with
+`{"id":"spotify","original":true}`.
+
+Home leaves the official Spotify web player running. Press Up, then OK on
+the track to see Now Playing. Select Open Spotify to return to the same
+browser, or Back for Home. Stop closes Spotify; starting another player
+also closes it. Close Spotify before resetting the profile.
+
+The dashboard matches the parked Chrome PID to its exact MPRIS bus name.
+Progress and controls depend on that session's capabilities. Artwork comes
+only from Chrome's local temporary cover, never from a metadata network
+URL. Chrome may provide a browser icon instead of an album cover.
+The dashboard does not use a Spotify API, change ads or grant extra skips.
+Test playback, ad transitions and account restrictions with a real session.
+
+YouTube opens https://www.youtube.com/tv with a SMART-TV user agent in the YouTube profile only. Desktop Chrome otherwise redirects to the regular site. This is the TV layout of YouTube, not the YouTube TV subscription service. Choose guest or pair your account, then use Search and the on-screen keyboard with arrows and OK. Recheck the user agent when upgrading Chrome; this interface depends on YouTube continuing to support it.
+
+## Setup and sign-in
+
+- Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://192.168.1.10:8096`. Include the scheme. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.
+- Jellyfin Desktop 2.0.0 runs with `--tv --fullscreen`. This reuses the current default profile in `$XDG_DATA_HOME/jellyfin-desktop` (normally `~/.local/share/jellyfin-desktop`). The integration follows upstream `src/main.cpp` and the version 7 `jellyfin-desktop.conf`, updating only `sections.main.userWebClient`. Recheck this schema before upgrading the client. The default hardware decoding mode is mpv `auto-copy`; existing video settings are preserved.
+- Each streaming website opens in Google Chrome kiosk/app mode with a separate persistent directory in `$XDG_DATA_HOME/visus/chrome/<id>`. This isolates cookies between clients, **not** the OS user. Everyone with the TV or its paired controls may access signed-in accounts. The Chrome sandbox stays enabled. Kiosk mode hides browser controls but is not a security boundary or URL filter; provider links and login pop-ups can open other content.
+- For a real logout, use the service's account menu or revoke the device at the provider. To start over locally, close the app with Home, choose its name in Applications, then **Fresh profile → Archive and reset**. This moves the previous profile into `visus-archives` beside its old directory. Jellyfin retains its server address and other profiles. Nothing is automatically purged; archives may contain active sessions and use disk space. Never export them or commit them. An administrator can restore a profile with Visus stopped by moving the current directory aside and renaming the matching archive to the original directory name. Do not start a second unmanaged instance against the same profile.
+
+## Remote navigation in web players
+
+Jellyfin Desktop uses Jellyfin Web's own TV navigation in the signed-in library. The Visus build checks the first `/web/` or `/web/index.html` load (including subpaths), sets the local layout preference to TV, and reloads at most once if needed to restore the native client integration or apply the layout. It disables Qt's compiled QML disk cache for this client only, not profile storage. `core/jellyfin-focus.js` highlights the selected card without intercepting keys. Only the bundled server picker uses the generic arrow handler; enter an address before moving down to Connect.
+
+Netflix, Prime Video, Disney+, Spotify and Joyn use `core/navigation.js`. Arrows move the ice-blue outline to a visible, focusable control in that direction; OK activates it. Use left/right to leave a language selector. In a populated text box, left/right edit the text; use up/down to leave. YouTube retains its own TV controls.
+
+The Visus-only Jellyfin build loads this script in a Qt WebEngine application world. For Chrome, Core uses an anonymous debugging pipe inherited by the browser, **not** a TCP listener. It runs the packaged navigation script only on the launcher site's HTTPS origin in an isolated world. Spotify separately enables `core/spotify-login.js` on `https://accounts.spotify.com` and `https://accounts.google.com` for sign-in. Never forward debugging commands or page content to the remote. Other provider sign-in redirects, embedded frames, non-focusable cards, custom carousels and playback controls can still need the air mouse or phone touchpad. Full-size playing videos keep their native arrow handling.
+
+Run `xvfb-run -a electron --ozone-platform=x11 tests/visus-navigation.cjs` for the offline focus test. Recheck actual navigation on each service after browser or client upgrades.
+
+For Jellyfin, test an existing signed-in profile as well as a fresh setup. A working Connect button is not a library test. On a test server with at least two libraries and two movies, start with a saved Desktop layout, launch from Visus, move right and left across My Media, open Movies with OK, then move to another title and open its details. Repeat after Home and relaunch with no mouse input. Check that the selected card stays outlined between phone keypresses, sign-in persists, and the page does not keep reloading.
+
+Focus a search field first, then open **Menu → Search keyboard**. Use arrows and OK to compose text, choose **Type** to insert it, then press OK separately if needed. Back cancels. Home exits the app. The keyboard times out after two minutes. Text is visible on the TV and goes to the focused control, so never use it for credentials. The local-only `handset.type` command reads JSON on stdin and checks the overlay and browser process before typing.
+
+## Playback limitations and checks on the NUC
+
+Google Chrome includes Widevine; playback still depends on the provider, region, account, DRM provisioning, codec, HDCP and current Linux browser support. Expect SD or HD caps for some protected titles; neither 1080p nor UHD/HDR is guaranteed by a 4K output mode. Chrome requests `AcceleratedVideoDecodeLinuxGL`; actual GPU decoding depends on Intel drivers, codec and DRM. Some streams will fall back to software decoding. Verify CPU load, dropped frames, audio sync and resolution during playback, not just launch.
+
+Check sign-in persistence across Home, relaunch and reboot. Test Home while playing, profiles independently, credential entry and any provider challenges. Jellyfin has native TV navigation. The browser services are normal web players, **not** TV-certified apps. Site-specific keyboard shortcuts, Tab, pointer or touchpad may be needed for login, menus, ads and playback. The launcher cannot force a site to accept directional navigation or retain expired credentials.

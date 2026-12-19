@@ -1,0 +1,492 @@
+// xvfb-run -a electron --ozone-platform=x11 tests/visus-navigation.cjs
+const {app, BrowserWindow} = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const dir = fs.existsSync(path.join(__dirname, "../machines/visus")) ? "../machines/visus" : "../visus";
+const script = fs.readFileSync(path.join(__dirname, dir, "core/navigation.js"), "utf8");
+
+app.whenReady().then(async () => {
+    const win = new BrowserWindow({width: 900, height: 600, show: true,
+        webPreferences: {partition: "visus-navigation-test", sandbox: true}});
+    const page = win.webContents;
+    const html = `<style>main {display:grid; grid-template-columns:repeat(3,180px);gap:20px}
+      main>* {height:80px}</style>
+      <main tabindex="-1"><button id="a">A</button><button disabled>B</button>
+      <button id="c">C</button><input id="input" value="text">
+      <button style="opacity:0">Hidden</button>
+      <div role="button" tabindex="-1" id="card" onclick="this.textContent='activated'">Card</div></main>`;
+    await win.loadURL("data:text/html," + encodeURIComponent(html));
+    await page.executeJavaScriptInIsolatedWorld(42, [{code: script}]);
+    async function key(key, id, captured = true) {
+        const result = await page.executeJavaScript(`(() => {
+            const e = new KeyboardEvent('keydown', {key:${JSON.stringify(key)}, bubbles:true, cancelable:true});
+            document.activeElement.dispatchEvent(e);
+            return [document.activeElement.id, e.defaultPrevented];
+        })()`);
+        assert.deepEqual(result, [id, captured]);
+    }
+    await key("ArrowDown", "a");
+    await key("ArrowRight", "c");
+    await key("ArrowDown", "card");
+    await key("Enter", "card");
+    assert.equal(await page.executeJavaScript("document.querySelector('#card').textContent"), "activated");
+    await key("ArrowLeft", "input");
+    await key("ArrowRight", "input", false);
+    await key("ArrowUp", "a");
+    console.log("Directional navigation and activation passed");
+    // Intercept the whole origin in memory. Never contact Spotify or use an account.
+    const spotify = fs.readFileSync(path.join(__dirname, dir, "core/spotify.js"), "utf8");
+    page.session.protocol.handle("https", () => new Response(`
+      <style>body{margin:0}button,input,a{display:inline-block;padding:12px;margin:6px}</style>
+      <div id="main"><div data-testid="root">
+        <form role="search"><input id="query" value="one"></form>
+        <nav><button id="unrelated">Settings</button></nav>
+        <nav data-testid="left-sidebar"><a id="library" href="/playlist/1">Playlist</a></nav>
+        <main><button>Install</button><a id="first" href="/album/1">First</a><a id="second" href="/album/2">Second</a></main>
+        <footer data-testid="now-playing-bar"><button>Queue</button><button id="play" data-testid="control-button-playpause" disabled>Play</button></footer>
+        <dialog><button id="dialogButton">Cancel</button></dialog>
+      </div></div>`, {headers: {"Content-Type": "text/html"}}));
+    await win.loadURL("https://open.spotify.com/");
+    await page.executeJavaScriptInIsolatedWorld(42, [{code: script + "\n" + spotify}]);
+    const js = code => page.executeJavaScript(code);
+    const buttons = '[...document.querySelectorAll("#visus-music button")]';
+    const available = () => js(buttons + '.filter(b => !b.hidden).map(b => b.textContent)');
+    const enter = name => js(buttons + '.find(b => b.textContent === "' + name + '").click(); document.activeElement.id');
+    assert.deepEqual(await available(), ["Browse", "Search", "Library"]);
+    await key("ArrowDown", "visus-browse");
+    await key("ArrowLeft", "visus-browse");
+    await key("ArrowDown", "visus-search");
+    await key("ArrowUp", "visus-browse");
+    await key("ArrowRight", "first");
+    await key("ArrowLeft", "visus-browse");
+    await key("ArrowRight", "first");
+    await key("ArrowRight", "second");
+    await key("Escape", "visus-browse");
+    // Use real Chromium keyboard events to verify OK activates the rail button.
+    page.focus();
+    await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+    page.debugger.attach();
+    const ok = {key: "Enter", code: "Enter", windowsVirtualKeyCode: 13};
+    await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type: "keyDown", text: "\r"});
+    await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type: "keyUp"});
+    for (let i = 0; i < 50 && await js("document.activeElement.id") !== "second"; i++)
+        await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(await js("document.activeElement.id"), "second");
+    page.debugger.detach();
+    await js('document.querySelector("#second").remove()');
+    await key("Escape", "visus-browse");
+    assert.equal(await enter("Browse"), "first");
+    assert.equal(await enter("Library"), "library");
+    await key("Escape", "visus-library");
+    assert.equal(await enter("Search"), "query");
+    await key("ArrowRight", "query", false);
+    await key("ArrowDown", "first");
+    await key("ArrowUp", "query");
+    await js('document.querySelector("dialog").showModal()');
+    await key("Escape", "dialogButton", false);
+    await js('document.querySelector("dialog").close(); document.querySelector("#play").disabled = false');
+    await key("Escape", "visus-search");
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    assert.deepEqual(await available(), ["Browse", "Search", "Library", "Player"]);
+    assert.equal(await enter("Player"), "play");
+    await key("Escape", "visus-player");
+    await key("Escape", "visus-player", false);
+    await enter("Library");
+    await js('document.querySelector("#library").closest("nav").hidden = true');
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    assert.deepEqual(await available(), ["Browse", "Search", "Player"]);
+    await key("Escape", "visus-browse");
+    await js(`document.querySelector("main").innerHTML =
+        '<button>Filters</button><a id="album" href="/album/a">Album</a><button>More</button>' +
+        '<a id="mix" href="/playlist/mix">Mix</a><button>Install</button>' +
+        '<div data-testid="tracklist-row"><button id="song" data-testid="play-button">Play</button>' +
+        '<a href="/artist/a">Artist</a><button>Menu</button></div>' +
+        '<div data-testid="tracklist-row"><button hidden data-testid="play-button">Play</button>' +
+        '<a id="title" href="/track/2">Title</a><a href="/artist/b">Artist</a></div>';
+        document.querySelector("footer").innerHTML =
+        '<button>Queue</button><button id="pause" data-testid="control-button-playpause">Pause</button>' +
+        '<button>Shuffle</button><button id="next" data-testid="control-button-skip-forward">Next</button>'`);
+    assert.equal(await enter("Browse"), "album");
+    await key("ArrowRight", "mix");
+    await key("ArrowRight", "mix");
+    await key("ArrowDown", "song");
+    await key("ArrowRight", "song");
+    await key("ArrowDown", "title");
+    await key("ArrowUp", "song");
+    await key("Escape", "visus-browse");
+    await key("ArrowDown", "visus-search");
+    assert.equal(await enter("Player"), "pause");
+    await key("ArrowRight", "next");
+    await key("ArrowRight", "next");
+    await key("Escape", "visus-player");
+    await js(`document.querySelector("main").innerHTML = '<button>Merchandise</button>';
+        document.querySelector("footer").innerHTML = '<button>Devices</button>'`);
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    assert.deepEqual(await available(), ["Search"]);
+    await key("ArrowDown", "visus-search");
+    await key("ArrowRight", "query");
+    await key("ArrowDown", "query");
+    await js(`document.querySelector("#main").insertAdjacentHTML("afterbegin",
+        '<button id="login" data-testid="login-button">Sign in</button>')`);
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    await key("Escape", "visus-search");
+    await key("ArrowDown", "visus-login");
+    await key("ArrowRight", "login");
+    await key("Escape", "visus-login");
+    await js(`document.body.insertAdjacentHTML("beforeend",
+        '<div id="onetrust-banner-sdk"><button id="reject">Reject</button><button id="accept">Accept</button></div>')`);
+    await key("ArrowDown", "reject");
+    await key("ArrowRight", "accept");
+    // A three-column shelf, one narrow row and another shelf. Recreate
+    // the original DOM asynchronously on Back, as a client router would.
+    await js(`document.querySelector("#onetrust-banner-sdk").remove();
+        const main = document.querySelector("main");
+        const grid = (start, count) => '<section style="display:flex;gap:8px">' +
+            Array.from({length:count}, (_,i) => '<div data-testid="home-card" style="width:145px;height:110px">' +
+            '<a id="album' + (start+i) + '" href="/album/' + (start+i) + '">Album</a>' +
+            '<button>More</button></div>').join("") + '</section>';
+        const shelves = grid(1,3) + grid(4,1) + grid(5,3);
+        main.innerHTML = shelves;
+        main.onclick = event => {
+            event.preventDefault();
+            if (event.target.id !== "album7") return;
+            history.pushState({}, "", "/album/7");
+            main.innerHTML = '<button id="listen" data-testid="play-button">Play</button>';
+        };
+        window.addEventListener("popstate", () => {
+            main.innerHTML = "";
+            setTimeout(() => { main.innerHTML = shelves; }, 120);
+        }, {once:true})`);
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    page.focus();
+    page.debugger.attach();
+    async function browserKey(key, windowsVirtualKeyCode, expected) {
+        const params = {key, code:key, windowsVirtualKeyCode};
+        for (const type of ["keyDown","keyUp"])
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...params, type,
+                ...(type === "keyDown" && key === "Enter" ? {text:"\r"} : {})});
+        for (let i=0; i<60 && await js("document.activeElement.id") !== expected; i++)
+            await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(await js("document.activeElement.id"), expected, key);
+    }
+    await browserKey("ArrowRight", 39, "visus-browse");
+    await browserKey("Enter", 13, "album1");
+    await browserKey("ArrowRight", 39, "album2");
+    await browserKey("ArrowRight", 39, "album3");
+    await browserKey("ArrowDown", 40, "album4");
+    await browserKey("ArrowDown", 40, "album7");
+    await browserKey("ArrowUp", 38, "album4");
+    await browserKey("ArrowUp", 38, "album3");
+    await browserKey("ArrowDown", 40, "album4");
+    await browserKey("ArrowDown", 40, "album7");
+    assert(await js('document.activeElement.parentElement.hasAttribute("data-visus-entry")'));
+    await browserKey("Enter", 13, "listen");
+    await browserKey("ArrowDown", 40, "listen");
+    await browserKey("Escape", 27, "album7");
+    await browserKey("ArrowLeft", 37, "album6");
+    await browserKey("ArrowLeft", 37, "album5");
+    await browserKey("ArrowLeft", 37, "visus-browse");
+    await browserKey("ArrowRight", 39, "album5");
+    // Spotify's real React grid can redirect DOM focus to the end of
+    // the shelf. Highlight a logical card and activate only its own link.
+    await js(`main.setAttribute("role", "grid");
+        main.addEventListener("focusin", () => document.querySelector("#unrelated").focus());
+        main.onclick = event => { event.preventDefault(); window.chosen = event.target.id; }; true`);
+    await browserKey("ArrowRight", 39, "");
+    assert.equal(await js('document.querySelector("[data-visus-entry] a").id'), "album6");
+    await browserKey("Enter", 13, "");
+    assert.equal(await js("window.chosen"), "album6");
+    await browserKey("ArrowUp", 38, "");
+    assert.equal(await js('document.querySelector("[data-visus-entry] a").id'), "album4");
+    await browserKey("ArrowLeft", 37, "visus-browse");
+    page.debugger.detach();
+    console.log("Spotify TV shelves, column memory, sidebar and route restoration passed");
+    await js('document.querySelector("#main").remove()');
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    assert.equal(await js('document.querySelector("#visus-music") === null'), true);
+    console.log("Spotify sections, Back, dynamic availability and dialog handling passed");
+    // Test only synthetic login forms. No account, outgoing requests,
+    // credential storage or real submission.
+    page.session.protocol.unhandle("https");
+    const login = fs.readFileSync(path.join(__dirname, dir, "core/spotify-login.js"), "utf8");
+    page.session.protocol.handle("https", () => new Response(`
+        <form onsubmit="event.preventDefault(); window.submitted=true">
+        <input id="username" autocomplete="username"><button id="continue">Continue</button>
+        <input id="masked" type="password"><input id="code" autocomplete="one-time-code"></form>
+        <button id="away">Other</button>`, {headers: {"Content-Type":"text/html"}}));
+    for (const url of ["https://accounts.spotify.com.example.org/en/login",
+            "https://accounts.google.com.example.org/v3/signin/identifier",
+            "https://accounts.google.com/signin/oauth/consent",
+            "https://accounts.google.com/v3/signin/identifier-extra",
+            "https://accounts.spotify.com/en/profile","https://accounts.spotify.com/de/login"]) {
+        await win.loadURL(url);
+        await page.executeJavaScriptInIsolatedWorld(42, [{code: login}]);
+        const enabled = url.endsWith("/de/login");
+        assert.equal(await js('document.documentElement.hasAttribute("data-visus-login")'), enabled);
+    }
+    page.focus();
+    await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+    page.debugger.attach();
+    const board = () => js('!!document.querySelector("#visus-login-keyboard")');
+    const codes = {Enter:13, Escape:27, ArrowDown:40, ArrowUp:38, ArrowLeft:37, ArrowRight:39};
+    async function typeKeys(id, ...keys) {
+        for (const key of keys) await browserKey(key, codes[key], id);
+    }
+    assert.equal(await js("document.activeElement.id"), "username");
+    assert(await js('document.activeElement.hasAttribute("data-visus-login-focus")'));
+    await typeKeys("username","Enter");
+    assert(await board());
+    await typeKeys("username","Enter","ArrowDown","ArrowDown","ArrowDown","Enter",
+        "ArrowUp","ArrowUp","ArrowUp","Enter","ArrowDown","ArrowDown","ArrowDown",
+        "ArrowRight","Enter","Escape");
+    assert.equal(await js('document.activeElement.value'), "q@q.");
+    assert(!await board());
+    await typeKeys("username","Enter","ArrowDown","ArrowDown","ArrowDown",
+        ...Array(8).fill("ArrowRight"),"Enter","ArrowLeft","Enter",
+        ...Array(7).fill("ArrowLeft"),"ArrowUp","ArrowUp","ArrowUp","Enter",
+        "ArrowDown","ArrowDown","ArrowDown",...Array(9).fill("ArrowRight"),"Enter");
+    assert.equal(await js('document.activeElement.value'), "q@q!");
+    assert(!await board());
+    await typeKeys("continue","ArrowDown");
+    assert(await js('document.activeElement.hasAttribute("data-visus-login-focus")'));
+    await typeKeys("username","ArrowUp");
+    await typeKeys("continue","ArrowDown");
+    await typeKeys("masked","ArrowDown","Enter","ArrowDown","ArrowDown","ArrowDown",
+        ...Array(6).fill("ArrowRight"),"Enter",...Array(6).fill("ArrowLeft"),
+        "ArrowUp","ArrowUp","ArrowUp","Enter");
+    assert.equal(await js('document.activeElement.type + ":" + document.activeElement.value'), "password:Q");
+    await js('document.querySelector("#away").focus()');
+    assert(!await board());
+    await typeKeys("code","ArrowUp","Enter","Enter","ArrowRight","Enter","Escape");
+    assert.equal(await js('document.activeElement.value'), "12");
+    assert.equal(await js("!!window.submitted"), false);
+    page.debugger.detach();
+    console.log("Spotify login: origin, focus, keyboard, email, password and code passed");
+    // Same tab as Spotify, still entirely intercepted in memory.
+    for (const [route, field, type, button] of [
+        ["v3/signin/identifier", "identifierId", "email", "identifierNext"],
+        ["v3/signin/challenge/pwd", "password", "password", "passwordNext"],
+        ["signin/v2/challenge/ipp", "code", "tel", "codeNext"]
+    ]) {
+        await win.loadURL("https://accounts.google.com/" + route);
+        await js(`document.body.innerHTML = '<input type="hidden"><input type="${type}" id="${field}">' +
+            '<a href="#help" id="help">Help</a><div id="${button}">' +
+            '<button id="next" onclick="window.advanced=true">Next</button></div>'`);
+        await page.executeJavaScriptInIsolatedWorld(42, [{code: login}]);
+        page.focus();
+        await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        page.debugger.attach();
+        await typeKeys(field, "Enter");
+        assert(await board());
+        await typeKeys(field, "Enter", "ArrowRight", "Enter", "Escape");
+        assert(!await board());
+        assert.equal(await js("document.activeElement.value"), type === "tel" ? "12" : "qw");
+        const below = type === "tel" ? "help" : "next";
+        await typeKeys(below, "ArrowDown");
+        assert.equal(await js("!!window.advanced"), false);
+        await typeKeys(field, "ArrowUp", "Enter");
+        assert(await board());
+        await js('history.pushState({}, "", "/signin/oauth/consent")');
+        assert(!await board());
+        assert(!await js('document.documentElement.hasAttribute("data-visus-login")'));
+        page.debugger.detach();
+    }
+    console.log("Google login: email, password, code, Next and consent boundary passed");
+    // Synthetic provider pages: one fully visible card, a clipped neighbour,
+    // an unrelated row below and a dynamic details dialog.
+    page.session.protocol.unhandle("https");
+    const fixtures = {
+        "www.netflix.com": '<select id="language"><option>Deutsch</option></select>',
+        "www.primevideo.com": '<button id="rental" onclick="window.ordered=true">Rent</button>',
+        "www.disneyplus.com": '<input id="pin" inputmode="numeric" maxlength="1">',
+        "www.joyn.at": '<button disabled data-testid="LLA">Previous</button>'
+    };
+    page.session.protocol.handle("https", request => new Response(`
+        <style>
+          #lane {width:230px;display:flex;overflow-x:auto;gap:12px}
+          #lane a {display:block;flex:0 0 200px;height:110px}
+          #other {margin-left:210px}
+        </style>
+        <div id="lane">
+          <a id="one" href="#1">One</a><a id="two" href="#2">Two</a>
+          <a aria-disabled="true" href="#x">Unavailable</a><a id="three" href="#3">Three</a>
+        </div>
+        <button id="other">Another row</button>
+        ${fixtures[new URL(request.url).hostname]}
+        <div id="details" role="dialog" aria-modal="true" hidden>
+          <button id="close">Close</button><button id="more">More</button>
+        </div>`, {headers: {"Content-Type": "text/html"}}));
+    for (const host of Object.keys(fixtures)) {
+        await win.loadURL("https://" + host + "/");
+        await page.executeJavaScriptInIsolatedWorld(42, [{code: script}]);
+        await key("ArrowDown", "one");
+        await key("ArrowRight", "two");
+        assert(await js('document.querySelector("#lane").scrollLeft > 0'));
+        await key("ArrowRight", "three");
+        await key("ArrowRight", "three");
+        await key("ArrowLeft", "two");
+        await js('document.querySelector("#details").hidden = false; document.querySelector("#close").focus()');
+        await key("ArrowRight", "more");
+        await key("ArrowRight", "more", false);
+        await js('document.querySelector("#details").remove()');
+        await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
+        assert.equal(await js("document.activeElement.id"), "two");
+        // A provider-selected return destination takes precedence.
+        await js(`document.body.insertAdjacentHTML("beforeend",
+            '<div aria-modal="true" id="panel"><button id="leave">Cancel</button></div>');
+            document.querySelector("#leave").focus();
+            document.querySelector("#panel").remove();
+            document.querySelector("#other").focus()`);
+        await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
+        assert.equal(await js("document.activeElement.id"), "other");
+        await js('document.querySelector("#two").focus()');
+        // Even a paused, full-size video with controls must retain seeking.
+        await js(`document.body.insertAdjacentHTML("beforeend",
+            '<video controls style="position:fixed;inset:0;width:90vw;height:70vh;pointer-events:none"></video>')`);
+        await key("ArrowLeft", "two", false);
+        await js('document.querySelector("video").remove()');
+        if (host === "www.netflix.com") {
+            await js('document.querySelector("#language").focus()');
+            await key("ArrowDown", "language", false);
+        } else if (host === "www.disneyplus.com") {
+            await js('document.querySelector("#pin").focus()');
+            await key("ArrowLeft", "pin", false);
+        } else if (host === "www.primevideo.com") {
+            await key("ArrowDown", "other");
+            await key("ArrowRight", "rental");
+            assert.equal(await js("!!window.ordered"), false);
+        } else {
+            await js('document.querySelector("#lane").insertAdjacentHTML("beforeend", \'<a id="live" href="#live">Live</a>\')');
+            await key("ArrowRight", "three");
+            await key("ArrowRight", "live");
+            await js(`document.body.insertAdjacentHTML("beforeend",
+                '<button id="nextLane" data-testid="LRA" style="position:absolute;top:24px;left:260px" onclick="window.advanced=true">More titles</button>')`);
+            await key("ArrowRight", "nextLane");
+            assert.equal(await js("!!window.advanced"), false);
+        }
+        // A non-scrolling grid must not jump to the next row at its edge.
+        await js(`document.body.innerHTML = '<button id="edge">First</button>' +
+            '<div style="margin-left:120px"><button id="below">Second</button></div>';
+            document.querySelector("#edge").focus()`);
+        await key("ArrowRight", "edge", false);
+        await key("ArrowDown", "below");
+        await key("ArrowUp", "edge");
+        const prefix = {"www.netflix.com": "/watch/", "www.primevideo.com": "/detail/",
+            "www.disneyplus.com": "/browse/entity-", "www.joyn.at": "/play/filme/"}[host];
+        await js(`document.body.innerHTML = '<div data-testid="card"><a id="movie" href="${prefix}1">Film</a>' +
+            '<button>Options</button><a href="${prefix}1">Duplicate</a></div>' +
+            '<button>Account</button><a id="show" href="${prefix}2">Show</a><button>Share</button>';
+            document.querySelector("div").style.display = "inline";
+            document.querySelector("#movie").focus()`);
+        await key("ArrowRight", "show");
+        await key("ArrowRight", "show");
+        await key("ArrowLeft", "movie");
+        // A provider sidebar, a shorter middle shelf and an asynchronous detail route.
+        await js(`{
+            const row = ids => '<section style="display:flex;gap:14px;width:345px;overflow:auto">' +
+                ids.map(id => '<div data-testid="card" style="flex:none;width:155px;height:110px">' +
+                '<a style="display:block;height:85px" id="p' + id + '" href="${prefix}' + id +
+                '">Film</a><button>Share</button></div>').join("") + '</section>';
+            const home = '<nav style="float:left;width:110px;height:360px"><a id="browse" href="/">Home</a>' +
+                '<br><a id="search" href="/search">Search</a></nav>' + row([1,2,3]) + row([4]) + row([5,6,7]);
+            document.body.innerHTML = home;
+            document.querySelector("#p1").focus();
+            document.querySelector("#p7").onclick = e => {
+                e.preventDefault();
+                history.pushState({}, "", "/details");
+                document.body.innerHTML = '<button id="play">Play</button>';
+            };
+            window.addEventListener("popstate", () => {
+                document.body.innerHTML = "";
+                setTimeout(() => document.body.innerHTML = home, 150);
+            }, {once:true});
+        }`);
+        await key("ArrowLeft", "browse");
+        await key("ArrowUp", "browse");
+        await key("ArrowDown", "search");
+        await key("ArrowDown", "search");
+        await key("ArrowRight", "p1");
+        assert.equal(await js('document.documentElement.querySelector(":scope > div[aria-hidden=true]").style.height'), "110px");
+        await key("ArrowRight", "p2");
+        await key("ArrowRight", "p3");
+        await key("ArrowDown", "p4");
+        await key("ArrowDown", "p7");
+        await key("ArrowUp", "p4");
+        await key("ArrowUp", "p3");
+        await key("ArrowDown", "p4");
+        await key("ArrowDown", "p7");
+        page.focus();
+        page.debugger.attach();
+        await browserKey("Enter", 13, "");
+        await js('document.querySelector("#play").focus()');
+        await js('document.body.insertAdjacentHTML("beforeend", "<video controls style=width:92vw;height:75vh></video>")');
+        await key("Escape", "play", false);
+        await js('document.querySelector("video").remove()');
+        await browserKey("Escape", 27, "p7");
+        page.debugger.detach();
+        await key("ArrowUp", "p4");
+        await key("ArrowUp", "p3");
+        await key("Escape", "p3", false);
+        // Use actual browser key defaults: dispatchEvent alone cannot detect
+        // a native scroll that leaves focus on the previous row.
+        await js(`document.body.innerHTML = '<div id="catalog"></div>';
+            document.body.style.margin = "0";
+            document.querySelector("#catalog").innerHTML = Array.from({length: 6}, (_, i) =>
+                '<section style="height:340px;padding-top:12px"><button id="title' + i +
+                '" style="width:160px;height:80px">Title</button></section>').join("")`);
+        page.focus();
+        const paint = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        await paint();
+        page.debugger.attach();
+        async function arrow(direction, expected) {
+            const params = {key: direction, code: direction, windowsVirtualKeyCode: direction === "ArrowUp" ? 38 : 40};
+            for (const type of ["keyDown", "keyUp"])
+                await page.debugger.sendCommand("Input.dispatchKeyEvent", {...params, type});
+            await paint();
+            assert.equal(await js("document.activeElement.id"), "title" + expected, host + " " + direction);
+            assert(await js(`(() => {
+                const el = document.activeElement, r = el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+            })()`), "Focus should be visible");
+        }
+        for (const nested of [false, true]) {
+            if (nested) await js('document.querySelector("#catalog").style.cssText = "height:270px;overflow:auto"');
+            const offset = nested ? 'document.querySelector("#catalog").scrollTop' : 'scrollY';
+            await js('document.querySelector("#title0").focus()');
+            for (let i = 1; i < 6; i++) await arrow("ArrowDown", i);
+            const bottom = await js(offset);
+            assert(bottom > 0);
+            await arrow("ArrowDown", 5);
+            await js("new Promise(r => setTimeout(r, 200))");
+            assert.equal(await js(offset), bottom, "No free scrolling past the final card");
+            for (let i = 4; i >= 0; i--) await arrow("ArrowUp", i);
+            await arrow("ArrowUp", 0);
+            // Simulate scrolling with the air mouse while focus stays at the top.
+            await js(nested ? offset + " = 1408" : "window.scrollTo(0, 1408)");
+            await arrow("ArrowUp", 4);
+            await arrow("ArrowUp", 3);
+            await js('document.querySelector("#title0").scrollIntoView()');
+        }
+        await js(`document.querySelector("#catalog").removeAttribute("style");
+            document.body.insertAdjacentHTML("afterbegin",
+                '<header style="position:sticky;top:0;background:white;z-index:1;height:85px"><button id="nav">Browse</button></header>');
+            window.scrollTo(0, 1140);
+            document.querySelector("#title4").focus({preventScroll:true})`);
+        await arrow("ArrowUp", 3);
+        await arrow("ArrowUp", 2);
+        // A muted, decorative preview must not switch off catalog navigation.
+        await js(`document.body.insertAdjacentHTML("beforeend",
+            '<video muted autoplay aria-hidden="true" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none"></video>');
+            Object.defineProperty(document.querySelector("video"), "paused", {value: false}); true`);
+        await arrow("ArrowUp", 1);
+        await arrow("ArrowUp", 0);
+        await key("ArrowUp", "nav");
+        await js("window.scrollTo(0, 1150)");
+        await arrow("ArrowUp", 4);
+        await arrow("ArrowUp", 3);
+        page.debugger.detach();
+        console.log(host, "offline navigation passed");
+    }
+    app.quit();
+}).catch(error => { console.error(error); app.exit(1); });

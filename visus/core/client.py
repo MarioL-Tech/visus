@@ -1,0 +1,43 @@
+"""Local command client. Authentication is by Unix peer UID."""
+import http.client
+import json
+import os
+import socket
+import sys
+
+
+class Local(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(45)
+        self.sock.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], "visus", "core.sock"))
+
+
+def main():
+    client = Local("localhost")
+    action = sys.argv[1]
+    if action == "watch":
+        client.request("GET", "/api/v1/watch")
+        response = client.getresponse()
+        if response.status != 200:
+            return 1
+        for line in response:
+            sys.stdout.buffer.write(line)
+            sys.stdout.flush()
+        return 0
+    payload = sys.argv[2] if len(sys.argv) > 2 else ""
+    if not payload and action in {"ha.configure", "ha.control", "ha.favorite", "handset.type"}:
+        payload = sys.stdin.readline(131073)
+    body = json.dumps({"action": action, "data": json.loads(payload or "{}")})
+    client.request("POST", "/api/v1/action", body, {"Content-Type": "application/json"})
+    response = client.getresponse()
+    print(response.read().decode())
+    return int(response.status != 200)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, http.client.HTTPException):
+        print('{"error":"Visus Core is unavailable or the request was invalid"}')
+        sys.exit(1)

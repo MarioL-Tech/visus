@@ -1,0 +1,125 @@
+# Visus Core v1
+
+The dashboard imports the TV compositor environment into the user manager
+and starts visus-core.service as tv. Python asyncio/aiohttp shares the existing
+Python session tools; no root daemon, shell-command API or AI service is needed.
+Inspect the user journal in the TV session with
+`journalctl --user -b -u visus-core.service`. A session restart closes managed
+clients. Never start a second Core against a running TV profile.
+
+## Local API
+
+The default endpoint is `$XDG_RUNTIME_DIR/visus/core.sock` (0700 directory,
+0077 umask, Linux peer UID checked). All code running as tv is trusted.
+Examples in the TV session:
+
+```sh
+visusctl watch
+# In another terminal:
+visusctl app.status
+visusctl app.launch '{"id":"jellyfin"}'
+visusctl app.home '{}'
+visusctl notification.show '{"text":"Hello from Visus"}'
+```
+
+POST /api/v1/action accepts application/json (128 KiB maximum), e.g.
+`{"action":"media.control","data":{"command":"playpause"}}`. Results are
+JSON objects. Handle 400 invalid input, 401 missing/expired authentication,
+403 forbidden, 413 too large, 415 wrong content type and 503 unavailable.
+Do not retry non-idempotent input automatically.
+
+GET /api/v1/events upgrades to a read-only WebSocket. Use the same bearer
+header as POST on HTTPS (a non-browser client supporting custom headers).
+Local GET /api/v1/watch streams newline-delimited JSON. Local subscriptions
+start with a snapshot; the dashboard reconnects on failure. Events have an
+`event` field, e.g. `{"event":"active","active":"jellyfin"}`, volume, ha,
+overlay, preferences, shortcuts or heartbeat. Navigation and power requests
+are private to local subscribers. No replay: queues drop oldest after 64;
+query status again after reconnect. The phone UI uses POST, not WebSockets.
+
+`remote.state` is an authenticated read for the phone UI. It returns the
+active client ID, background client ID (Spotify or empty, not playback state),
+local volume (percent/muted or null if unavailable), and
+whether a power request is awaiting confirmation. Pairing management and
+`remote.status` remain restricted to the TV socket.
+
+- See core/server.py REMOTE for the exact phone allowlist. App, system,
+  HA, CEC and overlay schemas are in the linked guides. Configuration of
+  accounts, pairing, shortcut writes and renderer events are Unix-only.
+- input.key takes key Up/Down/Left/Right/Return/Back/BackSpace/Escape/Tab/Home/Menu.
+  input.text takes printable text; input.pointer takes integer dx/dy or
+  click:true. These affect the focused window, not a sandboxed app.
+- volume.control takes command up/down/mute; media.control takes playpause,
+  forward, rewind, previous, next or stop. mpv uses local IPC; other clients
+  use MPRIS then key fallback. Support depends on the client. Local media.play
+  requires folder Videos or Music and a single supported filename, not a URL.
+- power takes command reboot or poweroff. It displays a time-limited request;
+  it does not execute systemctl. Local F12 confirms phone requests, Back
+  cancels. The phone key allowlist cannot send F12. logind still decides.
+  CEC standby is a separate TV command, not NUC shutdown.
+
+## Optional private phone access
+
+Leave /etc/visus/remote.json absent to disable TCP entirely. An administrator
+can provision a stable private IPv4 address, matching private DNS and trusted
+TLS certificate externally. Example runtime file (not a Nix expression):
+
+```json
+{"address":"192.168.1.50","hostname":"tv.example.org","cert":"/run/visus-tls/fullchain.pem","key":"/run/visus-tls/key.pem"}
+```
+
+Use a dedicated certificate; only root and tv should be able to read its key.
+Keep files out of the store and Git. The hostname must resolve to that address
+on the phone. Use only a trusted LAN or private VPN. Allow TCP 8789 only
+on the intended private interface from approved phone addresses, never via
+a public reverse proxy, port forwarding or a blanket firewall opening.
+Only the optional phone.nix module adds a scoped firewall rule. The service loads files on
+startup, retries failed binds every 30 seconds, and needs a new session after
+certificate renewal or configuration changes. TLS or DNS failures are not a
+reason to disable certificate validation.
+
+Settings → Phone remote → Pair phone → local F12. Scan within 90 seconds.
+POST /api/v1/pair exchanges the one-use fragment code in a JSON code field
+for a token. The browser remembers it; Core stores SHA-256 digests in
+~/.config/visus/devices.json. Tokens persist until revoked. For a lost phone
+select Revoke all phones and confirm with F12 twice. Forgetting browser
+storage alone does not revoke a token. Pair only trusted household members:
+they can type and click in apps, control HA, change settings, see events and
+use logged-in sessions. Do not enter secrets via phone input. With HTTPS
+configured, F12 also confirms local account changes and power actions.
+
+## Extensions
+
+Core.hardware registers explicit HardwareAdapter implementations. CEC is
+the first one. Keep discovery asynchronous, return unavailable when absent,
+clean up on close, validate each handle action, and review phone access
+separately. Forward remote buttons through hardware_key. Ordinary USB HID
+remotes and touchscreens can use compositor keyboard/pointer events directly.
+Future capture cards and external video sources should enumerate approved
+devices and use the exclusive media lifecycle including Home. A future
+microphone adapter needs explicit consent, a recording indicator and stop
+control. None of these future capture or microphone adapters is enabled.
+
+### One-photo receiver
+
+See the [phone flow](remote/README.md#send-one-photo-prototype). Local actions
+`photo.open`, `photo.approve` and `photo.close` and private `photo` events
+drive the TV viewer. The latter two actions require the current session ID.
+No new listener is used. On paired HTTPS, POST to `/api/v1/photo/` plus:
+
+- `offer`: JSON width and height only. Returns an opaque ID and chunk size.
+- `status` or `cancel`: JSON id. Sessions are bound to the offering token.
+- `chunk`: after approval only, uncompressed application/octet-stream RGB24
+  with X-Visus-Photo and X-Visus-Offset headers. Exact 96 KiB chunks except
+  the last, in order, at most 6,220,800 bytes of pixels. No remote file paths.
+
+Core writes one mode-0600 binary PPM with its own header under the private
+session runtime directory. Back, Home, revoke, timeout or shutdown remove
+the file. Startup clears leftover receiver files after a crash.
+
+### External AI
+
+External generative UI must use the bounded [overlay protocol](OVERLAYS.md),
+not executable markup. Interaction events are data, not permission to execute
+an action. Do not give an AI the TV account or a phone token; implement a
+separate least-privilege broker before connecting one.

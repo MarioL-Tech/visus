@@ -1,0 +1,449 @@
+// Runs in an isolated browser world, only in the main frame.
+(() => {
+    if (window !== top) return;
+    const streaming = ["https://www.netflix.com", "https://www.primevideo.com",
+        "https://www.disneyplus.com", "https://www.joyn.at"].includes(location.origin);
+    const catalog = streaming || location.origin === "https://open.spotify.com";
+    const dialogs = "dialog[open],[aria-modal=true]";
+    const controls = [
+        "a[href]", "button", "input", "select", "textarea", "[contenteditable=true]",
+        "[role=button]", "[role=link]", "[role=tab]", "[role=menuitem]",
+        "[role=checkbox]", "[role=option]", "[role=slider]", "[tabindex]"
+    ].join(",");
+    const ring = document.createElement("div");
+    ring.setAttribute("aria-hidden", "true");
+    ring.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;" +
+        "outline:5px solid #9de4ff;box-shadow:0 0 0 8px #06192d;border-radius:8px";
+    let target;
+    function draw() {
+        if (!target || target !== document.activeElement || !target.isConnected) {
+            ring.remove();
+            target = null;
+            return;
+        }
+        const poster = streaming && target.matches(posterSelector) ? tile(target) : target;
+        const rect = poster.getBoundingClientRect();
+        const parent = document.fullscreenElement || document.documentElement;
+        if (ring.parentNode !== parent) parent.append(ring);
+        Object.assign(ring.style, {
+            left: rect.left + "px", top: rect.top + "px",
+            width: rect.width + "px", height: rect.height + "px"
+        });
+    }
+    function clear() { target = null; ring.remove(); }
+    function available(el) {
+        return !el.matches(":disabled,[aria-disabled=true]") &&
+            !el.closest("[inert],[aria-hidden=true]") &&
+            el.checkVisibility({opacityProperty: true, visibilityProperty: true});
+    }
+
+    // A provider may remove a details panel without returning focus to
+    // its opener. Never override an explicit destination chosen by the site.
+    if (streaming) window.addEventListener("focusin", event => {
+        const dialog = event.target.closest?.(dialogs);
+        const opener = event.relatedTarget;
+        if (!dialog || !opener?.matches(controls) || dialog.contains(opener)) return;
+        const observer = new MutationObserver(() => {
+            if (dialog.isConnected && dialog.matches(dialogs) && available(dialog)) return;
+            observer.disconnect();
+            requestAnimationFrame(() => {
+                if (document.activeElement !== document.body || !opener.isConnected || !available(opener)) return;
+                opener.focus({preventScroll: true});
+                if (document.activeElement === opener) {
+                    target = opener;
+                    draw();
+                }
+            });
+        });
+        // Watch only the chain that can hide or detach this dialog, not
+        // every animation and metadata update on the provider's page.
+        for (let node = dialog; node; node = node.parentElement) {
+            observer.observe(node, {childList: true, attributes: true,
+                attributeFilter: ["hidden", "aria-hidden", "aria-modal", "open", "class", "style"]});
+        }
+    }, true);
+
+    // A row's next card can be outside the visible part of its scrollport.
+    // Only move real scroll containers, never a provider's transformed slider.
+    function scrollRow(current, root) {
+        for (let row = current.parentElement; row && row !== document.body && root.contains(row); row = row.parentElement) {
+            if (row.scrollWidth > row.clientWidth && ["auto", "scroll"].includes(getComputedStyle(row).overflowX)) return row;
+        }
+        return null;
+    }
+    function moveAlongRow(current, origin, sign, row, allowed) {
+        const options = [];
+        for (const el of row.querySelectorAll(controls)) {
+            if (allowed && !allowed.has(el)) continue;
+            if (el.contains(current) || current.contains(el) || !available(el)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 3 || r.height < 3 || r.bottom <= origin.top || r.top >= origin.bottom) continue;
+            const distance = sign * (r.left + r.width / 2 - origin.left - origin.width / 2);
+            if (distance > 2) options.push({el, distance});
+        }
+        const start = row.scrollLeft;
+        // Bound synchronous scroll/layout attempts on long or virtualized rows.
+        for (const {el} of options.sort((a, b) => a.distance - b.distance).slice(0, 4)) {
+            el.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant", container: "nearest"});
+            const r = el.getBoundingClientRect();
+            if (el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) {
+                el.focus({preventScroll: true});
+                if (document.activeElement === el) return true;
+            }
+            row.scrollTo({left: start, behavior: "instant"});
+        }
+        return false;
+    }
+    function hit(el, rect) {
+        return el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }
+
+    // Restrict recognized catalog grids, not account forms, consent or
+    // playback dialogs. Keep one destination per poster.
+    const paths = {
+        "www.netflix.com": ["/title/", "/watch/"],
+        "www.primevideo.com": ["/detail/", "/gp/video/detail/"],
+        "www.disneyplus.com": ["/browse/entity-"],
+        "www.joyn.at": ["/play/serien/", "/play/filme/", "/play/live-tv/"]
+    };
+    const posterSelector = [...(paths[location.hostname] || []).flatMap(path =>
+        [`a[href^="${path}"]`, `a[href^="${location.origin}${path}"]`]), 'a[data-testid="poster-link"]'].join(",");
+    const tile = el => el.closest('[data-testid="card"],[data-testid="super-carousel-card"],.title-card') || el;
+    function catalogTargets() {
+        const titles = document.querySelectorAll(posterSelector);
+        if (titles.length < 2) return null;
+        const targets = new Set(), posters = new Set();
+        for (const title of titles) {
+            const poster = tile(title);
+            if (posters.has(poster) || !available(title) || !title.getClientRects().length) continue;
+            posters.add(poster);
+            targets.add(title);
+        }
+        if (targets.size < 2) return null;
+        const cards = [...targets];
+        for (const el of document.querySelectorAll([
+            'input', 'select', 'textarea', 'a[href="/"]', 'a[href="/browse"]',
+            'a[href*="/search"]', 'a[href="/suche"]', 'a[href*="/login"]', 'a[href*="/auth-redirect"]',
+            'a[href="/play/live-tv"]', '[data-testid="LRA"]', '[data-testid="LLA"]',
+            'button[aria-label*="search" i]', 'button[aria-label*="suche" i]',
+            '[data-uia="play-button"]', '[data-testid="play-button"]', '[data-testid="playback-action"]',
+            'button[aria-label^="Play" i]', 'button[aria-label^="Abspielen" i]',
+            '[role=dialog] button', 'form button', '[id*="cookie" i] button', '#onetrust-banner-sdk button'
+        ].join(","))) {
+            if (!posters.has(el.closest('[data-testid="card"],[data-testid="super-carousel-card"],.title-card')))
+                targets.add(el);
+        }
+        return {targets, cards};
+    }
+
+    // A row is made of whole posters, not the differently sized links
+    // inside them. Keep the requested column across short intermediate rows.
+    function tvStep(items, focused, key, column, tile) {
+        const boxes = items.map(el => ({el, r: tile(el).getBoundingClientRect()}))
+            .filter(({r}) => r.width > 0 && r.height > 0)
+            .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
+        const rows = [];
+        for (const box of boxes) {
+            const first = rows.at(-1)?.[0].r;
+            if (!first || box.r.top - first.top >= Math.min(first.height, box.r.height) * .5)
+                rows.push([]);
+            rows.at(-1).push(box);
+        }
+        for (const row of rows) row.sort((a, b) => a.r.left - b.r.left);
+        const y = rows.findIndex(row => row.some(box => box.el === focused));
+        if (y < 0) return {el: rows[0]?.[0].el, column: 0};
+        const x = rows[y].findIndex(box => box.el === focused);
+        if (key === "ArrowLeft" || key === "ArrowRight") {
+            const next = x + (key === "ArrowLeft" ? -1 : 1);
+            return {el: rows[y][next]?.el, column: next, sidebar: next < 0};
+        }
+        const next = rows[y + (key === "ArrowUp" ? -1 : 1)];
+        const preferred = column ?? x;
+        return {el: next?.[Math.min(preferred, next.length - 1)].el, column: preferred};
+    }
+
+    function pinned(el) {
+        for (let node = el; node && node !== document.body; node = node.parentElement) {
+            const position = getComputedStyle(node).position;
+            if (position === "fixed" || position === "sticky") return true;
+        }
+        return false;
+    }
+
+    // Reveal a candidate only along the vertical axis. A horizontal carousel
+    // must keep its position when moving to the row above or below it.
+    function focusVertical(el) {
+        const moved = [];
+        for (let box = el.parentElement; box; box = box.parentElement) {
+            const page = box === document.scrollingElement;
+            if (box.scrollHeight <= box.clientHeight ||
+                    (!page && !["auto", "scroll"].includes(getComputedStyle(box).overflowY))) continue;
+            const top = page ? 0 : box.getBoundingClientRect().top + box.clientTop;
+            const height = page ? innerHeight : box.clientHeight;
+            const r = el.getBoundingClientRect();
+            if (r.top >= top && r.bottom <= top + height && hit(el, r)) continue;
+            moved.push([box, box.scrollTop]);
+            box.scrollTo({top: box.scrollTop + r.top + r.height / 2 - top - height / 2, behavior: "instant"});
+        }
+        if (hit(el, el.getBoundingClientRect())) {
+            el.focus({preventScroll: true});
+            if (document.activeElement === el) return true;
+        }
+        // A covered or non-focusable item must not leave the page displaced.
+        for (const [box, top] of moved.reverse()) box.scrollTo({top, behavior: "instant"});
+        return false;
+    }
+    let selected, column, railReturn;
+    function selectCard(el, preferred) {
+        const row = scrollRow(el, document);
+        const start = row?.scrollLeft;
+        if (row) {
+            const box = row.getBoundingClientRect(), r = el.getBoundingClientRect();
+            const delta = r.left < box.left ? r.left - box.left : Math.max(0, r.right - box.right);
+            if (delta) row.scrollBy({left: delta, behavior: "instant"});
+        }
+        if (!focusVertical(el)) {
+            row?.scrollTo({left: start, behavior: "instant"});
+            return false;
+        }
+        selected = target = el;
+        column = preferred;
+        draw();
+        return true;
+    }
+
+    // Use the site's visible navigation. Keep the last poster while
+    // exploring a left-hand menu, without activating any of its links.
+    function moveShelf({cards, targets}, current, key) {
+        const menu = current.closest("nav,[role=navigation]");
+        if (menu && railReturn && cards.includes(railReturn) && targets.has(current) &&
+                current.getBoundingClientRect().right <= railReturn.getBoundingClientRect().left) {
+            if (key === "ArrowRight") return selectCard(railReturn, column);
+            if (key === "ArrowLeft") return true;
+            const links = [...targets].filter(el => menu.contains(el) && el.matches("a,button") &&
+                available(el) && hit(el, el.getBoundingClientRect()))
+                .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            const index = links.indexOf(current);
+            if (index < 0) return false;
+            const next = links[index + (key === "ArrowUp" ? -1 : 1)];
+            if (next && focusVertical(next)) {
+                target = next;
+                draw();
+            }
+            return true;
+        }
+        if (!cards.includes(current) || !hit(current, current.getBoundingClientRect())) return false;
+        railReturn = null;
+        const step = tvStep(cards, current, key, current === selected ? column : undefined, tile);
+        if (step.el) return selectCard(step.el, step.column);
+        if (!step.sidebar) return false;
+        const left = current.getBoundingClientRect().left;
+        const entry = [...targets].find(el => !cards.includes(el) && el.closest("nav,[role=navigation]") &&
+            el.matches("a,button") && available(el) && el.getBoundingClientRect().right <= left &&
+            hit(el, el.getBoundingClientRect()));
+        if (!entry || !focusVertical(entry)) return false;
+        railReturn = current;
+        if (current !== selected) column = undefined;
+        target = entry;
+        draw();
+        return true;
+    }
+
+    // Only undo a same-document push immediately following OK on a poster.
+    // Keep the occurrence because a title can appear in several shelves.
+    let opening, restoreTimer;
+    const trail = [];
+    function cancelRestore() { clearTimeout(restoreTimer); }
+    if (streaming) window.navigation?.addEventListener("currententrychange", event => {
+        cancelRestore();
+        railReturn = selected = null;
+        const key = navigation.currentEntry.key;
+        if (event.navigationType === "push" && opening?.key === event.from.key &&
+                performance.now() < opening.until) {
+            trail.push({...opening, destination: key});
+            if (trail.length > 12) trail.shift();
+        } else if (event.navigationType === "traverse" && trail.at(-1)?.key === key &&
+                trail.at(-1).destination === event.from.key) {
+            const saved = trail.pop();
+            let attempts = 30;
+            function restore() {
+                if (document.activeElement !== document.body || document.fullscreenElement ||
+                        modalOpen() || playerActive()) return;
+                const card = catalogTargets()?.cards.filter(el => el.href === saved.href)[saved.index];
+                if (card && selectCard(card, saved.column)) return;
+                if (--attempts) restoreTimer = setTimeout(restore, 80);
+            }
+            restoreTimer = setTimeout(restore, 50);
+        } else if (event.navigationType !== "replace") trail.length = 0;
+        opening = null;
+    });
+    window.addEventListener("pointerdown", () => {
+        cancelRestore();
+        opening = selected = railReturn = null;
+        clear();
+    }, true);
+    // A client-side route change can remove the focused card without
+    // focusing another control. Don't leave a ring on unrelated content.
+    window.addEventListener("focusout", () => requestAnimationFrame(draw), true);
+    window.addEventListener("focusin", draw, true);
+    window.addEventListener("scroll", draw, true);
+    window.addEventListener("resize", draw);
+    function modalOpen() {
+        return [...document.querySelectorAll(dialogs)].find(el => available(el) && el.getClientRects().length);
+    }
+    function playerActive() {
+        // Don't turn playback seeking into navigation.
+        return [...document.querySelectorAll("video")].some(video => {
+            if (video.paused && !(streaming && (video.controls || document.fullscreenElement))) return false;
+            if (catalog && !document.fullscreenElement && !video.controls && video.muted &&
+                    (video.closest('[aria-hidden=true]') || getComputedStyle(video).pointerEvents === "none")) return false;
+            const r = video.getBoundingClientRect();
+            return video.checkVisibility({opacityProperty: true, visibilityProperty: true}) &&
+                Math.min(r.right, innerWidth) - Math.max(0, r.left) >= innerWidth * .75 &&
+                Math.min(r.bottom, innerHeight) - Math.max(0, r.top) >= innerHeight * .6;
+        });
+    }
+    window.addEventListener("keydown", event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
+        const key = event.key;
+        const current = document.activeElement;
+        if (streaming) {
+            cancelRestore();
+            if (!event.repeat) opening = null;
+            if (key === "Enter" && !event.repeat && current?.matches(posterSelector) &&
+                    !modalOpen() && !document.fullscreenElement && !playerActive()) {
+                const index = catalogTargets()?.cards.filter(el => el.href === current.href).indexOf(current);
+                if (index >= 0) opening = {key: window.navigation?.currentEntry.key, href: current.href,
+                    index, column: selected === current ? column : undefined, until: performance.now() + 1500};
+            }
+            const previous = trail.at(-1);
+            if (key === "Escape" && previous && navigation.currentEntry.key === previous.destination &&
+                    navigation.entries()[navigation.currentEntry.index - 1]?.key === previous.key &&
+                    !document.fullscreenElement && !playerActive() && !current.isContentEditable &&
+                    !current.matches("input,textarea,select") && !modalOpen()) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!event.repeat) history.back();
+                return;
+            }
+        }
+        if (key === "Enter" && target && target === current &&
+                !current.matches("button,input,textarea,select,a[href],[contenteditable=true]")) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (!event.repeat) current.click();
+            return;
+        }
+        if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) return;
+        const horizontal = key === "ArrowLeft" || key === "ArrowRight";
+        const sign = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+        if (!current || current.isContentEditable || current.matches("textarea") ||
+                (streaming && horizontal && current.matches('input[type=password],input[inputmode=numeric],input[autocomplete=one-time-code]')) ||
+                (!horizontal && current.matches("select")) ||
+                (horizontal && (current.matches("input[type=range],[role=slider]") ||
+                    (current.matches("input") && current.value)))) return;
+        if (playerActive()) return;
+
+        const vertical = catalog && !horizontal;
+        let origin = current.matches(controls) ? current.getBoundingClientRect() : null;
+        const candidates = [];
+        const modal = current.closest(dialogs) || modalOpen();
+        const root = modal || document.fullscreenElement || document;
+        // The isolated Spotify adapter owns its rows and sidebar. The
+        // geometric fallback remains available for consent and forms.
+        if (!modal && !document.fullscreenElement && window.visusMusicMove?.(current, key, tvStep)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            clear();
+            return;
+        }
+        const grid = streaming && !modal && !document.fullscreenElement && catalogTargets();
+        if (grid && moveShelf(grid, current, key)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        const allowed = grid?.targets || (!modal && !document.fullscreenElement && window.visusMusicConsent?.());
+        // After pointer scrolling or a site redraw, recover from what is
+        // visible, not the coordinates of a stale off-screen selection.
+        const recover = vertical && origin && (!root.contains(current) || !hit(current, origin) ||
+            (!modal && sign < 0 && scrollY > 0 && pinned(current)));
+        if (recover) origin = null;
+        const preferRows = vertical && !modal && (recover || (origin && !pinned(current)));
+        const row = catalog && horizontal && origin && scrollRow(current, root);
+        if (row && moveAlongRow(current, origin, sign, row, allowed)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            target = document.activeElement;
+            draw();
+            return;
+        }
+        for (const el of root.querySelectorAll(controls)) {
+            if (allowed && !allowed.has(el)) continue;
+            if ((el === current && !recover) || el.matches(":disabled,[aria-disabled=true]") ||
+                el.closest("[inert],[aria-hidden=true]")) continue;
+            if (row && row.contains(el)) continue;
+            const r = el.getBoundingClientRect();
+            // At a row edge allow an adjacent carousel arrow but never
+            // jump diagonally to a different lane or an unrelated action.
+            if (catalog && horizontal && origin && !modal &&
+                    (r.top >= origin.bottom || r.bottom <= origin.top)) continue;
+            // Skip focusable list containers, not the cards inside them.
+            if (r.width > innerWidth * .5 && el.querySelector(controls)) continue;
+            if (el !== current && (el.contains(current) || (current !== document.body && current.contains(el)
+                    && current.matches("a,button,[role=button]")))) continue;
+            if (r.width < 3 || r.height < 3 || r.right <= 0 || r.left >= innerWidth ||
+                (!vertical && (r.bottom <= 0 || r.top >= innerHeight))) continue;
+            const x = (Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2;
+            const y = vertical ? r.top + r.height / 2 : (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2;
+            let score = y * innerWidth + x;
+            if (vertical && !origin && (y < 0 || y > innerHeight || !hit(el, r))) {
+                if (sign * (y - innerHeight / 2) <= 0) continue;
+                score = (innerHeight + Math.abs(y - innerHeight / 2)) * innerWidth + x;
+            }
+            if (origin && origin.width && origin.height) {
+                const dx = x - origin.left - origin.width / 2;
+                const dy = y - origin.top - origin.height / 2;
+                const forward = sign * (horizontal ? dx : dy);
+                if (forward < 2) continue;
+                const offset = Math.abs(horizontal ? dy : dx);
+                const gap = horizontal ? Math.max(origin.top - r.bottom, r.top - origin.bottom, 0)
+                    : Math.max(origin.left - r.right, r.left - origin.right, 0);
+                // A short track row may start far to the left of a wide
+                // album tile. Don't skip it for a better-aligned later row.
+                const lateral = offset * .65 + gap * 3;
+                score = forward + (allowed && vertical ? Math.min(lateral, r.height / 2) : lateral);
+            }
+            // A fixed header is visually closer than the row hidden
+            // underneath it. Prefer that row until we reach the top.
+            if (preferRows && y >= 0 && y <= innerHeight && pinned(el))
+                score += origin ? innerHeight : innerHeight * innerWidth;
+            candidates.push({el, x, y, score});
+        }
+        let attempts = 0;
+        for (const {el, x, y} of candidates.sort((a, b) => a.score - b.score)) {
+            if (!available(el)) continue;
+            if (vertical) {
+                if (++attempts > 12) break;
+                if (!focusVertical(el)) continue;
+            } else {
+                if (!el.contains(document.elementFromPoint(x, y))) continue;
+                el.focus({preventScroll: true});
+                if (document.activeElement !== el) continue;
+                el.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            target = el;
+            draw();
+            return;
+        }
+        // Keep the browser from scrolling away from the focused card at
+        // a vertical boundary. Horizontal sliders can handle their own edges.
+        if (allowed || (vertical && (origin || recover || current === target))) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+        if (row) event.preventDefault();
+    }, true);
+})();

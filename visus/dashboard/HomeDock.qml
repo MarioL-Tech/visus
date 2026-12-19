@@ -1,0 +1,78 @@
+import QtQuick
+
+Item {
+    id: dock
+    required property date now
+    required property var entries
+    required property int current
+    required property bool connected
+    required property bool muted
+    signal choose(int index)
+
+    Column {
+        x: 126; y: 120
+        Text {
+            x: -9
+            color: "#f7fbff"; font.pixelSize: Appearance.px(182)
+            font.weight: Font.Light; font.letterSpacing: -8
+            text: Qt.formatTime(dock.now, "HH:mm")
+        }
+        Row {
+            spacing: 22
+            Text {
+                color: "#dfecfa"; font.pixelSize: Appearance.px(35)
+                text: Qt.formatDate(dock.now, "dddd, d MMMM")
+            }
+            Glyph { visible: !dock.connected; name: "network"; width: 36; tint: "#ffd39a" }
+            Glyph { visible: dock.muted; name: "muted"; width: 36; tint: "#d7efff" }
+        }
+    }
+
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 802; spacing: 22; rightPadding: 32
+        Repeater {
+            model: dock.entries
+            Item {
+                id: tile
+                required property int index
+                required property var modelData
+                readonly property bool chosen: dock.current === index
+                width: 160; height: 194
+                transform: Translate { x: tile.index >= 6 ? 32 : 0 }
+                Rectangle {
+                    visible: tile.index === 6
+                    x: -27; y: 25; width: 1; height: 88; color: "#75cce6ff"
+                }
+                Rectangle {
+                    width: parent.width; height: 138; radius: 32
+                    y: tile.chosen ? -14 : 0
+                    Behavior on y {
+                        enabled: Appearance.animations
+                        NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic }
+                    }
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: tile.chosen ? "#ed365879" : "#b921354d" }
+                        GradientStop { position: 1; color: tile.chosen ? "#ee193750" : "#c30c1727" }
+                    }
+                    border.width: tile.chosen ? 4 : 1
+                    border.color: tile.chosen ? Appearance.ice : "#40d4e6ff"
+                    AppIcon {
+                        anchors.centerIn: parent
+                        width: tile.index < 6 ? 74 : 56
+                        name: tile.modelData.icon ?? tile.modelData.action
+                        tint: tile.modelData.accent ?? "#e5f4ff"
+                    }
+                }
+                Text {
+                    width: parent.width + 20; x: -10; y: 148
+                    horizontalAlignment: Text.AlignHCenter; color: "#eff8ff"
+                    visible: tile.chosen
+                    text: tile.modelData.title; font.pixelSize: Appearance.px(29)
+                    font.weight: Font.DemiBold; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20
+                }
+                MouseArea { anchors.fill: parent; onClicked: dock.choose(tile.index) }
+            }
+        }
+    }
+}

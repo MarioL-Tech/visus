@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+/result
+/previews/
+*.pem
+*.key
+*.crt
+*.p12
+.env
+.env.*
+devices.json
+remote.json
+hardware-configuration.nix
+phone-lan.nix

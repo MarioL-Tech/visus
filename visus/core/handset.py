@@ -1,0 +1,138 @@
+"""Consumer-key actions and the TV's own quick menu, not a generic UI action map."""
+import json
+
+from apps import CLIENTS
+from media import VOLUME, input_event, run
+from transport import save
+
+
+class Handset:
+    def __init__(self, core, config):
+        self.core = core
+        self.path = config / "handset.json"
+        self.menu_id = None
+        self.typing_for = None
+        self.buttons = []
+        try:
+            self.tv_volume = json.loads(self.path.read_text()) == {"tvVolume": True}
+        except (OSError, ValueError):
+            self.tv_volume = False
+
+    def menu(self, confirm=False):
+        current = self.core.overlays.handle("status", {})["overlay"]
+        if current and current["focus"]:
+            if current["id"] == self.menu_id:
+                self.core.overlay("dismiss", {"id": self.menu_id, "revision": current["revision"]})
+            return
+        choices = [("Home", "home"), ("Settings", "settings")]
+        if self.core.media.active:
+            web = self.core.media.active in CLIENTS and self.core.media.active not in ("youtube", "jellyfin")
+            choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop"),
+                        ("−10 seconds", "rewind"), ("+10 seconds", "forward")]
+        elif self.core.media.spotify_pid:
+            choices += [("Play / pause Spotify", "playpause"), ("Close Spotify", "stop")]
+        if not self.core.media.active:
+            choices.append(("Toggle pointer", "pointer"))
+            choices.append(("Aurora screensaver", "saver"))
+        target = "TV" if self.tv_volume else "Visus"
+        choices += [(target + " mute", "mute"), ("Volume keys: " + target, "target"),
+                    ("Use Visus HDMI", "source"), ("TV input", "input"),
+                    ("Wake TV", "on"), ("TV standby…", "standby")]
+        if confirm:
+            choices = [("Cancel", "cancel"), ("Put TV in standby", "confirm")]
+        result = self.core.overlays.handle("show", {
+            "type": "ui", "title": "TV standby?" if confirm else "Quick settings",
+            "focus": True, "duration": 20000,
+            "components": [{"kind": "grid", "id": "buttons",
+                            "items": [label for label, _ in choices]}],
+        })
+        self.menu_id = result["overlay"]["id"]
+        self.typing_for = None
+        self.buttons = [button for _, button in choices]
+        self.core.emit("overlay", layers=self.core.overlay("status", {}))
+
+    async def choose(self, data):
+        # Validate the current ID, revision, component and index before dispatch.
+        # Never treat a generic overlay (even one with identical labels) as ours.
+        if data.get("revision") != 1:
+            raise ValueError()
+        self.core.overlays.handle("event", data)
+        button = self.buttons[data["value"]]
+        self.core.overlay("dismiss", {"id": self.menu_id, "revision": 1})
+        self.menu_id = None
+        await self.press(button)
+
+    def keyboard(self):
+        app = self.core.media.active
+        if app not in CLIENTS or app in ("youtube", "jellyfin"):
+            return
+        self.typing_for = self.core.media.apps.process
+        result = self.core.overlays.handle("show", {
+            "type": "ui", "text": "Search keyboard", "focus": True, "duration": 120000,
+        })
+        self.menu_id = result["overlay"]["id"]
+        self.buttons = ["type"]
+        self.core.emit("overlay", layers=self.core.overlay("status", {}))
+
+    async def type_text(self, data):
+        # Never submit the form automatically or replay text into another app.
+        text = data["text"]
+        if (self.buttons != ["type"] or not self.menu_id or data["id"] != self.menu_id
+                or not isinstance(text, str) or not text.isprintable() or not 1 <= len(text) <= 128):
+            raise ValueError()
+        async with self.core.media.lock:
+            if not self.core.media.apps.active or self.core.media.apps.process is not self.typing_for:
+                raise ValueError()
+            self.core.overlay("dismiss", {"id": data["id"], "revision": data["revision"]})
+            self.menu_id = None
+            self.typing_for = None
+            await input_event("text", {"text": text})
+
+    async def tv(self, action):
+        result = await self.core.hardware["cec"].handle(action, {})
+        if result.get("busy"):
+            self.core.notify("system", "HDMI-CEC busy · try again")
+        elif not result["available"]:
+            self.core.notify("system", "HDMI-CEC unavailable · Menu to change volume keys")
+        else:
+            self.core.notify("system", "TV request sent · " + action)
+        return bool(result.get("requested"))
+
+    async def press(self, button):
+        if button == "menu":
+            self.menu()
+        elif button == "pointer":
+            if await run("hyprctl", "eval", "visusTogglePointer()") != "ok":
+                raise RuntimeError("Could not switch pointer mode")
+        elif button == "keyboard":
+            self.keyboard()
+        elif button == "saver" and not self.core.media.active:
+            self.core.emit("saver", private=True)
+        elif button in ("ok", "back"):
+            await input_event("key", {"key": "Return" if button == "ok" else "Back"})
+        elif button in ("home", "settings"):
+            await self.core.playback("app.home", {})
+            if button == "settings":
+                self.core.emit("navigate", private=True, page="settings")
+        elif button in ("playpause", "stop", "rewind", "forward"):
+            if self.core.media.active or self.core.media.spotify_pid:
+                await self.core.playback("media.control", {"command": button})
+        elif button == "target":
+            if not self.tv_volume and not await self.tv("status"):
+                return
+            save(self.path, {"tvVolume": not self.tv_volume})
+            self.tv_volume = not self.tv_volume
+            self.core.notify("system", "Volume keys: " + ("TV via HDMI-CEC" if self.tv_volume else "Visus"))
+        elif button in VOLUME:
+            if self.tv_volume:
+                await self.tv({"up": "louder", "down": "quieter", "mute": "mute"}[button])
+            else:
+                await self.core.handle("volume.control", {"command": button}, True)
+        elif button in ("source", "input", "on"):
+            await self.tv(button)
+        elif button == "standby":
+            self.menu(confirm=True)
+        elif button == "confirm":
+            await self.tv("standby")
+        elif button != "cancel":
+            raise ValueError()

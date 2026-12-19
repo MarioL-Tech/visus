@@ -1,0 +1,383 @@
+"""Exercise the actual API on temporary Unix and loopback TLS sockets."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+VISUS = Path(__file__).resolve().parents[1] / "visus"
+sys.path.insert(0, str(VISUS / "core"))
+try:
+    import aiohttp
+    from aiohttp import web
+except ModuleNotFoundError as exc:
+    raise unittest.SkipTest("Requires aiohttp") from exc
+from server import Core
+from media import resolve_file
+from transport import application, tls_config
+
+
+class CoreTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = patch.dict(os.environ, HOME=tmp.name, XDG_DATA_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.core = Core(self.root, self.root)
+        self.pair = self.core.pairing
+        self.addAsyncCleanup(self.core.media.home)
+
+    async def runner(self, local):
+        runner = web.AppRunner(application(self.core, VISUS / "remote", local), shutdown_timeout=.1)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        return runner
+
+    async def test_unix_owner(self):
+        sock = str(self.root / "core.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=sock)) as client:
+            async def check():
+                return await client.post("http://localhost/api/v1/action", json={"action": "remote.status"})
+            self.assertEqual((await check()).status, 200)
+            with patch("transport.os.getuid", return_value=os.getuid() + 1):
+                self.assertEqual((await check()).status, 403)
+
+    @unittest.skipUnless(shutil.which("openssl"), "Requires openssl")
+    async def test_tls_pair_events_revoke(self):
+        cert, key = str(self.root / "cert"), str(self.root / "key")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                        "-days", "1", "-keyout", key, "-out", cert], check=True, stderr=subprocess.PIPE)
+        cfg = self.root / "remote.json"
+        cfg.write_text(json.dumps(dict(address="192.168.1.1", hostname="localhost", cert=cert, key=key)))
+        _, _, context = tls_config(cfg)
+        runner = await self.runner(False)
+        await web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context).start()
+        origin = self.pair.origin = "https://127.0.0.1:" + str(runner.addresses[0][1])
+        connector = aiohttp.TCPConnector(ssl=ssl.create_default_context(cafile=cert))
+        async with aiohttp.ClientSession(origin, connector=connector) as client:
+            self.assertIn("Visus", await (await client.get("/")).text())
+            self.assertEqual((await client.get("/test.cjs")).status, 404)
+            endpoint = "/api/v1/action"
+            self.assertEqual((await client.post(endpoint)).status, 401)
+            async def redeem(code):
+                return await client.post("/api/v1/pair", json={"code": code})
+            self.pair.issue()
+            self.pair.expiry = 0
+            self.assertEqual((await redeem(self.pair.code)).status, 401)
+            code = self.pair.issue().split("#pair=")[1]
+            token = (await (await redeem(code)).json())["token"]
+            self.assertNotIn(token, self.pair.path.read_text())
+            self.assertEqual((await redeem(code)).status, 401)
+            client.headers["Authorization"] = "Bearer " + token
+            for name in ("ha.configure", "app.reset", "app.server", "remote.pair", "power.cancel", "overlay.event"):
+                self.assertEqual((await client.post(endpoint, json={"action": name})).status, 403)
+            self.assertEqual((await client.post(endpoint, headers={"Origin": "https://other.test"})).status, 403)
+            async with client.ws_connect("/api/v1/events") as ws:
+                self.core.emit("private", private=True)
+                reply = await client.post(endpoint, json={"action": "notification.show", "data": {"text": "Test"}})
+                self.assertEqual(reply.status, 200)
+                self.assertEqual((await ws.receive_json(timeout=2))["event"], "overlay")
+                await self.pair.local("revoke")
+                self.core.emit("revoked")
+                self.assertEqual((await ws.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
+            self.assertEqual((await client.post(endpoint)).status, 401)
+
+    async def test_photo_receiver_lifetime(self):
+        self.pair.origin = "https://visus.test"
+        self.pair.devices["phone"] = "test"
+        photos = self.core.photos
+        for action in ("open", "approve", "close"):
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("photo." + action, {}, False)
+        for end in ("timeout", "back", "home", "revoke"):
+            await self.core.handle("photo.open", {}, True)
+            with self.assertRaises(ValueError):
+                await self.core.handle("notification.show", {"text": "Other prompt"}, False)
+            for width in (0, True, 1921, -3, 0.1):
+                with self.assertRaises(ValueError):
+                    photos.offer("phone", "test", {"width": width, "height": 1})
+            offer = photos.offer("phone", "test", {"width": 1920, "height": 1080})
+            identifier = offer["id"]
+            with self.assertRaises(ValueError):
+                photos.approve("stale")
+            self.assertIsNone(photos.file)
+            await self.core.handle("photo.approve", {"id": identifier}, True)
+            path = Path(photos.file.name)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            photos.append("phone", identifier, 0, bytes(offer["chunk"]))
+            if end == "timeout":
+                photos.deadline = 0
+                photos.expire()
+            elif end == "home":
+                await self.core.handle("app.home", {}, False)
+            elif end == "back":
+                await self.core.handle("photo.close", {"id": identifier}, True)
+            else:
+                await self.core.handle("remote.revoke", {}, True)
+            self.assertFalse(path.exists())
+            self.assertIsNone(photos.snapshot())
+
+    async def test_photo_transport(self):
+        runner = await self.runner(False)
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        host = "127.0.0.1:" + str(runner.addresses[0][1])
+        self.pair.origin = "https://" + host
+        async with aiohttp.ClientSession("http://" + host) as client:
+            endpoint = "/api/v1/photo/"
+            async def offer():
+                return await client.post(endpoint + "offer", json={"width": 2, "height": 1})
+            self.assertEqual((await offer()).status, 401)
+            def authorize():
+                self.pair.issue()
+                return "Bearer " + self.pair.redeem(self.pair.code)
+            first = client.headers["Authorization"] = authorize()
+            self.assertEqual((await offer()).status, 409)
+            await self.core.handle("photo.open", {}, True)
+            identifier = (await (await offer()).json())["id"]
+            self.assertEqual((await offer()).status, 409)
+            async def chunk(offset=0, pixels=b"abcdef"):
+                return await client.post(endpoint + "chunk", data=pixels, headers={
+                    "X-Visus-Photo": identifier, "X-Visus-Offset": str(offset)})
+            self.assertEqual((await chunk()).status, 409)
+            await self.core.handle("photo.approve", {"id": identifier}, True)
+            self.addCleanup(self.core.photos.close)
+            client.headers["Authorization"] = authorize()
+            self.assertEqual((await chunk()).status, 410)
+            client.headers["Authorization"] = first
+            self.assertEqual((await chunk(1)).status, 409)
+            self.assertEqual((await chunk(0, b"extra bytes")).status, 400)
+            self.assertEqual((await chunk()).status, 200)
+            self.assertEqual((await chunk()).status, 409)
+            path = Path(self.core.photos.file.name)
+            self.assertEqual(path.read_bytes(), b"P6\n2 1\n255\nabcdef")
+            self.assertEqual((await client.post(endpoint + "cancel", json={"id": identifier})).status, 200)
+            self.assertFalse(path.exists())
+
+    async def test_picks_are_local_and_respect_sensitive_prompts(self):
+        payload = {"type": "picks", "focus": True, "components": [
+            {"id": "pick", "kind": "recommendation", "text": "Demo"}]}
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("overlay.show", payload, False)
+        self.core.power_deadline = float("inf")
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.show", payload, True)
+        self.core.power_deadline = 0
+        self.core.pairing.code = "mock"
+        self.core.pairing.expiry = float("inf")
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.show", payload, True)
+        self.core.pairing.code = ""
+        layer = (await self.core.handle("overlay.show", payload, True))["overlay"]
+        ref = {"id": layer["id"], "revision": 1}
+        for action in ("update", "dismiss"):
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("overlay." + action, ref, False)
+        await self.core.handle("overlay.dismiss", ref, True)
+
+    async def test_home_and_power(self):
+        queue = asyncio.Queue()
+        self.core.subscribers[queue] = True
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client):
+            await self.core.handle("app.launch", {"id": "jellyfin"}, False)
+            self.assertEqual(self.core.media.active, "jellyfin")
+            await self.core.handle("input.key", {"key": "Home"}, False)
+            self.assertEqual(self.core.media.active, "")
+        await self.core.handle("power", {"command": "poweroff"}, False)
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("input.key", {"key": "Return"}, False)
+        await self.core.handle("power.cancel", {}, True)
+        with self.assertRaises(ValueError):
+            await self.core.handle("input.key", {"key": "F12"}, False)
+
+    async def test_spotify_original_does_not_replace_background_player(self):
+        request = {"id": "spotify", "original": True}
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("app.launch", request, False)
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client):
+            await self.core.handle("app.launch", request, True)
+            self.assertIsNone(self.core.media.apps.navigation)
+            await self.core.handle("app.home", {}, True)
+            pid = self.core.media.spotify_pid
+            self.assertTrue(pid)
+            with self.assertRaises(ValueError):
+                await self.core.handle("app.launch", request, True)
+            self.assertEqual(self.core.media.spotify_pid, pid)
+            await self.core.handle("app.launch", {"id": "spotify"}, False)
+            self.assertEqual(self.core.media.apps.process.pid, pid)
+            await self.core.handle("media.control", {"command": "stop"}, True)
+            await self.core.handle("app.launch", {"id": "spotify"}, True)
+            self.assertIsNotNone(self.core.media.apps.navigation)
+
+    async def test_spotify_home_resume_stop_and_switch(self):
+        async def launch(app):
+            await self.core.handle("app.launch", {"id": app}, False)
+
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("media.run", new_callable=AsyncMock) as run:
+            await launch("spotify")
+            browser = self.core.media.apps.process
+            for _ in range(2):
+                await self.core.handle("app.home", {}, False)
+                state = await self.core.snapshot()
+                self.assertEqual(state["active"], "")
+                self.assertEqual(state["spotifyPid"], browser.pid)
+                with patch("server.run", new_callable=AsyncMock, return_value="Volume: 0.63"):
+                    phone = await self.core.handle("remote.state", {}, False)
+                    self.assertEqual(phone["background"], "spotify")
+                    self.assertNotIn("spotifyPid", phone)
+                self.assertEqual((await self.core.handle("app.status", {}, True))["active"], "spotify")
+                self.assertIsNone(browser.returncode)
+            with self.assertRaises(ValueError):
+                await self.core.handle("app.reset", {"id": "spotify", "confirm": True}, True)
+            await self.core.handle("handset.press", {"button": "playpause"}, True)
+            run.assert_awaited_once_with("playerctl", "-p", f"chromium.instance{browser.pid}", "play-pause")
+            request = {"pid": browser.pid, "command": "next"}
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("spotify.control", request, False)
+            with self.assertRaises(ValueError):
+                await self.core.handle("spotify.control", {"pid": browser.pid + 1, "command": "stop"}, True)
+            await self.core.handle("spotify.control", request, True)
+            run.assert_awaited_with("playerctl", "-p", f"chromium.instance{browser.pid}", "next")
+            await launch("spotify")
+            with self.assertRaises(ValueError):
+                await self.core.handle("spotify.control", request, True)
+            self.assertIs(self.core.media.apps.process, browser)
+            self.assertEqual(self.core.media.active, "spotify")
+            await self.core.handle("app.home", {}, True)
+            await self.core.handle("media.control", {"command": "stop"}, False)
+            self.assertIsNotNone(browser.returncode)
+            self.assertEqual(self.core.media.spotify_pid, 0)
+            await launch("spotify")
+            browser = self.core.media.apps.process
+            await self.core.handle("app.home", {}, False)
+            await launch("jellyfin")
+            self.assertIsNotNone(browser.returncode)
+            self.assertEqual(self.core.media.active, "jellyfin")
+            await self.core.handle("app.home", {}, True)
+
+    async def test_phone_feedback_without_system_or_pairing_details(self):
+        with patch("server.run", new_callable=AsyncMock) as run:
+            run.return_value = "Volume: 0.63 [MUTED]"
+            state = await self.core.handle("remote.state", {}, False)
+            self.assertEqual(state, {"active": "", "volume": {"percent": 63, "muted": True},
+                                     "confirmPower": False, "background": ""})
+            run.side_effect = OSError()
+            self.assertIsNone((await self.core.handle("remote.state", {}, False))["volume"])
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("remote.status", {}, False)
+
+    async def menu_choice(self, label):
+        overlay = self.core.overlays.handle("status", {})["overlay"]
+        index = overlay["components"][0]["items"].index(label)
+        event = dict(id=overlay["id"], revision=1, component="buttons", value=index)
+        await self.core.handle("overlay.event", event, True)
+        return event
+
+    async def test_pointer_toggle_from_home_menu(self):
+        with patch("handset.run", new_callable=AsyncMock, return_value="ok") as run:
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            await self.menu_choice("Toggle pointer")
+            run.assert_awaited_once_with("hyprctl", "eval", "visusTogglePointer()")
+
+    async def test_handset_menu_is_not_a_generic_overlay_action(self):
+        cec = self.core.hardware["cec"] = AsyncMock()
+        cec.handle.return_value = {"available": True, "requested": "standby"}
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("handset.press", {"button": "ok"}, False)
+        with self.assertRaises(ValueError):
+            await self.core.handle("handset.press", {"button": "confirm"}, True)
+        await self.core.handle("input.key", {"key": "Menu"}, False)
+        menu_id = self.core.handset.menu_id
+        layers = (await self.core.snapshot())["layers"]
+        self.assertEqual(layers["handset"][:2], ["home", "settings"])
+        self.assertEqual(len(layers["handset"]), len(layers["overlay"]["components"][0]["items"]))
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.update", dict(id=menu_id, revision=1, patch={"title": "fake"}), False)
+        event = await self.menu_choice("TV standby…")
+        cec.handle.assert_not_awaited()
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.event", event, True)
+        await self.menu_choice("Cancel")
+        cec.handle.assert_not_awaited()
+        await self.core.handle("handset.press", {"button": "menu"}, True)
+        await self.menu_choice("TV standby…")
+        await self.menu_choice("Put TV in standby")
+        cec.handle.assert_awaited_once_with("standby", {})
+        await self.core.handle("overlay.show", {"type": "ui", "focus": True, "components": [
+            {"id": "buttons", "kind": "grid", "items": ["Put TV in standby"]}]}, False)
+        self.assertNotIn("handset", (await self.core.snapshot())["layers"])
+        await self.menu_choice("Put TV in standby")
+        self.assertEqual(cec.handle.await_count, 1)
+
+    async def test_web_keyboard_bound_to_open_client(self):
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("handset.input_event", new_callable=AsyncMock) as send:
+            await self.core.handle("app.launch", {"id": "joyn"}, False)
+            await self.core.handle("input.key", {"key": "Menu"}, False)
+            await self.menu_choice("Search keyboard")
+            menu = self.core.handset
+            data = {"id": menu.menu_id, "revision": 1, "text": "München"}
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("handset.type", data, False)
+            with self.assertRaises(ValueError):
+                await self.core.handle("handset.type", {**data, "text": "a\nb"}, True)
+            send.assert_not_awaited()
+            await self.core.handle("handset.type", data, True)
+            send.assert_awaited_once_with("text", {"text": "München"})
+            with self.assertRaises(ValueError):
+                await self.core.handle("handset.type", data, True)
+            await self.core.handle("input.key", {"key": "Menu"}, False)
+            await self.menu_choice("Search keyboard")
+            data["id"] = menu.menu_id
+            await self.core.handle("app.launch", {"id": "spotify"}, False)
+            with self.assertRaises(ValueError):
+                await self.core.handle("handset.type", data, True)
+            self.assertEqual(send.await_count, 1)
+
+    async def test_handset_volume_target(self):
+        cec = self.core.hardware["cec"] = AsyncMock()
+        cec.handle.return_value = {"available": False}
+        async def change(label):
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            await self.menu_choice(label)
+        await change("Volume keys: Visus")
+        self.assertFalse(self.core.handset.tv_volume)
+        with patch("server.run", new_callable=AsyncMock, return_value="Volume: 0.30") as run:
+            await self.core.handle("handset.press", {"button": "up"}, True)
+            self.assertEqual(run.await_count, 2)
+            cec.handle.return_value = {"available": True, "requested": "status"}
+            await change("Volume keys: Visus")
+            self.assertTrue(Core(self.root, self.root).handset.tv_volume)
+            cec.handle.return_value = {"available": False}
+            await self.core.handle("handset.press", {"button": "down"}, True)
+            cec.handle.assert_awaited_with("quieter", {})
+            self.assertEqual(run.await_count, 2)
+            await change("Volume keys: TV")
+            self.assertFalse(self.core.handset.tv_volume)
+
+    spawn = staticmethod(asyncio.create_subprocess_exec)
+
+    async def fake_client(self, *args, **kwargs):
+        return await self.spawn("sleep", "30")
+
+    def test_local_files(self):
+        files = self.root / "Videos"
+        files.mkdir()
+        (files / "clip.mp4").touch()
+        (files / "link.mp4").symlink_to(files / "clip.mp4")
+        self.assertEqual(resolve_file("Videos", "clip.mp4"), files / "clip.mp4")
+        for name in ("../clip.mp4", "link.mp4", ".hidden.mp4", "https://example.test/a.mp4"):
+            with self.assertRaises(ValueError):
+                resolve_file("Videos", name)

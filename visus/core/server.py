@@ -1,0 +1,365 @@
+"""Visus Core. Runs only in the unprivileged graphical session."""
+import asyncio
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import time
+from typing import Protocol
+
+from aiohttp import web
+
+import systeminfo
+from apps import CLIENTS, original_player
+from cec import Cec
+from handset import Handset
+from homeassistant_visus import HomeAssistant
+from media import FORMATS, Media, VOLUME, SINK, input_event, run
+from overlays import Overlays
+from photos import PhotoReceiver
+from transport import Pairing, application, save, tls_config
+
+# Phone tokens are full TV remotes, not administrator or AI credentials.
+REMOTE = {
+    "status", "remote.state", "app.launch", "app.home", "app.status", "media.control", "media.status",
+    "input.key", "input.text", "input.pointer", "volume.control", "volume.status",
+    "power", "system.status", "system.display", "system.setDisplay", "system.confirmDisplay",
+    "system.cancelDisplay", "ha.status", "ha.control", "overlay.status", "overlay.show",
+    "overlay.update", "overlay.dismiss", "notification.show", "cec.status", "cec.source",
+    "cec.input", "cec.on", "cec.standby", "cec.louder", "cec.quieter", "cec.mute",
+}
+DEFAULTS = ["jellyfin", "youtube", "netflix", "prime", "disney", "spotify"]
+
+
+class HardwareAdapter(Protocol):
+    """Optional session hardware; discovery belongs in a nonblocking worker."""
+    async def start(self) -> None: ...
+    async def close(self) -> None: ...
+    async def handle(self, action: str, data: dict) -> dict: ...
+
+
+class Core:
+    def __init__(self, runtime, config):
+        self.pairing = Pairing(config / "devices.json")
+        self.overlays = Overlays()
+        self.media = Media(runtime)
+        self.ha = HomeAssistant()
+        self.hardware: dict[str, HardwareAdapter] = {"cec": Cec(self.hardware_key)}
+        self.handset = Handset(self, config)
+        self.remote_enabled = Path("/etc/visus/remote.json").exists()
+        self.subscribers = {}
+        self.photos = PhotoReceiver(runtime, self.emit)
+        self.shortcuts = config / "shortcuts.json"
+        self.power_deadline = 0
+        self.last_active = ""
+        self.last_spotify = 0
+        self.last_ha = None
+
+    def emit(self, event, private=False, **fields):
+        for queue, local in tuple(self.subscribers.items()):
+            if private and not local:
+                continue
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait({"event": event, **fields})
+
+    def favorites(self):
+        try:
+            values = json.loads(self.shortcuts.read_text())
+            if valid_shortcuts(values):
+                return values
+        except (ValueError, OSError):
+            pass
+        return DEFAULTS
+
+    async def snapshot(self):
+        return {"event": "snapshot", "active": self.media.active,
+                "photo": self.photos.snapshot(),
+                "spotifyPid": self.media.spotify_pid,
+                "remoteEnabled": self.remote_enabled,
+                "shortcuts": self.favorites(), "preferences": systeminfo.preferences(),
+                "layers": self.overlay("status", {})}
+
+    def overlay(self, action, data):
+        result = self.overlays.handle(action, data)
+        if result["overlay"] and result["overlay"]["id"] == self.handset.menu_id:
+            result["handset"] = self.handset.buttons
+        if action != "status":
+            self.emit("overlay", layers=result)
+        return result
+
+    def notify(self, kind, message):
+        plain = "".join(c if c.isprintable() else " " for c in message[:150])
+        self.overlay("show", {"type": kind, "text": plain.strip() or "Visus", "duration": 2800})
+
+    async def hardware_key(self, key):
+        await self.handle("input.key", {"key": key}, True)
+
+    async def poll(self):
+        while True:
+            self.photos.expire()
+            active = self.media.active
+            navigation = self.media.apps.navigation
+            if navigation and navigation.done() and not self.media.lock.locked():
+                self.media.apps.navigation = None
+                if not navigation.cancelled() and navigation.exception() and active:
+                    self.notify("system", "Arrow navigation unavailable · use the phone touchpad")
+            if not self.media.lock.locked() and (self.last_active != active or self.last_spotify != self.media.spotify_pid):
+                if self.last_active and not active:
+                    self.emit("navigate", private=True, page="home")
+                self.publish_active()
+            if self.subscribers:
+                state = self.ha.status()
+                if self.last_ha != state:
+                    if self.last_ha and self.last_ha["connected"] != state["connected"]:
+                        self.notify("ha", "Home Assistant " + ("connected" if state["connected"] else "disconnected"))
+                    self.emit("ha", state=state)
+                    self.last_ha = state
+            await asyncio.sleep(.5)
+
+    def publish_active(self):
+        self.last_active = self.media.active
+        self.last_spotify = self.media.spotify_pid
+        self.emit("active", active=self.last_active, spotifyPid=self.last_spotify)
+
+    async def playback(self, action, data):
+        async with self.media.lock:
+            if action == "app.launch" and original_player(data) and self.media.apps.active == "spotify":
+                raise ValueError("Stop Spotify first")
+            if action == "spotify.control":
+                if (not self.media.spotify_pid or data.get("pid") != self.media.spotify_pid
+                        or data.get("command") not in ("previous", "playpause", "next", "stop")):
+                    raise ValueError("Background player changed")
+                action = "media.control"
+            if action in ("app.home", "app.launch", "media.play") or (
+                    action == "media.control" and data.get("command") == "stop"):
+                self.photos.close()
+            if action == "app.home" or (action == "media.control" and data.get("command") == "stop"):
+                await self.media.home(keep_music=action == "app.home")
+                layer = self.overlays.handle("status", {})["overlay"]
+                if layer:
+                    self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
+                self.pairing.code = ""
+                self.emit("navigate", private=True, page="home")
+            elif action == "app.launch":
+                app = data["id"]
+                if app in FORMATS:
+                    await self.media.home(keep_music=True)
+                    self.emit("navigate", private=True, page=app)
+                elif app in CLIENTS:
+                    await self.media.stop_player()
+                    await self.media.apps.handle("launch", data)
+                    self.media.parked = False
+                else:
+                    raise ValueError()
+            elif action == "media.play":
+                await self.media.play(data)
+                self.notify("media", self.media.title)
+            elif action == "media.control":
+                await self.media.control(data["command"])
+            elif action == "media.status":
+                return {"active": self.media.active, "title": self.media.title if self.media.active == "mpv" else ""}
+            elif action.startswith("app."):
+                return await self.media.apps.handle(action, data)
+            else:
+                raise ValueError()
+            self.publish_active()
+            if action == "app.launch" and self.last_active:
+                hint = "Home keeps music playing" if self.last_active == "spotify" else "Home to exit"
+                self.notify("media", CLIENTS[self.last_active][0] + "   ·   " + hint)
+            return {**await self.media.apps.handle("status", {}), "active": self.last_active,
+                    "background": "spotify" if self.media.spotify_pid else ""}
+
+    async def handle(self, name, data, local):
+        if not local and name not in REMOTE:
+            raise web.HTTPForbidden()
+        if not local and name == "app.launch" and "original" in data:
+            raise web.HTTPForbidden()
+        group, _, action = name.partition(".")
+        if group == "photo":
+            if action == "open":
+                if (not self.pairing.origin or not self.pairing.devices or self.media.active
+                        or self.media.lock.locked() or self.power_deadline > time.monotonic()
+                        or (self.pairing.code and self.pairing.expiry > time.monotonic())
+                        or self.overlay("status", {})["overlay"]):
+                    raise ValueError("Receiver unavailable")
+                self.photos.open()
+            elif action == "close":
+                if self.photos.id == data["id"]:
+                    self.photos.close()
+            elif action == "approve":
+                self.photos.approve(data["id"])
+            else:
+                raise ValueError()
+            return {}
+        if name == "remote.state":
+            # The phone needs no device list, account data or CPU sampling.
+            try:
+                audio = await self.handle("volume.status", {}, local)
+            except (OSError, RuntimeError, TimeoutError, ValueError):
+                audio = None
+            return {"active": self.media.active, "volume": audio,
+                    "background": "spotify" if self.media.spotify_pid else "",
+                    "confirmPower": time.monotonic() < self.power_deadline}
+        if group == "remote":
+            if action in ("pair", "revoke"):
+                self.photos.close()
+            result = await self.pairing.local(action)
+            return {**result, "configured": self.remote_enabled}
+        if name == "status":
+            return {"active": self.media.active, "homeAssistant": self.ha.connected,
+                    "system": await asyncio.to_thread(systeminfo.status)}
+        if name == "shortcuts.set":
+            if not valid_shortcuts(data["ids"]):
+                raise ValueError()
+            save(self.shortcuts, data["ids"])
+            self.emit("shortcuts", shortcuts=data["ids"])
+            return {"shortcuts": data["ids"]}
+        if group in ("app", "media") or name == "spotify.control":
+            return await self.playback(name, data)
+        if name == "handset.type":
+            await self.handset.type_text(data)
+            return {"ok": True}
+        if name == "handset.press":
+            button = data["button"]
+            if button == "menu":
+                self.photos.close()
+            if button not in ("menu", "back", "ok", "up", "down", "mute", "playpause", "stop", "rewind", "forward"):
+                raise ValueError()
+            await self.handset.press(button)
+            return {"ok": True}
+        if group == "input":
+            if action == "key" and data.get("key") == "Home":
+                return await self.playback("app.home", {})
+            if not local and time.monotonic() < self.power_deadline:
+                raise web.HTTPForbidden()
+            if action == "key" and data.get("key") == "Menu":
+                self.photos.close()
+                self.handset.menu()
+                return {"ok": True}
+            await input_event(action, data)
+            return {"ok": True}
+        if group == "volume":
+            if action == "control":
+                await run("wpctl", *VOLUME[data["command"]])
+            elif action != "status":
+                raise ValueError()
+            value = await run("wpctl", "get-volume", SINK)
+            match = re.search(r"Volume:\s*([0-9.]+)", value)
+            if not match:
+                raise RuntimeError("Unknown volume")
+            percent = round(float(match[1]) * 100)
+            result = {"percent": percent, "muted": "[MUTED]" in value}
+            if action == "control":
+                self.emit("volume", **result)
+                self.overlay("show", {"type": "volume", "duration": 1600,
+                                      "text": "Muted" if result["muted"] else f"{percent}%",
+                                      "value": min(100, percent)})
+            return result
+        if group == "system":
+            result = await asyncio.to_thread(systeminfo.handle, action, data)
+            if action == "setDisplay":
+                self.emit("preferences", preferences=systeminfo.preferences())
+            return result
+        if group == "ha":
+            return await self.ha.handle(action, data)
+        if group in self.hardware:
+            return await self.hardware[group].handle(action, data)
+        if self.photos.phase and name in ("overlay.show", "notification.show"):
+            raise ValueError("Finish photo sharing first")
+        if group == "overlay":
+            if action == "show" and data.get("type") == "picks":
+                if not local:
+                    raise web.HTTPForbidden()
+                now = time.monotonic()
+                if self.power_deadline > now or (self.pairing.code and self.pairing.expiry > now):
+                    raise ValueError("Finish the TV prompt first")
+            if not local and action in ("update", "dismiss"):
+                shown = self.overlays.handle("status", {})["overlay"]
+                if shown and shown["type"] == "picks":
+                    raise web.HTTPForbidden()
+            if self.handset.menu_id and data.get("id") == self.handset.menu_id:
+                if action == "update":
+                    raise ValueError("The system menu is not editable")
+                if action == "event":
+                    await self.handset.choose(data)
+                    return self.overlays.handle("status", {})
+            return self.overlay(action, data)
+        if name == "notification.show":
+            return self.overlay("show", {"text": data["text"], "type": data.get("type", "system")})
+        if name == "power" and data["command"] in ("poweroff", "reboot"):
+            if not any(self.subscribers.values()):
+                raise RuntimeError("No dashboard")
+            await self.playback("app.home", {})
+            self.power_deadline = time.monotonic() + 20
+            self.emit("power", private=True, command=data["command"])
+            return {"pending": True}
+        if name == "power.cancel":
+            self.power_deadline = 0
+            return {}
+        raise ValueError()
+
+
+def valid_shortcuts(ids):
+    return (isinstance(ids, list) and len(ids) == 6 and all(isinstance(item, str) for item in ids)
+            and len(set(ids)) == 6 and set(ids) <= CLIENTS.keys() | FORMATS.keys())
+
+
+async def main():
+    os.umask(0o077)
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "visus"
+    runtime.mkdir(exist_ok=True, mode=0o700)
+    assets = Path(os.environ["VISUS_REMOTE_ASSETS"])
+    core = Core(runtime, Path.home() / ".config/visus")
+    quit_event = asyncio.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(sig, quit_event.set)
+    await core.ha.start()
+    for adapter in core.hardware.values():
+        await adapter.start()
+    worker = asyncio.create_task(core.poll())
+    runners = []
+    try:
+        local = web.AppRunner(application(core, assets, local=True), access_log=None, shutdown_timeout=1)
+        await local.setup()
+        runners.append(local)
+        await web.UnixSite(local, str(runtime / "core.sock")).start()
+        path = Path("/etc/visus/remote.json")
+        if core.remote_enabled:
+            try:
+                address, origin, context = tls_config(path)
+                remote = web.AppRunner(application(core, assets), access_log=None, shutdown_timeout=1)
+                await remote.setup()
+                runners.append(remote)
+                # NetworkManager can acquire the private address after login.
+                while not quit_event.is_set():
+                    site = web.TCPSite(remote, address, 8789, ssl_context=context)
+                    try:
+                        await site.start()
+                        core.pairing.origin = origin
+                        break
+                    except OSError:
+                        await site.stop()
+                        print("Private HTTPS bind failed; retrying in 30 seconds", flush=True)
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(quit_event.wait(), 30)
+            except (OSError, KeyError, TypeError, ValueError):
+                print("Private HTTPS unavailable; check network, TLS and remote.json", flush=True)
+        await quit_event.wait()
+    finally:
+        core.photos.close()
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
+        for runner in runners:
+            await runner.cleanup()
+        for adapter in core.hardware.values():
+            await adapter.close()
+        await core.ha.close()
+        await core.media.home()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

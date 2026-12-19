@@ -1,0 +1,313 @@
+// A TV navigation rail around Spotify's own player. No account data, API,
+// content mirroring or replacement playback. Leave consent and ads intact.
+(() => {
+    if (window !== top || location.origin !== "https://open.spotify.com") return;
+    function install() {
+        const style = document.createElement("style");
+        style.textContent = `
+            #visus-music { position: fixed; inset: 0 auto 0 0; width: 23vw;
+                z-index: 1000; display: flex; flex-direction: column; justify-content: center;
+                gap: 1vh; padding: 3vw; box-sizing: border-box;
+                background: linear-gradient(110deg,#08101b,#102636f7 70%,#102636ed);
+                box-shadow: 3vw 0 6vw #020a1499;
+                font: 600 clamp(16px,1.55vw,52px) system-ui; color: #e2f4ff;
+                visibility: hidden; pointer-events: none; }
+            #visus-music[data-open] { visibility: visible; pointer-events: auto; }
+            #visus-music strong { margin: 0 1.3vw 3vh; letter-spacing: .22em; font-size: .82em; color: #9de4ff; }
+            #visus-music button { background: transparent; color: inherit; border: 0; margin: 0;
+                padding: 1.4vh 1.3vw; text-align: left; font: inherit; border-radius: .75vw; cursor: pointer; }
+            #visus-music button[aria-current], #visus-music button:hover { color: #082136; background: #dff3ff; outline: none; }
+            #visus-music button[hidden] { display: none !important; }
+            html[data-visus-music] #main [data-visus-entry] {
+                outline: max(3px,.22vw) solid #9de4ff !important; outline-offset: -3px;
+                background-color: #9de4ff18; border-radius: .6vw; scroll-margin: 2vh 1vw;
+            }
+            #visus-music span { margin: 3vh 1.3vw 0; font-size: .72em; line-height: 1.65;
+                white-space: pre-line; font-weight: 400; color: #c4deed; }
+            html[data-visus-music] #main { --tv-scale: 1; zoom: var(--tv-scale);
+                height: calc(100vh / var(--tv-scale)) !important; }
+            @media (min-width: 1750px) { html[data-visus-music] #main { --tv-scale: 1.25; } }
+            @media (min-width: 3000px) { html[data-visus-music] #main { --tv-scale: 2; } }
+            html[data-visus-music] #main > [data-testid="root"] { height: 100% !important; }
+            @media (max-width: 1050px) { #visus-music span { display: none; } }
+        `;
+        document.head.append(style);
+        const rail = document.createElement("div");
+        rail.id = "visus-music";
+        rail.setAttribute("role", "navigation");
+        rail.setAttribute("aria-label", "Spotify TV");
+        const mark = document.createElement("strong");
+        mark.textContent = "VISUS";
+        rail.append(mark);
+        const actions = [
+            ["Browse", "main", '[data-testid="card-click-handler"], a[href], button, [role=button][tabindex]'],
+            ["Search", 'form[role="search"]', 'input'],
+            ["Library", '#Desktop_LeftSidebar_Id, [data-testid="left-sidebar"], [data-testid="your-library-x"]',
+                'a[href], button, [role="button"][tabindex]'],
+            ["Player", '[data-testid="now-playing-bar"]', 'button, a[href]'],
+            ["Login", '#main', '[data-testid="login-button"],a[href*="accounts.spotify.com/login"]']
+        ];
+        const links = [];
+        let current, highlight, selected;
+        let column = 0;
+        const cardGroup = '[data-testid="home-card"],[data-encore-id="card"]';
+        const group = el => el.closest(cardGroup) || el.closest('[data-testid="card-click-handler"]');
+        const tile = el => el.closest('[data-testid="tracklist-row"]') || group(el) || el;
+        function usable(control) {
+            return !control.matches(":disabled,[aria-disabled=true],input[type=hidden]") &&
+                !control.closest("[inert],[aria-hidden=true],[hidden]") &&
+                control.checkVisibility({opacityProperty: true, visibilityProperty: true}) &&
+                control.getClientRects().length > 0;
+        }
+        const music = ['track', 'album', 'playlist', 'artist', 'show', 'episode', 'collection', 'genre']
+            .map(kind => 'a[href^="/' + kind + '/"]').join(",");
+        const play = '[data-testid="play-button"],[data-testid="play-pause-button"]';
+        const transport = ['control-button-skip-back', 'control-button-playpause', 'control-button-skip-forward']
+            .map(id => '[data-testid="' + id + '"]').join(",");
+        function sectionControls(link) {
+            return Array.from(document.querySelector(link.region)?.querySelectorAll(link.controls) ?? []);
+        }
+        function candidates(link) {
+            const items = sectionControls(link).filter(usable);
+            if (["visus-search", "visus-login"].includes(link.button.id)) return items.slice(0, 1);
+            const player = link.button.id === "visus-player";
+            const tracks = new Map();
+            const cards = new Map();
+            for (const item of items) {
+                const card = group(item);
+                if (card && (item.matches('[data-testid="card-click-handler"][tabindex]') ||
+                        (!cards.has(card) && item.matches(music)))) cards.set(card, item);
+                const row = item.closest('[data-testid="tracklist-row"]');
+                if (!row) continue;
+                if (item.matches(play) || (!tracks.has(row) && item.matches('a[href^="/track/"]')))
+                    tracks.set(row, item);
+            }
+            return items.filter(el => {
+                if (player) return el.matches(transport);
+                // One stop per track/card, not artist, album and overflow
+                // buttons on every row. Prefer an actual play action on tracks.
+                const row = el.closest('[data-testid="tracklist-row"]');
+                if (row) return tracks.get(row) === el;
+                const card = group(el);
+                if (card) return cards.get(card) === el;
+                return el.matches(music + "," + play);
+            });
+        }
+        function clearSelection() {
+            highlight?.removeAttribute("data-visus-entry");
+            highlight = selected = null;
+        }
+        function enter(control) {
+            if (!usable(control)) return false;
+            // Spotify's React grid redirects DOM focus to the row (and
+            // sometimes the last poster). Keep a logical selection there;
+            // OK still activates the original link. Text fields need focus.
+            if (group(control) && control.closest('[role="grid"]')) {
+                document.activeElement?.blur();
+            } else {
+                control.focus({preventScroll: true});
+                if (document.activeElement !== control) return false;
+            }
+            rail.removeAttribute("data-open");
+            clearSelection();
+            selected = control;
+            for (const link of links) {
+                if (control.closest(link.region) && control.matches(link.controls)) {
+                    link.last = control;
+                    break;
+                }
+            }
+            highlight = tile(control);
+            highlight.setAttribute("data-visus-entry", "");
+            highlight.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
+            return true;
+        }
+        function dialogOpen() {
+            return document.fullscreenElement ||
+                [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],[role=menu],[role=listbox]')]
+                    .some(usable);
+        }
+        window.visusMusicConsent = () => {
+            const buttons = [...document.querySelectorAll('#onetrust-banner-sdk button')].filter(usable);
+            return buttons.length ? new Set(buttons) : null;
+        };
+        function sidebar(link) {
+            // A route may have rebuilt its cards before the debounced
+            // availability scan has re-enabled the Browse shortcut.
+            if (link?.button.hidden && candidates(link).length) link.button.hidden = false;
+            const choice = link && !link.button.hidden ? link : links.find(item => !item.button.hidden);
+            if (!choice) return false;
+            clearSelection();
+            for (const item of links) {
+                if (item === choice) item.button.setAttribute("aria-current", "true");
+                else item.button.removeAttribute("aria-current");
+            }
+            rail.setAttribute("data-open", "");
+            choice.button.focus({preventScroll: true});
+            return true;
+        }
+        function openSection(link) {
+            const items = candidates(link);
+            const player = items.find(el => el.matches('[data-testid="control-button-playpause"]'));
+            if ((items.includes(link.last) && enter(link.last)) || (player && enter(player)) || items.some(enter)) {
+                current = link;
+                column = null;
+            }
+        }
+        window.visusMusicMove = (focused, key, step) => {
+            restoring = null;
+            if (!rail.isConnected) return false;
+            if (dialogOpen() || window.visusMusicConsent()) {
+                rail.removeAttribute("data-open");
+                return false;
+            }
+            const shortcut = links.find(link => link.button === focused);
+            if (shortcut) {
+                if (key === "ArrowRight") openSection(shortcut);
+                if (key === "ArrowDown" || key === "ArrowUp") {
+                    const shown = links.filter(link => !link.button.hidden);
+                    sidebar(shown[shown.indexOf(shortcut) + (key === "ArrowUp" ? -1 : 1)] || shortcut);
+                }
+                return true;
+            }
+            if (!current) return sidebar();
+            const items = candidates(current);
+            if (current.button.id === "visus-search") items.push(...candidates(links[0]));
+            if (!items.length) return sidebar();
+            const next = step(items, items.includes(selected) ? selected : focused, key, column, tile);
+            if (next.sidebar) return sidebar(current);
+            if (next.el && enter(next.el)) column = next.column;
+            return true;
+        };
+
+        // Remember only same-document transitions originating in a TV
+        // selection. Never navigate out of Spotify or replay a saved click.
+        const trail = [];
+        let opening, restoring;
+        function identity(el) {
+            return (el.matches(music) ? el : tile(el).querySelector(music))?.getAttribute("href");
+        }
+        window.navigation?.addEventListener("currententrychange", event => {
+            if (event.navigationType === "push" && opening?.key === event.from.key &&
+                    performance.now() - opening.time < 3000) {
+                trail.push({...opening, destination: navigation.currentEntry.key});
+                if (trail.length > 20) trail.shift();
+                restoring = {link: links[0], index: 0, column: 0, old: selected,
+                    key: navigation.currentEntry.key, until: performance.now() + 3000};
+                requestAnimationFrame(restore);
+                current = links[0];
+                column = null;
+            } else if (event.navigationType === "traverse" && trail.at(-1)?.key === navigation.currentEntry.key) {
+                restoring = {...trail.pop(), until: performance.now() + 3000};
+                requestAnimationFrame(restore);
+            } else if (event.navigationType !== "replace") {
+                trail.length = 0;
+            }
+            opening = null;
+        });
+        function restore() {
+            if (!restoring) return;
+            const {link, href, index, until, key} = restoring;
+            if (navigation.currentEntry.key !== key || performance.now() > until || dialogOpen() ||
+                    window.visusMusicConsent()) {
+                restoring = null;
+                return;
+            }
+            const items = candidates(link);
+            const match = href ? items.find(el => identity(el) === href) : items[index];
+            if (!restoring.old?.isConnected && match && enter(match)) {
+                current = link;
+                column = restoring.column;
+                restoring = null;
+            } else setTimeout(restore, 100);
+        }
+        for (const [label, region, controls] of actions) {
+            const button = document.createElement("button");
+            button.id = "visus-" + label.toLowerCase();
+            button.textContent = label;
+            const link = {button, region, controls};
+            links.push(link);
+            button.onclick = () => {
+                if (dialogOpen()) return;
+                openSection(link);
+            };
+            rail.append(button);
+        }
+        window.addEventListener("pointerdown", () => {
+            opening = restoring = null;
+            clearSelection();
+        }, true);
+        window.addEventListener("focusin", event => {
+            if (rail.contains(event.target)) current = null;
+            else rail.removeAttribute("data-open");
+            if (event.target !== selected && event.target.matches?.("input,textarea,[contenteditable=true]"))
+                clearSelection();
+        }, true);
+        window.addEventListener("keydown", event => {
+            if (!rail.isConnected || event.isComposing || window.visusMusicConsent() ||
+                    event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || dialogOpen() ||
+                    document.activeElement?.closest('[aria-expanded=true],[role=dialog]')) return;
+            const focused = selected?.isConnected ? selected : document.activeElement;
+            if (event.key === "Enter" && current && !focused.matches("input,textarea,[contenteditable=true]")) {
+                if (event.repeat) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return;
+                }
+                const link = focused.closest("main") ? links[0] : current;
+                const index = candidates(link).indexOf(focused);
+                if (index < 0) return;
+                if (link === links[0] || link.button.id === "visus-library") {
+                    opening = {key: window.navigation?.currentEntry?.key, link, index, column,
+                        href: identity(focused), time: performance.now()};
+                }
+                if (focused !== document.activeElement || !focused.matches("button,a[href]")) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    focused.click();
+                }
+                return;
+            }
+            if (event.key !== "Escape" || !current) return;
+            const previous = trail.at(-1);
+            if (current === links[0] && previous && previous.destination === navigation.currentEntry.key &&
+                    navigation.entries()[navigation.currentEntry.index - 1]?.key === previous.key) {
+                if (!event.repeat) history.back();
+            } else if (!sidebar(current)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, true);
+        const hint = document.createElement("span");
+        hint.textContent = "Menu   ·   Keyboard\nHome   ·   Keep playing";
+        rail.append(hint);
+        function update() {
+            const ready = document.querySelector('#main [data-testid="root"] main');
+            if (dialogOpen() || window.visusMusicConsent()) rail.removeAttribute("data-open");
+            for (const link of links) {
+                if (!link.last?.isConnected) link.last = null;
+                const hidden = !candidates(link).length;
+                if (link.button.hidden !== hidden) link.button.hidden = hidden;
+            }
+            if (ready && !rail.isConnected) {
+                document.documentElement.setAttribute("data-visus-music", "");
+                document.body.append(rail);
+            } else if (!ready && rail.isConnected) {
+                current = null;
+                rail.remove();
+                document.documentElement.removeAttribute("data-visus-music");
+            }
+        }
+        update();
+        let pending = false;
+        new MutationObserver(() => {
+            if (pending) return;
+            pending = true;
+            setTimeout(() => { pending = false; update(); }, 350);
+        }).observe(document.body, {
+            subtree: true, childList: true, attributes: true,
+            attributeFilter: ["disabled", "aria-disabled", "aria-hidden", "hidden", "inert"]
+        });
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install, {once: true});
+    else install();
+})();

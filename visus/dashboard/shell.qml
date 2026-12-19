@@ -1,0 +1,777 @@
+import QtQuick
+import Qt.labs.folderlistmodel
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Services.Notifications
+import Quickshell.Services.Pipewire
+import Quickshell.Services.Mpris
+
+ShellRoot {
+    id: root
+
+    property string page: "home"
+    property int selected: 0
+    property string message: ""
+    property string network: "Checking network…"
+    property string volume: "Checking audio…"
+    property date now: new Date()
+    property string pendingPower: ""
+    property bool localKeyRequired: true
+
+    // Focus rows: top navigation, page content, shortcuts/audio, power.
+    property int row: 1
+    property string returnPage: "home"
+    readonly property bool home: page === "home"
+    readonly property bool dock: home && Appearance.homeLayout === "dock"
+    property int dockIndex: 0
+    property int preferredColumn: -1
+    property int homeChoice: 0
+    property int tabReturn: 0
+    readonly property var dockEntries: shortcuts.concat([
+        {title: "Apps", action: "apps"},
+        {title: "Smart Home", icon: "home", action: "smart"},
+        {title: "Settings", action: "settings"}
+    ])
+    function chooseDock(index) {
+        row = 1
+        dockIndex = index
+        activate(dockEntries[index].action)
+    }
+    readonly property bool connected: network.startsWith("connected")
+    readonly property bool muted: volume.indexOf("muted") >= 0
+    readonly property string greeting: now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening"
+    readonly property var homeTiles: [
+        { title: "Watch", detail: "Your videos", action: "Videos" },
+        { title: "Listen", detail: "Your music", action: "Music" },
+        { title: "Apps", detail: "Streaming & local files", action: "apps" },
+        { title: "Settings", detail: "Wi-Fi, sound & more", action: "settings" }
+    ]
+    readonly property var tabs: [{ title: "Home", action: "home" }].concat(homeTiles, [{title:"Smart Home", action:"smart"}])
+    readonly property var catalog: [
+        { title: "Jellyfin", detail: "Your server", accent: "#c594ff", action: "jellyfin" },
+        { title: "YouTube", detail: "TV interface", accent: "#ff616b", action: "youtube" },
+        { title: "Netflix", detail: "Films & series", accent: "#ff4767", action: "netflix" },
+        { title: "Prime Video", detail: "Amazon", accent: "#42bfff", action: "prime" },
+        { title: "Disney+", detail: "Films & series", accent: "#689aff", action: "disney" },
+        { title: "Spotify", detail: "Music", accent: "#45e99a", action: "spotify" },
+        { title: "Joyn", detail: "Live TV & series", accent: "#92deff", action: "joyn" },
+        { title: "Videos", detail: "Local files", icon: "film", accent: "#67cbff", action: "Videos" },
+        { title: "Music", detail: "Local files", icon: "note", accent: "#c59bff", action: "Music" }
+    ]
+    property var pinned: catalog.slice(0, 6).map(app => app.action)
+    readonly property var shortcuts: pinned.map(id => catalog.find(app => app.action === id))
+    readonly property var volumeKeys: ["down", "mute", "up"]
+    readonly property var quickActions: shortcuts.map(s => s.action).concat(volumeKeys)
+    readonly property var appTiles: catalog.concat([
+        {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"},
+        {title:"Receive photo", detail:"Paired phone", action:"photo", icon:"remote"}
+    ])
+    readonly property var settingsTiles: [
+        { title: "Display", detail: "Mode & appearance", action: "display" },
+        { title: "Audio", detail: volume, action: "audio", icon: "mute" },
+        { title: "Network", detail: "Wi-Fi & Ethernet", action: "network" },
+        { title: "Bluetooth", detail: "Pair & manage devices", action: "bluetooth" },
+        { title: "Applications", detail: "Servers & sign-ins", action: "clients", icon: "apps" },
+        { title: "Phone remote", detail: "Pair & revoke", action: "remote" },
+        { title: "System", detail: "Hardware & usage", action: "system" },
+        { title: "HDMI-CEC", detail: "Television controls", action: "cec" },
+        { title: "Power", detail: "Restart or shut down", action: "power" }
+    ]
+    readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && n.audio && !n.isStream)
+    readonly property var audioTiles: [
+        { title: "Quieter", detail: volume, action: "down" },
+        { title: "Mute / unmute", detail: volume, action: "mute" },
+        { title: "Louder", detail: volume, action: "up" },
+        { title: "Next output", detail: Pipewire.defaultAudioSink?.description ?? "No audio output", action: "output", icon: "mute" },
+        { title: "HDMI", detail: outputLabel("hdmi"), action: "hdmi", icon: "cec" },
+        { title: "Bluetooth", detail: outputLabel("bluez"), action: "bluez", icon: "bluetooth" }
+    ]
+    function devices(kind) {
+        return sinks.filter(n => (n.name + " " + n.description).toLowerCase().includes(kind))
+    }
+    function outputLabel(kind) {
+        const options = devices(kind)
+        return options.length ? options[0].description : "Not available"
+    }
+    readonly property var powerTiles: [
+        { title: "Restart", detail: "Ask before restarting", action: "reboot" },
+        { title: "Shut down", detail: "Ask before shutting down", action: "poweroff", icon: "power" },
+        { title: "Back", detail: "Return to " + returnPage, action: "back" }
+    ]
+    readonly property bool browsing: page === "Videos" || page === "Music"
+    readonly property bool compact: ["apps", "settings", "pick"].includes(page)
+    readonly property int tileColumns: home || page === "apps" ? 4 : 3
+    readonly property var tiles: ({
+        home: homeTiles, apps: appTiles, settings: settingsTiles, audio: audioTiles,
+        power: powerTiles, edit: shortcuts, pick: catalog
+    })[page] ?? []
+    property int slot: 0
+    property string activeApp: ""
+    property int spotifyPid: 0
+    readonly property var music: spotifyPid ? Mpris.players.values.find(
+        p => p.dbusName === "org.mpris.MediaPlayer2.chromium.instance" + spotifyPid) ?? null : null
+    property bool nowPlaying: false
+    onMusicChanged: if (!music) {
+        nowPlaying = false
+        if (row === 4 && selected === 1) selected = 0
+    }
+    onSpotifyPidChanged: if (!spotifyPid && row === 4) { row = 1; selected = dock ? 0 : homeChoice }
+    property bool saving: false
+    // Both idle-resume and pointer wake must protect against the same
+    // wake press also reaching the dashboard selection.
+    function wakeSaver() {
+        if (!saving) return
+        saving = false
+        wakeGuard.restart()
+    }
+    property var photo: null
+    readonly property bool canSave: home && !photo && !activeApp && !wireless.item && !pendingPower && !overlays.interactive
+    onCanSaveChanged: if (!canSave) saving = false
+    function musicAction(index) {
+        if (!spotifyPid) return
+        if (index === 0 && music) {
+            row = 4
+            selected = 0
+            nowPlaying = true
+        } else if (index === 0) send("app.launch", {id: "spotify"})
+        else if (index === 2 || music?.canTogglePlaying)
+            send("spotify.control", {pid: spotifyPid, command: index === 2 ? "stop" : "playpause"})
+    }
+    property bool online: false
+    property bool remotePower: false
+
+    FolderListModel {
+        id: files
+        folder: "file://" + Quickshell.env("HOME") + (root.page === "Music" ? "/Music" : "/Videos")
+        showDirs: false
+        caseSensitive: false
+        nameFilters: root.page === "Music" ? ["*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wav", "*.opus"]
+                                           : ["*.mkv", "*.mp4", "*.webm", "*.mov", "*.avi", "*.m4v"]
+    }
+
+    function send(name, data = {}) {
+        if (!online) { message = "Waiting for Visus Core"; return }
+        const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(data)] })
+        call.running = true
+    }
+    Component {
+        id: request
+        Process {
+            onExited: (code, status) => {
+                if ((code !== 0 || status !== 0) && !root.pendingPower) root.message = "Action unavailable"
+                destroy()
+            }
+        }
+    }
+    function eventReceived(e) {
+        if (e.event === "heartbeat") return
+        if (e.event === "snapshot") {
+            localKeyRequired = e.remoteEnabled !== false
+            online = true
+        }
+        if (e.preferences) Appearance.apply(e.preferences)
+        if (e.photo !== undefined) photo = e.photo
+        if (e.shortcuts) pinned = e.shortcuts
+        if (e.layers) overlays.sync(e.layers)
+        if (e.active !== undefined) activeApp = e.active
+        if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid
+        if (e.event === "saver") {
+            if (canSave) saving = true
+            else message = "Start the screensaver from Home"
+        }
+        if (e.event === "volume") volume = e.percent + "%" + (e.muted ? " · muted" : "")
+        if (e.event === "navigate" || e.event === "power") {
+            if (wireless.item) wireless.source = ""
+            content.forceActiveFocus()
+            navigate(e.page ?? "power")
+            if (e.event === "power") {
+                selected = e.command === "poweroff" ? 1 : 0
+                remotePower = true
+                activate(e.command)
+                powerTimeout.restart()
+            }
+        }
+    }
+    Process {
+        id: stream
+        command: ["visusctl", "watch"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => {
+                try { root.eventReceived(JSON.parse(line)) }
+                catch (err) { console.warn("Invalid Core event:", err.message) }
+            }
+        }
+        onExited: {
+            root.online = false
+            root.photo = null
+            root.activeApp = ""
+            root.spotifyPid = 0
+            overlays.sync(null)
+            retry.restart()
+        }
+    }
+    Timer { id: retry; interval: 1200; onTriggered: stream.running = true }
+    Timer { id: powerTimeout; interval: 19000; onTriggered: { if (root.remotePower) root.back() } }
+    Overlays {
+        id: overlays
+        volume: root.volume
+        appName: root.activeApp === "mpv" ? "Local media" : root.catalog.find(a => a.action === root.activeApp)?.title ?? ""
+        onAction: (name, data) => root.send(name, data)
+    }
+    NotificationServer {
+        id: systemNotices
+        onNotification: notice => {
+            if (notice.summary && root.online)
+                root.send("notification.show", { type: "system", text: notice.summary.slice(0, 150) })
+        }
+    }
+    IdleMonitor {
+        enabled: root.canSave && Appearance.saver > 0
+        timeout: Math.max(1, Appearance.saver * 60)
+        onIsIdleChanged: {
+            if (isIdle && root.canSave) root.saving = true
+            else root.wakeSaver()
+        }
+    }
+    Timer { id: wakeGuard; interval: 300 }
+    IdleMonitor {
+        enabled: Appearance.timeout > 0 && !root.activeApp
+        timeout: Math.max(1, Appearance.timeout * 60)
+        onIsIdleChanged: Quickshell.execDetached(["hyprctl", "dispatch",
+            isIdle ? "hl.dsp.dpms({action='off'})" : "hl.dsp.dpms({action='on'})"])
+    }
+    function play(index) {
+        if (index >= 0 && index < files.count)
+            send("media.play", { folder: page, file: files.get(index, "fileName") })
+    }
+    function clearPower() {
+        if (remotePower) send("power.cancel")
+        remotePower = false
+        pendingPower = ""
+        powerTimeout.stop()
+    }
+
+    function navigate(destination) {
+        if (home && row === 1 && !dock) homeChoice = selected
+        preferredColumn = -1
+        tabReturn = 0
+        nowPlaying = false
+        saving = false
+        returnPage = row === 1 && (page === "apps" || page === "settings") ? page : "home"
+        row = 1
+        page = destination
+        selected = 0
+        clearPower()
+        message = ""
+    }
+    function choose(line, index, action) {
+        if (pendingPower !== "") {
+            if (action === pendingPower) activate(action)
+            return
+        }
+        preferredColumn = -1
+        row = line
+        selected = index
+        activate(action)
+    }
+    function enter() {
+        if (dock && row !== 4) chooseDock(dockIndex)
+        else if (row === 0) activate(tabs[selected].action)
+        else if (browsing) play(library.currentIndex)
+        else if (row === 2) activate(quickActions[selected])
+        else if (row === 3) activate("power")
+        else if (row === 4) musicAction(selected)
+        else activate(tiles[selected].action)
+    }
+    function move(dx, dy) {
+        if (pendingPower !== "") return
+        if (dock && row !== 4) {
+            if (dy < 0 && spotifyPid) { row = 4; selected = 0 }
+            else dockIndex = Math.max(0, Math.min(dockEntries.length - 1, dockIndex + dx))
+        } else if (row === 4) {
+            if (dy) {
+                if (dock && dy < 0) return
+                row = dy > 0 ? 1 : 0
+                selected = dy > 0 && !dock ? homeChoice : 0
+            }
+            else {
+                selected = Math.max(0, Math.min(2, selected + dx))
+                if (selected === 1 && !music?.canTogglePlaying) selected += dx
+            }
+        } else if (row === 0) {
+            if (dy > 0) {
+                row = 1
+                selected = home ? Math.max(0, Math.min(3, selected - 1)) : tabReturn
+            } else selected = Math.max(0, Math.min(tabs.length - 1, selected + dx))
+        } else if (browsing) {
+            if (dy < 0 && library.currentIndex <= 0) {
+                row = 0
+                selected = page === "Videos" ? 1 : 2
+            } else if (dx + dy < 0) library.decrementCurrentIndex()
+            else library.incrementCurrentIndex()
+        } else if (row === 1) {
+            const columns = tileColumns
+            if (dy < 0 && home && spotifyPid) {
+                homeChoice = selected
+                row = 4
+                selected = 0
+            } else if (dy < 0 && selected < columns) {
+                tabReturn = selected
+                row = 0
+                selected = home ? selected + 1 : page === "apps" ? 3 : 4
+            } else if (home && dy > 0) {
+                row = 2
+                selected = [0, 2, 4, shortcuts.length][selected]
+            } else {
+                const start = selected - selected % columns
+                if (dx) {
+                    const next = selected + dx
+                    if (next >= start && next < Math.min(start + columns, tiles.length)) {
+                        selected = next
+                        preferredColumn = -1
+                    }
+                } else if (start + dy * columns < tiles.length) {
+                    if (preferredColumn < 0) preferredColumn = selected % columns
+                    selected = Math.min(start + dy * columns + preferredColumn, tiles.length - 1)
+                }
+            }
+        } else if (row === 2) {
+            if (dy > 0) { row = 3; selected = 0 }
+            else if (dy < 0) { row = 1; selected = Math.min(3, Math.floor(selected / 2)) }
+            else selected = Math.max(0, Math.min(quickActions.length - 1, selected + dx))
+        } else if (dy < 0) { row = 2; selected = shortcuts.length + 1 }
+    }
+    function back() {
+        if (pendingPower !== "") {
+            clearPower()
+            message = "Power action cancelled"
+            return
+        }
+        const from = page
+        const destination = from === "pick" ? "edit" : from === "edit" ? "apps" :
+            from === "audio" ? "settings" : browsing || from === "power" ? returnPage : "home"
+        navigate(destination)
+        if (destination === "edit") selected = slot
+        else if (destination === "home" && !dock) {
+            if (from === "power") row = 3
+            else selected = homeChoice
+        } else if (destination === "apps" || destination === "settings") {
+            selected = Math.max(0, tiles.findIndex(item => item.action === from))
+        }
+    }
+    function run(command, description) {
+        if (actionProcess.running) {
+            message = "Please wait for the previous action"
+            return
+        }
+        actionProcess.description = description
+        // The shell reports a missing executable with exit code 127.
+        actionProcess.command = ["/bin/sh", "-c", "exec \"$@\"", "dashboard"].concat(command)
+        message = "Starting " + description + "…"
+        actionProcess.running = true
+    }
+    function activate(action, localKey = false) {
+        if (pendingPower !== "") {
+            if ((remotePower || localKeyRequired) && !localKey) return
+            let requested = pendingPower
+            clearPower()
+            run(["systemctl", requested], requested === "reboot" ? "Restart" : "Shut down")
+            return
+        }
+        if (page === "edit" && row === 1) {
+            slot = selected
+            navigate("pick")
+            return
+        }
+        if (page === "pick" && row === 1) {
+            const ids = pinned.slice()
+            const other = ids.indexOf(action)
+            if (other >= 0) ids[other] = ids[slot]
+            ids[slot] = action
+            send("shortcuts.set", {ids})
+            navigate("edit")
+            selected = slot
+            return
+        }
+        switch (action) {
+        case "display": case "network": case "system":
+            wireless.setSource("SystemSettings.qml", { category: action })
+            break
+        case "bluetooth": wireless.setSource("Wireless.qml", {wifi: false}); break
+        case "smart": wireless.setSource("SmartHome.qml", { localKeyRequired }); break
+        case "clients": wireless.setSource("AppSettings.qml", { localKeyRequired }); break
+        case "remote": wireless.setSource("Remote.qml"); break
+        case "photo":
+            if (localKeyRequired) send("photo.open")
+            else message = "Set up the phone remote first"
+            break
+        case "cec": wireless.setSource("Cec.qml"); break
+        case "home": case "apps": case "Videos": case "Music": case "edit":
+        case "settings": case "audio": case "power": navigate(action); break
+        case "back": back(); break
+        case "down": case "up": case "mute":
+            send("volume.control", {command: action})
+            break
+        case "output": case "hdmi": case "bluez": {
+            const options = action === "output" ? sinks : devices(action)
+            if (!options.length) { message = "No matching audio output available"; break }
+            const next = options[(options.indexOf(Pipewire.defaultAudioSink) + 1) % options.length]
+            Pipewire.preferredDefaultAudioSink = next
+            message = "Requested output: " + next.description
+            break
+        }
+        case "reboot": case "poweroff":
+            pendingPower = action
+            message = (remotePower ? "Phone: " : "") + (action === "reboot" ? "Restart" : "Shut down") +
+                "? " + (remotePower || localKeyRequired ? "Local F12" : "Enter") + " to confirm · Back to cancel"
+            break
+        default:
+            if (catalog.some(app => app.action === action)) send("app.launch", {id: action})
+        }
+    }
+    function refresh() {
+        if (!networkProcess.running) networkProcess.running = true
+        if (!volumeProcess.running) volumeProcess.running = true
+    }
+
+    property string lastNetwork: ""
+    onNetworkChanged: {
+        if (online && lastNetwork && network !== lastNetwork)
+            send("notification.show", {type: "network", text: "Network: " + network})
+        lastNetwork = network
+    }
+    onMessageChanged: toast.restart()
+    Timer { id: toast; interval: 3500; onTriggered: { if (!root.pendingPower) root.message = "" } }
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: root.now = new Date() }
+    Timer { interval: 5000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refresh() }
+    Process {
+        id: networkProcess
+        command: ["/bin/sh", "-c", "LC_ALL=C exec nmcli -t -f STATE general"]
+        stdout: StdioCollector { onStreamFinished: root.network = this.text.trim() || "Unknown" }
+        onExited: (code, status) => { if (code !== 0 || status !== 0) root.network = "Unavailable" }
+    }
+    Process {
+        id: volumeProcess
+        command: ["/bin/sh", "-c", "LC_ALL=C exec wpctl get-volume @DEFAULT_AUDIO_SINK@"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let match = this.text.match(/Volume:\s*([0-9.]+)/)
+                root.volume = match ? Math.round(Number(match[1]) * 100) + "%" + (this.text.indexOf("[MUTED]") >= 0 ? " · muted" : "") : "Unknown"
+            }
+        }
+        onExited: (code, status) => { if (code !== 0 || status !== 0) root.volume = "Unavailable" }
+    }
+    Process {
+        id: actionProcess
+        property string description: ""
+        onExited: (code, status) => {
+            if (!root.pendingPower)
+                root.message = description + (code === 0 && status === 0 ? " completed" : " failed or is unavailable")
+            root.refresh()
+        }
+    }
+
+    FloatingWindow {
+        id: window
+        title: "Visus Dashboard"
+        visible: !root.activeApp
+        fullscreen: true
+        color: "#060c17"
+
+        Item {
+            id: content
+            width: 1920; height: 1080
+            anchors.centerIn: parent
+            scale: Math.min(window.width / width, window.height / height)
+            focus: true
+            Keys.onPressed: event => {
+                if (root.saving || wakeGuard.running) {
+                    root.wakeSaver()
+                    event.accepted = true
+                    return
+                }
+                if (wireless.item) return
+                if (root.nowPlaying && !root.photo) {
+                    switch (event.key) {
+                    case Qt.Key_Left: playerView.move(-1); break
+                    case Qt.Key_Right: playerView.move(1); break
+                    case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Select:
+                        if (!event.isAutoRepeat) playerView.activate(playerView.choice)
+                        break
+                    case Qt.Key_Home: case Qt.Key_Back: case Qt.Key_Backspace: case Qt.Key_Escape:
+                        root.nowPlaying = false
+                        break
+                    }
+                    event.accepted = true
+                    return
+                }
+                if (root.photo) {
+                    if (!event.isAutoRepeat) {
+                        if (event.key === Qt.Key_F12 && root.photo.phase === "offered")
+                            root.send("photo.approve", {id:root.photo.id})
+                        else if ([Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape, Qt.Key_Home].includes(event.key))
+                            root.send("photo.close", {id:root.photo.id})
+                    }
+                    event.accepted = true
+                    return
+                }
+                switch (event.key) {
+                case Qt.Key_Home: root.send("app.home"); break
+                case Qt.Key_F12:
+                    if (root.pendingPower && !event.isAutoRepeat) root.activate(root.pendingPower, true)
+                    break
+                case Qt.Key_Escape: case Qt.Key_Back: case Qt.Key_Backspace: root.back(); break
+                case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Select:
+                    if (!event.isAutoRepeat) root.enter()
+                    break
+                case Qt.Key_Left: root.move(-1, 0); break
+                case Qt.Key_Right: root.move(1, 0); break
+                case Qt.Key_Up: root.move(0, -1); break
+                case Qt.Key_Down: root.move(0, 1); break
+                default: return
+                }
+                event.accepted = true
+            }
+
+            component Label: Text {
+                color: "#f6f9ff"
+                font.pixelSize: Appearance.px(28)
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+            }
+            // The mountain ridge stays visible behind the clock; the lower fade
+            // keeps foreground text readable without a full-screen blur pass.
+            Image {
+                width: parent.width; height: root.dock ? parent.height : 900
+                visible: Appearance.wallpaper === "aurora"
+                source: "aurora.jpg"; fillMode: Image.PreserveAspectCrop; clip: true
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#99060c17" }
+                        GradientStop { position: 0.58; color: "#00060c17" }
+                    }
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#a0060c17" }
+                        GradientStop { position: 0.37; color: "#00060c17" }
+                        GradientStop { position: 0.65; color: root.dock ? "#08060c17" : "#35060c17" }
+                        GradientStop { position: 1; color: root.dock ? "#da060c17" : "#060c17" }
+                    }
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: "#060c17"; opacity: root.home ? 0 : root.page === "settings" || root.page === "audio" || root.page === "power" ? .69 : .57
+                Behavior on opacity { enabled: Appearance.animations; NumberAnimation { duration: 220 } }
+            }
+
+            Row {
+                visible: !root.dock
+                x: 92; y: 58; spacing: 18
+                Item {
+                    width: 52; height: 42
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            required property int index
+                            x: index ? 30 : 10; width: 13; height: 46; radius: 3
+                            rotation: index ? 30 : -30
+                            color: index ? "#a3ddff" : "#f4f8ff"
+                        }
+                    }
+                }
+                Label { text: "VISUS"; font.pixelSize: Appearance.px(36); font.weight: Font.Bold; font.letterSpacing: 6 }
+            }
+            Row {
+                visible: !root.dock
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 40; spacing: 12
+                Repeater {
+                    model: root.tabs
+                    Rectangle {
+                        required property var modelData
+                        required property int index
+                        readonly property bool chosen: root.row === 0 && root.selected === index
+                        readonly property bool here: root.page === modelData.action
+                        width: tabText.implicitWidth + 58; height: 76; radius: 14
+                        color: chosen ? "#e5f5ff" : "transparent"
+                        Label {
+                            id: tabText
+                            anchors.centerIn: parent
+                            text: modelData.title; font.pixelSize: Appearance.px(30)
+                            font.weight: Font.DemiBold
+                            color: chosen ? "#081521" : here ? "white" : "#c0ccda"
+                        }
+                        Rectangle {
+                            visible: here && !chosen
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 67; width: 34; height: 4; radius: 2; color: "#a3ddff"
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: root.choose(0, index, modelData.action) }
+                    }
+                }
+            }
+            Row {
+                visible: !root.dock
+                anchors.right: parent.right; anchors.rightMargin: 92; y: 59; spacing: 25
+                Glyph { name: "network"; width: 38; tint: root.connected ? "#e5f4ff" : "#ffbc76" }
+                Label {
+                    text: root.home ? Qt.formatDate(root.now, "ddd, d MMM") : Qt.formatTime(root.now, "HH:mm")
+                    font.pixelSize: Appearance.px(30); font.weight: Font.Medium
+                }
+            }
+            Column {
+                visible: !root.dock
+                x: 96; y: root.home ? 237 : 204
+                spacing: root.home ? 0 : 10
+                Label {
+                    text: root.home ? root.greeting : root.browsing ? "Local library" :
+                          root.page === "apps" ? "Streaming & local media" : root.page === "edit" ? "Choose a shortcut to replace" :
+                          root.page === "pick" ? "Select an app for slot " + (root.slot + 1) : "System"
+                    font.pixelSize: Appearance.px(root.home ? 34 : 27); font.weight: Font.Medium; color: root.home ? "#d8eaff" : "#acdfff"
+                }
+                Label {
+                    x: -7
+                    text: root.home ? Qt.formatTime(root.now, "HH:mm") : root.browsing ? root.page :
+                        ({settings:"Settings",power:"Power",audio:"Audio",edit:"Quick launch",pick:"Choose app"})[root.page] ?? "Apps"
+                    font.pixelSize: Appearance.px(root.home ? 160 : 74)
+                    font.weight: root.home ? Font.Light : Font.DemiBold
+                    font.letterSpacing: root.home ? -7 : -2
+                }
+            }
+            HomeDock {
+                anchors.fill: parent; visible: root.dock
+                now: root.now; entries: root.dockEntries
+                current: root.row === 4 ? -1 : root.dockIndex
+                connected: root.connected; muted: root.muted
+                onChoose: index => root.chooseDock(index)
+            }
+            SpotifyWidget {
+                x: 1228; y: root.dock ? 137 : 337
+                visible: root.home && root.spotifyPid !== 0
+                selected: root.row === 4 ? root.selected : -1
+                player: root.music
+                onChoose: index => root.musicAction(index)
+            }
+            HomeRow {
+                visible: root.home && !root.dock
+                x: 88; y: 565; width: 1744; height: 452
+                tiles: root.homeTiles; shortcuts: root.shortcuts
+                row: root.row; selected: root.selected
+                volume: root.volume; muted: root.muted; volumeKeys: root.volumeKeys
+                onChosen: (line, index, action) => root.choose(line, index, action)
+            }
+
+            Grid {
+                x: 88; y: 410
+                visible: !root.browsing && !root.home
+                columns: root.tileColumns
+                spacing: root.compact ? 18 : 24
+                Repeater {
+                    model: root.tiles
+                    Panel {
+                        required property var modelData
+                        required property int index
+                        width: (1744 - (root.tileColumns - 1) * parent.spacing) / root.tileColumns
+                        height: root.compact ? 158 : 177
+                        readonly property bool launcher: ["apps", "edit", "pick"].includes(root.page)
+                        surface: launcher ? "#92162840" : "#00162334"
+                        base: launcher ? "#ad0b182a" : "#00101926"
+                        border.color: highlighted ? Appearance.ice : launcher ? "#24c9e6ff" : "transparent"
+                        Rectangle {
+                            visible: !parent.launcher && !parent.highlighted
+                            x: 24; width: parent.width - 48; height: 1
+                            anchors.bottom: parent.bottom; color: "#35cdeaff"
+                        }
+                        highlighted: root.row === 1 && root.selected === index
+                        AppIcon {
+                            x: 80 - width / 2; anchors.verticalCenter: parent.verticalCenter
+                            width: branded ? (["prime", "disney", "joyn"].includes(name) ? 66 : 78) : 52
+                            name: modelData.icon ?? modelData.action
+                            tint: highlighted ? "white" : modelData.accent ?? Appearance.ice
+                        }
+                        Column {
+                            x: 156; width: parent.width - 176; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                            Label { width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 24; text: modelData.title; font.pixelSize: Appearance.px(33); font.weight: Font.DemiBold }
+                            Label { width: parent.width; text: modelData.detail; font.pixelSize: Appearance.px(25); color: "#bfd2e6" }
+                        }
+                        MouseArea { anchors.fill: parent; onClicked: root.choose(1, index, modelData.action) }
+                    }
+                }
+            }
+
+            // The local library uses the same focus treatment as the app grid.
+            ListView {
+                id: library
+                visible: root.browsing
+                x: 88; y: 410; width: 1744; height: 538; spacing: 12; clip: true
+                model: files
+                delegate: Panel {
+                    required property string fileName
+                    required property int index
+                    width: library.width; height: 98; radius: 20
+                    highlighted: root.row === 1 && ListView.isCurrentItem
+                    scale: 1
+                    Glyph { x: 32; anchors.verticalCenter: parent.verticalCenter; width: 42; name: root.page }
+                    Label { x: 100; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 132; text: fileName; font.pixelSize: Appearance.px(33); elide: Text.ElideMiddle }
+                    MouseArea { anchors.fill: parent; onClicked: root.play(index) }
+                }
+                Label {
+                    visible: !files.count
+                    text: "No supported files in /home/tv/" + root.page
+                    color: "#d2ddeb"; font.pixelSize: Appearance.px(34)
+                }
+            }
+
+            Label {
+                x: 94; y: root.dock ? 691 : 969; width: 1400
+                text: root.message; color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
+            }
+            NowPlaying {
+                id: playerView
+                anchors.fill: parent; z: 8
+                visible: root.nowPlaying
+                player: root.music
+                onDismissed: root.nowPlaying = false
+                onAction: command => {
+                    if (command === "open") root.send("app.launch", {id: "spotify"})
+                    else root.send("spotify.control", {pid: root.spotifyPid, command})
+                }
+            }
+            PhotoViewer {
+                anchors.fill: parent; z: 12
+                stateData: root.photo
+                onDismiss: root.send("photo.close", {id:root.photo.id})
+            }
+            AuroraSaver {
+                anchors.fill: parent; visible: root.saving; z: 10
+                now: root.now; player: root.music
+                onWake: root.wakeSaver()
+            }
+            Loader {
+                id: wireless
+                anchors.fill: parent
+                onLoaded: item.forceActiveFocus()
+                onStatusChanged: if (status === Loader.Error) root.message = "Cannot open this section"
+                Connections {
+                    target: wireless.item
+                    ignoreUnknownSignals: true
+                    function onOpenWifi() { wireless.setSource("Wireless.qml", {wifi:true}) }
+                    function onPreferencesChangedByUser(values) { Appearance.apply(values) }
+                    function onClosed(goHome) {
+                        if (wireless.item && wireless.source.toString().endsWith("Remote.qml")) root.send("remote.cancel")
+                        wireless.source = ""
+                        content.forceActiveFocus()
+                        if (goHome) root.navigate("home")
+                    }
+                }
+            }
+        }
+    }
+}

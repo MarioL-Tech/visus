@@ -1,0 +1,175 @@
+// Run with: xvfb-run -a electron --ozone-platform=x11 test.cjs
+// Isolated Chromium session, HTTPS intercepted in memory; no TV or external network.
+const { app, BrowserWindow, session } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'visus-remote-'));
+app.setPath('userData', tmp);
+app.on('quit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+const origin = 'https://visus.invalid';
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'";
+const types = { html: 'text/html', js: 'application/javascript', css: 'text/css',
+  webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
+const calls = [];
+let revoked = false;
+async function serve(request) {
+  const url = new URL(request.url);
+  assert.equal(url.origin, origin);
+  if (request.method === 'POST') {
+    if (url.pathname === '/api/v1/photo/chunk') {
+      assert.equal(request.headers.get('authorization'), 'Bearer test-token');
+      assert.equal(request.headers.get('X-Visus-Photo'), 'test-photo');
+      assert.equal(request.headers.get('X-Visus-Offset'), '0');
+      assert.deepEqual([...new Uint8Array(await request.arrayBuffer())], [255, 0, 0]);
+      return Response.json({ offset: 3, phase: 'showing' });
+    }
+    calls.push([url.pathname, request.headers.get('authorization'), await request.json()]);
+    if (revoked) return new Response('Unauthorized', { status: 401 });
+    if (url.pathname === '/api/v1/pair') return Response.json({ token: 'test-token' });
+    if (url.pathname === '/api/v1/photo/offer') return Response.json({ id: 'test-photo', chunk: 98304 });
+    if (url.pathname === '/api/v1/photo/status') return Response.json({ phase: 'receiving' });
+    const body = calls.at(-1)[2];
+    if (body.action === 'remote.state') return Response.json({ active: 'joyn', volume: { percent: 63, muted: false } });
+    if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
+    return Response.json({});
+  }
+  const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+  const type = types[file.split('.').pop()];
+  if (!type || file.includes('/')) return new Response(null, { status: 404 });
+  return new Response(fs.readFileSync(path.join(__dirname, file)), {
+    headers: { 'Content-Type': type, 'Content-Security-Policy': csp }
+  });
+}
+async function run() {
+  const s = session.fromPartition('visus-test');
+  s.protocol.handle('https', serve);
+  const win = new BrowserWindow({ show: true, width: 360, height: 740, useContentSize: true,
+    webPreferences: { session: s, sandbox: true, backgroundThrottling: false } });
+  const wc = win.webContents;
+  const js = code => wc.executeJavaScript(code);
+  const click = selector => js(`document.querySelector('${selector}').click()`);
+  async function waitFor(expression) {
+    for (let i = 0; i < 100; i++) {
+      if (await js(expression)) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    throw Error(`Timed out: ${expression}; status: ${await js('document.body.innerText')}`);
+  }
+  async function expect(action, data = {}) {
+    // Native mouse events can reach Chromium after the next JS task.
+    for (let i = 0; !calls.length && i < 100; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await waitFor('!busy');
+    assert.deepEqual(calls.shift(), ['/api/v1/action', 'Bearer test-token', { action, data }]);
+  }
+  await win.loadURL(origin + '/#pair=fake_-code');
+  await waitFor('!document.querySelector("main").hidden');
+  assert.equal(await js('location.hash'), '');
+  assert.deepEqual(calls.shift(), ['/api/v1/pair', null, { code: 'fake_-code' }]);
+  await expect('remote.state');
+  await win.loadURL(origin + '/');
+  await expect('remote.state');
+  await waitFor('$("#active").textContent === "Joyn" && $("#level").value === 63');
+  if (process.env.VISUS_PREVIEW) {
+    await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+    const screenshot = await wc.capturePage();
+    fs.writeFileSync(process.env.VISUS_PREVIEW, screenshot.toPNG());
+  }
+  for (const key of ['Up', 'Down', 'Left', 'Right', 'Return', 'Home', 'Back', 'Menu']) {
+    await click(`[data-key=${key}]`);
+    await expect('input.key', { key });
+  }
+  for (const [kind, commands] of Object.entries({media: ['playpause','previous','next','stop','forward','rewind'], volume: ['up','down','mute']})) {
+    for (const command of commands) {
+      await click(`[data-${kind}=${command}]`);
+      await expect(kind + '.control', { command });
+      if (command === 'mute') assert.equal(await js('$("[data-volume=mute]").textContent'), 'Unmute');
+    }
+  }
+  for (const id of ['jellyfin','youtube','netflix','prime','disney','spotify','joyn','Videos','Music']) {
+    await click('[data-panel=apps]');
+    await click(`[data-app=${id}]`);
+    await expect('app.launch', { id });
+  }
+  for (const [width, height] of [[320, 568], [390, 844], [360, 740]]) {
+    win.setContentSize(width, height);
+    await waitFor('innerWidth === ' + width);
+    assert(await js(`[...document.querySelectorAll('#remote button')].every(button => {
+      const box = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width/2, box.y + box.height/2);
+      return box.width >= 44 && box.height >= 44 && hit?.closest('button') === button;
+    })`), 'Every D-pad button must be independently tappable');
+    assert(await js('document.documentElement.scrollWidth <= innerWidth'));
+  }
+  const arrow = await js("$('[data-key=Up]').getBoundingClientRect().toJSON()");
+  const point = { x: Math.round(arrow.x + 25), y: Math.round(arrow.y + 25), button: 'left', clickCount: 1 };
+  wc.sendInputEvent({ type: 'mouseDown', ...point });
+  await expect('input.key', { key: 'Up' });
+  await expect('input.key', { key: 'Up' });
+  wc.sendInputEvent({ type: 'mouseUp', ...point });
+  await waitFor('!hold');
+  await new Promise(resolve => setTimeout(resolve, 220));
+  assert.deepEqual(calls, []);
+  await click('[data-panel=touch]');
+  await js(`$('#text').value='München'; $('#keyboard').requestSubmit()`);
+  await expect('input.text', { text: 'München' });
+  await click('[data-key=BackSpace]');
+  await expect('input.key', { key: 'BackSpace' });
+  const { x, y } = await js(`$('#pad').getBoundingClientRect().toJSON()`);
+  const mouse = (type, dx = 0) => wc.sendInputEvent({ type, x: Math.round(x + 25 + dx), y: Math.round(y + 25), button: 'left', clickCount: 1 });
+  mouse('mouseDown'); mouse('mouseMove', 10); mouse('mouseUp', 10);
+  await waitFor('!drag && !busy');
+  await expect('input.pointer', { dx: 30, dy: 0 });
+  mouse('mouseDown'); mouse('mouseUp');
+  await expect('input.pointer', { click: true });
+  await click('#power'); await click('#cancel');
+  assert.deepEqual(calls, []);
+  for (const command of ['reboot','poweroff']) {
+    await click('#power'); await click(`[data-power=${command}]`);
+    await expect('power', { command });
+  }
+  for (const id of ['touch','apps','remote']) {
+    await click(`[data-panel=${id}]`);
+    assert(await js('document.documentElement.scrollWidth <= innerWidth'));
+  }
+  await js("renderState({active:'', background:'spotify'})");
+  assert.equal(await js("$('#active').textContent"), 'Spotify · background');
+  await click('[data-panel=apps]');
+  await click('#send-photo');
+  await js(`new Promise(resolve => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'red'; ctx.fillRect(0, 0, 1, 1);
+    canvas.toBlob(blob => {
+      const data = new DataTransfer();
+      data.items.add(new File([blob], 'private.png', {type: blob.type}));
+      $('#photo-file').files = data.files;
+      $('#photo-file').dispatchEvent(new Event('change'));
+      resolve(true);
+    });
+  })`);
+  await waitFor("$('#photo-close').textContent === 'Stop showing'");
+  await click('#photo-close');
+  for (let i = 0; i < 50 && calls.length < 3; i++)
+    await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(calls.splice(0), [
+    ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
+    ['/api/v1/photo/status', 'Bearer test-token', {id: 'test-photo'}],
+    ['/api/v1/photo/cancel', 'Bearer test-token', {id: 'test-photo'}]
+  ]);
+  revoked = true;
+  await click('#check'); await expect('remote.state');
+  assert(await js('!localStorage.length && $("main").hidden'));
+  await js(`$('#code').value='https://other.invalid/#pair=wrong'; $('#pairing').requestSubmit()`);
+  assert.deepEqual(calls, []);
+  await js(`$('#code').value=location.origin+'/#pair=expired'; $('#pairing').requestSubmit()`);
+  await waitFor('!pairing');
+  assert.deepEqual(calls.shift(), ['/api/v1/pair', null, { code: 'expired' }]);
+  assert(await js('$("#status").textContent.includes("expired")'));
+  console.log('Visus remote checks passed');
+}
+app.whenReady().then(run).then(() => app.quit(), error => { console.error(error); app.exit(1); });

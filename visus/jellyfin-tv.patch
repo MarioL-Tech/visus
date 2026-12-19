@@ -1,0 +1,37 @@
+--- a/src/ui/webview.qml
++++ b/src/ui/webview.qml
+@@ -210,6 +210,7 @@
+   WebEngineView
+   {
+     id: web
++    property bool checkedTVLayout: false
+     objectName: "web"
+     width: mainWindow.width
+     height: mainWindow.height
+@@ -273,6 +274,26 @@
+       else if (loadingInfo.status == WebEngineView.LoadSucceededStatus)
+       {
+         console.log("WebEngineLoadRequest success: " + loadingInfo.url);
++        // Qt can miss document-creation scripts on the first transition
++        // from the bundled qrc picker to a new HTTPS renderer. A reload
++        // in that renderer restores Jellyfin's own NativeShell and D-pad.
++        // Only check the Jellyfin Web entry page, once per client launch.
++        const page = loadingInfo.url.toString();
++        if (!checkedTVLayout && /^https?:/.test(page) &&
++            /\/web\/(index\.html)?$/.test(page.split(/[?#]/)[0])) {
++          checkedTVLayout = true;
++          web.runJavaScript(`(() => {
++            const missing = !window.NativeShell;
++            try {
++              const layout = localStorage.getItem("layout");
++              if (layout !== "tv") {
++                localStorage.setItem("layout", "tv");
++                return true;
++              }
++            } catch (_) {}
++            return missing;
++          })()`, retry => { if (retry && web.url.toString().split("#")[0] === page.split("#")[0]) web.reload(); });
++        }
+       }
+       else if (loadingInfo.status == WebEngineView.LoadFailedStatus)
+       {
