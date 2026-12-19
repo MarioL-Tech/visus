@@ -64,6 +64,19 @@ authentication, account transfer or signed-in playback was tested.
   controls, missing or long metadata, no audio session, multiple MPRIS
   players, browser exit and Core reconnect. Never control another app.
 
+**19 December 2026 · Widget focus.** In a private 1080p Sway session,
+two simulated Chromium MPRIS players reproduced focus staying on a
+disabled pause button and Stop carrying over to a replacement player.
+Both transitions now focus the track. Changing players closes Now Playing.
+The [keyboard regression](../tests/visus-music.py) checked rendered focus
+and commands for both player IDs, a missing match, a simulated Core
+reconnect, browser exit and return to the previous Classic or Dock selection.
+Manual start and a real one-minute idle timeout both passed. Two OK presses
+65 ms apart woke Home without sending a command. A separate press after
+the 300 ms guard targeted the selected player. No Spotify audio, ads,
+phone or physical remote were involved. Repeat with signed-in playback,
+including controls that disappear during an ad.
+
 The phone distinguishes background Spotify from an idle dashboard. Quick
 settings offer pause and close, and app settings explain Stop before reset.
 Tested Now Playing with generated Chrome media in headless Sway at 1080p
@@ -302,8 +315,12 @@ fixture received the next arrow key after Back. No live AI or catalog is connect
 - [ ] Exercise [Home Assistant](../visus/HOMEASSISTANT.md) rooms, favorites,
   unavailable devices and reconnect against an authorized test instance.
 - [ ] Run the [repository checks](../README.md#checks), browser navigation
-  and phone tests, and an isolated Wayland session. Add automated scenarios
-  for music → Home → saver → wake, casting interruption and AI dismissal.
+  and phone tests, and an isolated Wayland session. Run
+  `python3 tests/visus-music.py` for music → Home → manual saver → wake.
+  Add `--idle` for the one-minute Wayland idle test. Both require Python
+  with dbus-next, dbus-daemon, Sway, Quickshell (qs), grim and wtype.
+  The widget changes passed the NUC build and 57 Python tests in each repo.
+  Extend end-to-end coverage to casting interruption and AI dismissal.
   Local Core tests cover Home during a photo transfer and during demo Picks,
   including rejection of a late selection after reopening. The 57 NixOS
   Visus tests and local NUC build passed. Physical inputs still need testing.

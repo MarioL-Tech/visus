@@ -113,11 +113,18 @@ ShellRoot {
     readonly property var music: spotifyPid ? Mpris.players.values.find(
         p => p.dbusName === "org.mpris.MediaPlayer2.chromium.instance" + spotifyPid) ?? null : null
     property bool nowPlaying: false
-    onMusicChanged: if (!music) {
-        nowPlaying = false
-        if (row === 4 && selected === 1) selected = 0
+    readonly property bool canToggleMusic: !!music?.canTogglePlaying
+    onMusicChanged: if (!music) nowPlaying = false
+    onCanToggleMusicChanged: {
+        if (!canToggleMusic && row === 4 && selected === 1) selected = 0
     }
-    onSpotifyPidChanged: if (!spotifyPid && row === 4) { row = 1; selected = dock ? 0 : homeChoice }
+    onSpotifyPidChanged: {
+        // Never carry a focused playback command over to a different browser.
+        nowPlaying = false
+        if (row !== 4) return
+        if (!spotifyPid) row = 1
+        selected = spotifyPid || dock ? 0 : homeChoice
+    }
     property bool saving: false
     // Both idle-resume and pointer wake must protect against the same
     // wake press also reaching the dashboard selection.
@@ -136,7 +143,7 @@ ShellRoot {
             selected = 0
             nowPlaying = true
         } else if (index === 0) send("app.launch", {id: "spotify"})
-        else if (index === 2 || music?.canTogglePlaying)
+        else if (index === 2 || canToggleMusic)
             send("spotify.control", {pid: spotifyPid, command: index === 2 ? "stop" : "playpause"})
     }
     property bool online: false
@@ -305,7 +312,7 @@ ShellRoot {
             }
             else {
                 selected = Math.max(0, Math.min(2, selected + dx))
-                if (selected === 1 && !music?.canTogglePlaying) selected += dx
+                if (selected === 1 && !canToggleMusic) selected += dx
             }
         } else if (row === 0) {
             if (dy > 0) {

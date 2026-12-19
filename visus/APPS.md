@@ -119,6 +119,12 @@ browser, or Back for Home. Stop closes Spotify; starting another player
 also closes it. Close Spotify before resetting the profile.
 
 The dashboard matches the parked Chrome PID to its exact MPRIS bus name.
+If play/pause becomes unavailable while focused, focus moves to the track.
+Changing the background browser closes Now Playing and clears any selected
+playback command. If the widget disappears, focus returns to the previous
+Home tile or dock entry. When there is no matching media session, OK on
+the title reopens Spotify and the widget skips play/pause.
+
 Progress and controls depend on that session's capabilities. Artwork comes
 only from Chrome's local temporary cover, never from a metadata network
 URL. Chrome may provide a browser icon instead of an album cover.
