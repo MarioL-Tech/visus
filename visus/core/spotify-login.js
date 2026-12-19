@@ -1,15 +1,11 @@
 // Spotify sign-in only. Edit the site's focused input in place: no copy of
 // the field value, no logging, no messages to Core, no automatic submission.
 (() => {
-    const google = location.origin === "https://accounts.google.com";
-    if (window !== top || (!google && location.origin !== "https://accounts.spotify.com")) return;
-    const login = () => google
-        ? /^\/(?:v3\/signin|signin(?:\/v2)?)\/(?:identifier|challenge)(?:\/|$)/.test(location.pathname)
-        : /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
-    if (google && !login()) return;
+    if (window !== top || location.origin !== "https://accounts.spotify.com") return;
+    const login = () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
     const fields = 'input#username,input[autocomplete=username],input[type=email],input[type=password],' +
         'input[autocomplete=one-time-code],input[inputmode=numeric],input[data-testid=login-username],' +
-        'input#identifierId,input[type=tel]';
+        'input[type=tel]';
     const controls = fields + ',button,a[href],input[type=submit]';
     const letters = "1234567890qwertzuiopasdfghjklöyxcvbnmüäß";
     const symbols = "1234567890!#$%&'()*+,-/:;<=>?[\\]^_`{|}~\"";
@@ -99,8 +95,7 @@
     function setup() {
         const style = document.createElement("style");
         style.textContent = 'html[data-visus-login] [data-visus-login-focus] {' +
-            'outline: max(3px,.22vw) solid #9de4ff !important; outline-offset: 4px !important;' +
-            (google ? 'box-shadow: 0 0 0 8px #112c45 !important;' : '') + '}';
+            'outline: max(3px,.22vw) solid #9de4ff !important; outline-offset: 4px !important;}';
         document.head.append(style);
         let last;
         function sync() {
@@ -149,16 +144,6 @@
                 if (!event.repeat) open(active);
             } else if (key === "ArrowDown" || key === "ArrowUp") {
                 const list = [...document.querySelectorAll(controls)].filter(visible);
-                // Put Next immediately after the field, before help and
-                // policy links. Only OK activates the native Google button.
-                if (google) {
-                    const primary = list.find(el => el.matches("#identifierNext button,#passwordNext button"));
-                    const input = list.find(el => el.matches(fields));
-                    if (primary && input) {
-                        list.splice(list.indexOf(primary), 1);
-                        list.splice(list.indexOf(input) + 1, 0, primary);
-                    }
-                }
                 const index = list.indexOf(active);
                 const next = index < 0 ? list.find(el => el.matches(fields)) :
                     list[index + (key === "ArrowDown" ? 1 : -1)];

@@ -142,6 +142,9 @@
                 if (item === choice) item.button.setAttribute("aria-current", "true");
                 else item.button.removeAttribute("aria-current");
             }
+            hint.textContent = choice.button.id === "visus-login"
+                ? "Google sign-in\nStop Spotify, then go to Settings → Applications → Spotify → Sign in with Chrome."
+                : "Menu   ·   Keyboard\nHome   ·   Keep playing";
             rail.setAttribute("data-open", "");
             choice.button.focus({preventScroll: true});
             return true;
@@ -278,7 +281,6 @@
             event.stopImmediatePropagation();
         }, true);
         const hint = document.createElement("span");
-        hint.textContent = "Menu   ·   Keyboard\nHome   ·   Keep playing";
         rail.append(hint);
         function update() {
             const ready = document.querySelector('#main [data-testid="root"] main');

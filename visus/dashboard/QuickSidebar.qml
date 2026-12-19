@@ -13,7 +13,7 @@ Rectangle {
 
     readonly property bool confirming: buttons[0] === "cancel"
     readonly property var icons: ({
-        home: "home", settings: "settings", playpause: "play", stop: "stop", keyboard: "search",
+        tab: "forward", backtab: "rewind", home: "home", settings: "settings", playpause: "play", stop: "stop", keyboard: "search",
         rewind: "rewind", forward: "forward", target: "remote", mute: "mute",
         source: "cec", input: "input", on: "power", standby: "power",
         confirm: "power", cancel: "back", saver: "display", pointer: "remote"
@@ -97,7 +97,7 @@ Rectangle {
                         height: parent.height; anchors.right: parent.right; anchors.rightMargin: 20
                         font.pixelSize: Appearance.px(23)
                         color: line.chosen ? "#20463e" : "#abc0d2"
-                        text: line.localMute ? drawer.volume : drawer.appName && ["home", "settings"].includes(line.modelData)
+                        text: line.localMute ? drawer.volume : drawer.buttons[0] !== "tab" && drawer.appName && ["home", "settings"].includes(line.modelData)
                               ? (drawer.appName === "Spotify" ? "Keep playing" : "Closes app") : ""
                     }
                     MouseArea { anchors.fill: parent; onClicked: drawer.chosen(line.index) }

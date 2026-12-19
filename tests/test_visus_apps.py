@@ -65,6 +65,31 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((profile / "storage.json").exists())
         self.assertEqual(next(profile.parent.glob("visus-archives/*/storage.json")).read_text(), "saved")
 
+    async def test_spotify_signin_uses_normal_chrome_and_existing_profile(self):
+        profile = self.root / "visus/chrome/spotify"
+        profile.mkdir(parents=True)
+        marker = profile / "fixture"
+        marker.write_text("unchanged")
+        with self.assertRaises(ValueError):
+            await self.call("app.spotifySignIn", {"url": "https://example.org"})
+        self.spawn.assert_not_called()
+        await self.call("app.spotifySignIn", {})
+        self.assertTrue(self.clients.signing_in)
+        self.assertEqual(self.spawn.call_args.args, (
+            "google-chrome-stable", "--ozone-platform=wayland", "--user-data-dir=" + str(profile),
+            "--no-first-run", "--no-default-browser-check", "https://accounts.spotify.com/en/login"))
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(self.spawn.call_args.kwargs[stream], asyncio.subprocess.DEVNULL)
+        self.assertIsNone(self.clients.navigation)
+        with self.assertRaises(ValueError):
+            await self.call("app.launch", {"id": "spotify"})
+        await self.call("app.home", {})
+        self.assertFalse(self.clients.signing_in)
+        await self.call("app.launch", {"id": "spotify"})
+        self.assertIn("--user-data-dir=" + str(profile), self.spawn.call_args.args)
+        self.assertIsNotNone(self.clients.navigation)
+        self.assertEqual(marker.read_text(), "unchanged")
+
     async def test_spotify_original_is_one_launch_with_the_same_profile(self):
         for app, flag in (("youtube", True), ("spotify", "yes"), ("spotify", 1)):
             with self.assertRaises(ValueError):
@@ -151,9 +176,8 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(calls[-1]["params"]["runImmediately"])
         self.assertEqual(calls[-1]["params"]["worldName"], "VisusNavigation")
         self.assertIn('location.origin === "https://open.spotify.com"', calls[-1]["params"]["source"])
-        self.assertIn('else if (location.origin === "https://accounts.spotify.com" || '
-                      'location.origin === "https://accounts.google.com")',
-                      calls[-1]["params"]["source"])
+        self.assertIn('else if (location.origin === "https://accounts.spotify.com")', calls[-1]["params"]["source"])
+        self.assertNotIn("accounts.google.com", calls[-1]["params"]["source"])
         self.assertIn("visus-login-keyboard", calls[-1]["params"]["source"])
 
     async def test_failed_reset_keeps_original_profile(self):

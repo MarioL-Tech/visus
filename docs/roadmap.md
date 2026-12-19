@@ -39,20 +39,24 @@ does not establish that Spotify Free stays playing in a real session.
   with real Spotify Free playback, including ad transitions, unavailable
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.
-- [ ] Complete a real Spotify Free sign-in with the remote. The public
-  Accounts page was checked for email focus, keyboard and Continue focus.
-  Continue with Google was checked up to keyboard and Next focus on the
-  public identifier page. Mario reports “This browser or app may not be
-  secure” during Google sign-in. The cause is unknown. A comparison with
-  **Open original** is still pending. Stop at any security warning and
-  preserve the existing profile and Google's checks.
-  Offline tests cover email symbols, editing,
-  passwords, code fields and leaving the keyboard off on Google consent.
-  Check multi-step challenges, redirects, dialogs, offline recovery and logout.
-  Settings → Applications → Spotify → Open original bypasses both Visus
-  scripts for one browser session. An isolated Chrome fixture verified
-  launch from Settings, profile reuse and background audio after Home.
-  Stop and launch normally to restore the TV controls.
+- [ ] Verify [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
+  on the NUC with the existing linked account. Google previously rejected
+  the managed browser. The cause is unknown and Open original was never
+  compared successfully. Stop at any warning. Do not reset the profile.
+  After Google returns to Spotify, test Home → Spotify, confirm the account
+  and check remote navigation, playback, ads and persistence on relaunch.
+  Check the physical air mouse and keyboard on the G20S setup.
+
+**19 December 2026 · Local sign-in checks.** Settings opens a separate
+regular Chrome session using Spotify's existing profile path. No Visus
+scripts or debugging pipe run in that session. The managed player's
+keyboard is now restricted to Spotify login. In isolated headless Sway,
+Chrome 150 opened an empty local form in place of the Spotify URL. Verified
+the F12 prompt, Next field, Previous field, explicit OK on a dummy button,
+Home closing Chrome and preservation of a temporary profile marker.
+Browser fixtures confirmed the keyboard stays off Google pages. No real
+authentication, account transfer or signed-in playback was tested.
+
 - [ ] Validate [the widget](../visus/dashboard/SpotifyWidget.qml) with
   the G20S and phone: reopen, pause/resume and close. Check unavailable
   controls, missing or long metadata, no audio session, multiple MPRIS

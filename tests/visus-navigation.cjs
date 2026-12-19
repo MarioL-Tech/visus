@@ -132,6 +132,7 @@ app.whenReady().then(async () => {
     await js('new Promise(resolve => setTimeout(resolve, 500))');
     await key("Escape", "visus-search");
     await key("ArrowDown", "visus-login");
+    assert.match(await js('document.querySelector("#visus-music span").textContent'), /Sign in with Chrome/);
     await key("ArrowRight", "login");
     await key("Escape", "visus-login");
     await js(`document.body.insertAdjacentHTML("beforeend",
@@ -217,6 +218,9 @@ app.whenReady().then(async () => {
         <button id="away">Other</button>`, {headers: {"Content-Type":"text/html"}}));
     for (const url of ["https://accounts.spotify.com.example.org/en/login",
             "https://accounts.google.com.example.org/v3/signin/identifier",
+            "https://accounts.google.com/v3/signin/identifier",
+            "https://accounts.google.com/v3/signin/challenge/pwd",
+            "https://accounts.google.com/signin/v2/challenge/ipp",
             "https://accounts.google.com/signin/oauth/consent",
             "https://accounts.google.com/v3/signin/identifier-extra",
             "https://accounts.spotify.com/en/profile","https://accounts.spotify.com/de/login"]) {
@@ -263,36 +267,7 @@ app.whenReady().then(async () => {
     assert.equal(await js("!!window.submitted"), false);
     page.debugger.detach();
     console.log("Spotify login: origin, focus, keyboard, email, password and code passed");
-    // Same tab as Spotify, still entirely intercepted in memory.
-    for (const [route, field, type, button] of [
-        ["v3/signin/identifier", "identifierId", "email", "identifierNext"],
-        ["v3/signin/challenge/pwd", "password", "password", "passwordNext"],
-        ["signin/v2/challenge/ipp", "code", "tel", "codeNext"]
-    ]) {
-        await win.loadURL("https://accounts.google.com/" + route);
-        await js(`document.body.innerHTML = '<input type="hidden"><input type="${type}" id="${field}">' +
-            '<a href="#help" id="help">Help</a><div id="${button}">' +
-            '<button id="next" onclick="window.advanced=true">Next</button></div>'`);
-        await page.executeJavaScriptInIsolatedWorld(42, [{code: login}]);
-        page.focus();
-        await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
-        page.debugger.attach();
-        await typeKeys(field, "Enter");
-        assert(await board());
-        await typeKeys(field, "Enter", "ArrowRight", "Enter", "Escape");
-        assert(!await board());
-        assert.equal(await js("document.activeElement.value"), type === "tel" ? "12" : "qw");
-        const below = type === "tel" ? "help" : "next";
-        await typeKeys(below, "ArrowDown");
-        assert.equal(await js("!!window.advanced"), false);
-        await typeKeys(field, "ArrowUp", "Enter");
-        assert(await board());
-        await js('history.pushState({}, "", "/signin/oauth/consent")');
-        assert(!await board());
-        assert(!await js('document.documentElement.hasAttribute("data-visus-login")'));
-        page.debugger.detach();
-    }
-    console.log("Google login: email, password, code, Next and consent boundary passed");
+    console.log("Google login and consent pages excluded from the Visus keyboard");
     // Synthetic provider pages: one fully visible card, a clipped neighbour,
     // an unrelated row below and a dynamic details dialog.
     page.session.protocol.unhandle("https");

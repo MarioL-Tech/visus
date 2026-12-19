@@ -55,6 +55,7 @@ class Core:
         self.power_deadline = 0
         self.last_active = ""
         self.last_spotify = 0
+        self.signin_starting = False
         self.last_ha = None
 
     def emit(self, event, private=False, **fields):
@@ -143,6 +144,14 @@ class Core:
                     self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
                 self.pairing.code = ""
                 self.emit("navigate", private=True, page="home")
+            elif action == "app.spotifySignIn":
+                if data or self.media.active or self.media.spotify_pid or self.photos.phase:
+                    raise ValueError("Stop playback before Spotify sign-in")
+                self.signin_starting = True
+                try:
+                    await self.media.apps.handle(action, {})
+                finally:
+                    self.signin_starting = False
             elif action == "app.launch":
                 app = data["id"]
                 if app in FORMATS:
@@ -166,6 +175,8 @@ class Core:
             else:
                 raise ValueError()
             self.publish_active()
+            if action == "app.spotifySignIn":
+                self.notify("media", "Spotify sign-in   ·   Menu for Tab or pointer   ·   Home to close")
             if action == "app.launch" and self.last_active:
                 hint = "Home keeps music playing" if self.last_active == "spotify" else "Home to exit"
                 self.notify("media", CLIENTS[self.last_active][0] + "   ·   " + hint)
@@ -173,6 +184,10 @@ class Core:
                     "background": "spotify" if self.media.spotify_pid else ""}
 
     async def handle(self, name, data, local):
+        if not local and (self.signin_starting or self.media.apps.signing_in):
+            # Keep paired controllers out of the full browser and its prompts.
+            if name not in ("status", "app.status", "remote.state", "media.status", "volume.status", "volume.control"):
+                raise web.HTTPForbidden()
         if not local and name not in REMOTE:
             raise web.HTTPForbidden()
         if not local and name == "app.launch" and "original" in data:

@@ -57,7 +57,7 @@ reloads, sign-in redirects and cards Spotify hasn't loaded may lose the
 selection. Text editing, dialogs and fullscreen playback keep their own
 controls. The adaptation depends on Spotify's website, not a playback API.
 
-**Sign in with the remote:** Select Login, then OK on Spotify's Log in
+**Spotify email sign-in.** Select Login, then OK on Spotify's Log in
 button. The email field gets an ice-blue outline. Use Up/Down to switch
 fields or buttons and OK on a field to open the on-screen keyboard.
 Choose letters with arrows and OK. Shift toggles capitals, #+= switches
@@ -65,18 +65,44 @@ symbols, and Erase deletes a character. Done or Back closes the keyboard
 without undoing the edits. Press Down to highlight Continue and OK to
 activate it. Spotify may advance automatically on a completed code.
 
-For **Continue with Google**, move down to that button and press OK.
-On Google's email or password field, OK opens the same keyboard. Choose
-Done or Back, then Down to focus Next and OK to activate it. Google
-controls account selection, verification and consent; some steps may
-require a phone or pointer.
-
 The keyboard edits the site's own input directly. It does not read the
 field, copy its contents to Core or submit the form. Password masking is
-provided by the site; anyone watching the TV can still see the selected
-keys. The keyboard is limited to top-level Spotify login and Google
-identifier/challenge pages in Spotify's managed tab. It is not available
-on OAuth consent pages, in embedded frames or in Open original mode.
+provided by the site. Anyone watching the TV can still see the selected
+keys. Visus limits this keyboard to Spotify's own top-level login page.
+
+### Spotify with Google
+
+Use this route only on a trusted TV. Chrome can retain Google as well as
+Spotify sessions in the shared TV profile. Home closes the sign-in window
+without signing out. Do not enable Chrome sync or save passwords on a
+shared device.
+
+1. If Spotify is running, press Stop or use Home → Menu → Close Spotify.
+2. Open **Settings → Applications → Spotify → Sign in with Chrome**.
+   With phone control enabled, press F12 on the TV keyboard to authorize
+   opening a full browser. Otherwise use OK. Leave Fresh profile alone.
+3. Check that the address bar shows `https://accounts.spotify.com`.
+   Use Menu → Next field or Previous field for Tab or Shift+Tab. Use OK
+   separately to activate **Continue with Google**. Menu → Toggle pointer
+   enables the air mouse. A USB keyboard can also use Tab and Shift+Tab.
+4. Only enter Google credentials on `https://accounts.google.com` with
+   a trusted physical keyboard. Use the existing linked account. Follow
+   Google's own prompts. Stop at any security warning or unexpected
+   account creation prompt. Never use the Visus search keyboard for secrets.
+5. After Spotify confirms sign-in, press Home, then open Spotify normally.
+   Check the correct account and TV controls. If needed, use Menu → Toggle
+   pointer on Home to return to D-pad mode.
+
+The local command `app.spotifySignIn` takes an empty object. It starts
+regular Chrome at [Spotify login](https://accounts.spotify.com/en/login)
+with the existing Spotify profile, without app mode, kiosk, debugging or
+page scripts. Visus does not check the login result or transfer cookies.
+[Google's browser guidance](https://support.google.com/accounts/answer/7675428)
+lists several possible reasons for rejection. The cause on Visus is unknown.
+[Spotify's Google login help](https://support.spotify.com/us/article/google-login-help/)
+describes an optional Spotify password fallback. Visus never changes one.
+
+### Original Spotify player
 
 If the sidebar or arrow controls interfere, choose **Settings → Applications
 → Spotify → Open original**. If Spotify is already running, close it with
@@ -114,7 +140,7 @@ Jellyfin Desktop uses Jellyfin Web's own TV navigation in the signed-in library.
 
 Netflix, Prime Video, Disney+, Spotify and Joyn use `core/navigation.js`. Arrows move the ice-blue outline to a visible, focusable control in that direction; OK activates it. Use left/right to leave a language selector. In a populated text box, left/right edit the text; use up/down to leave. YouTube retains its own TV controls.
 
-The Visus-only Jellyfin build loads this script in a Qt WebEngine application world. For Chrome, Core uses an anonymous debugging pipe inherited by the browser, **not** a TCP listener. It runs the packaged navigation script only on the launcher site's HTTPS origin in an isolated world. Spotify separately enables `core/spotify-login.js` on `https://accounts.spotify.com` and `https://accounts.google.com` for sign-in. Never forward debugging commands or page content to the remote. Other provider sign-in redirects, embedded frames, non-focusable cards, custom carousels and playback controls can still need the air mouse or phone touchpad. Full-size playing videos keep their native arrow handling.
+The Visus-only Jellyfin build loads this script in a Qt WebEngine application world. For Chrome, Core uses an anonymous debugging pipe inherited by the browser, **not** a TCP listener. It runs the packaged navigation script only on the launcher site's HTTPS origin in an isolated world. Spotify separately enables `core/spotify-login.js` only on `https://accounts.spotify.com` in the managed player. Never forward debugging commands or page content to the remote. Other provider sign-in redirects, embedded frames, non-focusable cards, custom carousels and playback controls can still need the air mouse or phone touchpad. Full-size playing videos keep their native arrow handling.
 
 Run `xvfb-run -a electron --ozone-platform=x11 tests/visus-navigation.cjs` for the offline focus test. Recheck actual navigation on each service after browser or client upgrades.
 

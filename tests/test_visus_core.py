@@ -200,6 +200,35 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.core.handle("input.key", {"key": "F12"}, False)
 
+    async def test_spotify_signin_is_local_and_never_parked(self):
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("app.spotifySignIn", {}, False)
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run:
+            await self.core.handle("app.spotifySignIn", {}, True)
+            browser = self.core.media.apps.process
+            for name, data in [("input.key", {"key": "Tab"}), ("input.text", {"text": "dummy"}),
+                               ("input.pointer", {"click": True}), ("overlay.show", {"text": "test"}),
+                               ("app.launch", {"id": "spotify"})]:
+                with self.assertRaises(web.HTTPForbidden):
+                    await self.core.handle(name, data, False)
+            for label, args in [("Next field", []), ("Previous field", ["-M", "shift"])]:
+                await self.core.handle("handset.press", {"button": "menu"}, True)
+                self.assertNotIn("keyboard", self.core.handset.buttons)
+                self.assertIn("pointer", self.core.handset.buttons)
+                await self.menu_choice(label)
+                run.assert_awaited_with("wtype", "-s", "150", *args, "-k", "Tab", "-s", "20")
+            await self.core.handle("app.home", {}, True)
+            self.assertIsNotNone(browser.returncode)
+            self.assertEqual(self.core.media.spotify_pid, 0)
+            await self.core.handle("app.launch", {"id": "spotify"}, True)
+            await self.core.handle("app.home", {}, True)
+            pid = self.core.media.spotify_pid
+            self.assertTrue(pid)
+            with self.assertRaises(ValueError):
+                await self.core.handle("app.spotifySignIn", {}, True)
+            self.assertEqual(self.core.media.spotify_pid, pid)
+
     async def test_spotify_original_does_not_replace_background_player(self):
         request = {"id": "spotify", "original": True}
         with self.assertRaises(web.HTTPForbidden):

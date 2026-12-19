@@ -115,7 +115,7 @@ class Media:
 
     async def home(self, keep_music=False):
         await self.stop_player()
-        self.parked = keep_music and self.apps.active == "spotify"
+        self.parked = keep_music and self.apps.active == "spotify" and not self.apps.signing_in
         if not self.parked:
             await self.apps.close()
 

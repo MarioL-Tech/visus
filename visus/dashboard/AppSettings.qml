@@ -16,7 +16,7 @@ FocusScope {
     readonly property var choices: {
         if (dialog === "reset") return ["cancel", "archive"]
         const items = ["open"]
-        if (spotify && state.active !== "spotify") items.push("original")
+        if (spotify && state.active !== "spotify") items.push("signin", "original")
         if (canReset) items.push("reset")
         return items
     }
@@ -51,7 +51,8 @@ FocusScope {
     }
     function accept(localKey = false) {
         if (request.running) return
-        if (localKeyRequired && !localKey && (dialog === "server" || (dialog === "reset" && choice === 1))) {
+        if (localKeyRequired && !localKey && ((dialog === "app" && choices[choice] === "signin") ||
+                dialog === "server" || (dialog === "reset" && choice === 1))) {
             notice = "Press F12 on the TV keyboard to confirm"
             return
         }
@@ -66,6 +67,7 @@ FocusScope {
         } else if (dialog === "app") {
             if (choices[choice] === "reset" && canReset) { choice = 0; dialog = "reset" }
             else if (!selected.installed) notice = "Client not installed."
+            else if (choices[choice] === "signin") call("app.spotifySignIn", {})
             else if (choices[choice] === "original") call("app.launch", {id: "spotify", original: true})
             else call("app.launch", {id: selected.id})
         } else if (choice === 1) call("app.reset", {id: selected.id, confirm: true})
@@ -86,7 +88,7 @@ FocusScope {
                 view.cancel()
                 view.state = result
                 list.currentIndex = Math.max(0, index)
-                if (view.action === "app.launch") view.closed(true)
+                if (view.action === "app.launch" || view.action === "app.spotifySignIn") view.closed(true)
                 else if (view.action === "app.server") view.notice = "Jellyfin address saved. Open Jellyfin to connect."
                 else if (view.action === "app.reset") view.notice = "Previous profile archived. Open the app to sign in again."
             }
@@ -106,7 +108,10 @@ FocusScope {
         } else if (dialog !== "server" && !request.running) {
             const next = event.key === Qt.Key_Down || event.key === Qt.Key_Right
             const prev = event.key === Qt.Key_Up || event.key === Qt.Key_Left
-            if (dialog && (prev || next)) choice = Math.max(0, Math.min(choices.length - 1, choice + (next ? 1 : -1)))
+            if (dialog && (prev || next)) {
+                notice = ""
+                choice = Math.max(0, Math.min(choices.length - 1, choice + (next ? 1 : -1)))
+            }
             else if (next) list.incrementCurrentIndex()
             else if (prev) list.decrementCurrentIndex()
         } else event.accepted = false
@@ -162,8 +167,12 @@ FocusScope {
             text: view.dialog === "server" ? "Only use a trusted Jellyfin server. HTTP sends data unencrypted.\nExample: https://media.example.org  ·  Clear to choose in Jellyfin." :
                   view.dialog === "reset" ? "Your previous profile, including local sign-ins, will be archived on this TV. This will not revoke sessions on the server. Sign out in the app first to revoke access." :
                   view.spotify && view.state.active === "spotify" ?
-                      "Spotify is open in the background. Use Stop before switching players or starting a fresh profile. Home keeps Spotify open." :
-                  view.spotify ? "Open original uses Spotify’s website without Visus navigation until you press Stop. Your sign-in stays in the same profile. Use the air mouse or phone touchpad." :
+                      "Spotify is open. Go Home, then Menu → Close Spotify. Return here for Sign in with Chrome or Open original." :
+                  view.spotify && view.choices[view.choice] === "signin" ?
+                      "Use Continue with Google in regular Chrome. Menu offers Next field and Toggle pointer. Type only on a trusted keyboard. Google may stay signed in on this TV. After login, press Home and reopen Spotify." :
+                  view.spotify && view.choices[view.choice] === "original" ?
+                      "Open original keeps the Spotify profile and turns off TV navigation until Stop. Use the air mouse or phone touchpad." :
+                  view.spotify ? "Open app for TV controls. For Google, choose Sign in with Chrome. Keep the existing profile." :
                   "Use the account menu inside the app to sign in or out." + (view.canReset ? "\nTo start over on this TV, choose Fresh profile." : "")
         }
         Panel {
@@ -182,10 +191,12 @@ FocusScope {
                 delegate: Panel {
                     required property int index
                     required property string modelData
-                    width: view.choices.length === 3 ? 486 : 740; height: 110; highlighted: view.choice === index
+                    width: (1540 - 40 * (view.choices.length - 1)) / view.choices.length; height: 110; highlighted: view.choice === index
                     Caption {
                         anchors.centerIn: parent
-                        text: ({open: "Open app", original: "Open original", reset: "Fresh profile",
+                        width: parent.width - 26; horizontalAlignment: Text.AlignHCenter
+                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: 22
+                        text: ({open: "Open app", signin: "Sign in with Chrome", original: "Open original", reset: "Fresh profile",
                                 cancel: "Cancel", archive: "Archive and reset"})[parent.modelData]
                     }
                     MouseArea { anchors.fill: parent; onClicked: { view.choice = index; view.accept() } }
@@ -195,7 +206,8 @@ FocusScope {
     }
     Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
-        text: request.running ? "Working…" : view.notice || (view.dialog === "server" ? "Enter   Save      Escape   Cancel" :
+        text: request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
+              "F12 on the TV keyboard   Open Chrome      Back   Cancel" : view.dialog === "server" ? "Enter   Save      Escape   Cancel" :
               "↑ ↓   Navigate      Enter   Select      Back   Return      Home   Dashboard")
     }
 }

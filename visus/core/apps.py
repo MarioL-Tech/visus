@@ -106,11 +106,9 @@ async def install_navigation(process, url):
             script += "\n" + Path(__file__).with_name("spotify.js").read_text()
         source = f"if (location.origin === {json.dumps('https://' + host)}) {{\n{script}\n}}"
         if host == "open.spotify.com":
-            # Spotify redirects this tab to its own or Google's sign-in.
-            # Neither origin gets catalog navigation or field inspection.
+            # Keep the TV keyboard on Spotify's own login page only.
             login = Path(__file__).with_name("spotify-login.js").read_text()
-            source += (' else if (location.origin === "https://accounts.spotify.com" || '
-                       f'location.origin === "https://accounts.google.com") {{\n{login}\n}}')
+            source += f' else if (location.origin === "https://accounts.spotify.com") {{\n{login}\n}}'
         await request("Page.addScriptToEvaluateOnNewDocument",
                       source=source,
                       worldName="VisusNavigation", runImmediately=True)
@@ -129,10 +127,15 @@ class Apps:
         self.navigation = None
         self.process = None
         self.current = ""
+        self._signin = False
 
     @property
     def active(self):
         return self.current if self.process and self.process.returncode is None else ""
+
+    @property
+    def signing_in(self):
+        return self.active == "spotify" and self._signin
 
     def _profile(self, app):
         if app != "jellyfin":
@@ -248,10 +251,11 @@ class Apps:
             self.navigation = None
         self.process = None
         self.current = ""
+        self._signin = False
 
-    async def _launch(self, app, original):
+    async def _launch(self, app, original=False, *, signin=False):
         if self.active == app:
-            if original:
+            if original or signin or self.signing_in:
                 raise ValueError("Stop Spotify first")
             return
         command = [executable(app)]
@@ -270,20 +274,25 @@ class Apps:
             if app == "youtube":
                 command.append("--user-agent=Mozilla/5.0 (SMART-TV; Linux x86_64) "
                                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36")
-            elif not original:
+            elif not original and not signin:
                 streams = asyncio.subprocess.PIPE
                 command = [sys.executable, str(Path(__file__).with_name("chrome.py"))]
-            command.extend([
-                "--ozone-platform=wayland", "--enable-features=AcceleratedVideoDecodeLinuxGL",
-                "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble",
-                "--kiosk", "--user-data-dir=" + str(profile), "--app=" + CLIENTS[app][1],
-            ])
+            command.extend(["--ozone-platform=wayland", "--user-data-dir=" + str(profile),
+                            "--no-first-run", "--no-default-browser-check"])
+            if signin:
+                # The user checks the address bar and operates Chrome directly.
+                # Never attach DevTools, read redirects or transfer cookies.
+                command.append("https://accounts.spotify.com/en/login")
+            else:
+                command.extend(["--enable-features=AcceleratedVideoDecodeLinuxGL",
+                                "--hide-crash-restore-bubble", "--kiosk", "--app=" + CLIENTS[app][1]])
         await self._stop()
         self.process = await asyncio.create_subprocess_exec(
             *command, stdin=streams, stdout=streams,
             stderr=asyncio.subprocess.DEVNULL, umask=0o077,
         )
         self.current = app
+        self._signin = signin
         if streams == asyncio.subprocess.PIPE:
             self.navigation = asyncio.create_task(install_navigation(self.process, CLIENTS[app][1]))
         try:
@@ -300,6 +309,10 @@ class Apps:
                 raise ValueError("Unknown TV application")
             if action == "launch":
                 await self._launch(app, original_player(data))
+            elif action == "spotifySignIn":
+                if data or self.active:
+                    raise ValueError("Close the current app before signing in")
+                await self._launch("spotify", signin=True)
             elif action == "home":
                 await self._stop()
             elif action == "server":

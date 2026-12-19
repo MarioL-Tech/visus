@@ -46,6 +46,11 @@ whether a power request is awaiting confirmation. Pairing management and
 - See core/server.py REMOTE for the exact phone allowlist. App, system,
   HA, CEC and overlay schemas are in the linked guides. Configuration of
   accounts, pairing, shortcut writes and renderer events are Unix-only.
+- `app.spotifySignIn` is local-only and accepts no parameters. It opens
+  [Spotify sign-in](APPS.md#spotify-with-google) in regular Chrome.
+  During launch and sign-in the phone action API allows status reads and
+  volume controls only. Use the physical remote or TV keyboard. Home closes
+  the sign-in process. Normal Spotify playback still continues on Home.
 - input.key takes key Up/Down/Left/Right/Return/Back/BackSpace/Escape/Tab/Home/Menu.
   input.text takes printable text; input.pointer takes integer dx/dy or
   click:true. These affect the focused window, not a sandboxed app.

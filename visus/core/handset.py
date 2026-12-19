@@ -25,7 +25,10 @@ class Handset:
                 self.core.overlay("dismiss", {"id": self.menu_id, "revision": current["revision"]})
             return
         choices = [("Home", "home"), ("Settings", "settings")]
-        if self.core.media.active:
+        if self.core.media.apps.signing_in:
+            choices = [("Next field", "tab"), ("Previous field", "backtab"),
+                       ("Toggle pointer", "pointer"), ("Close sign-in", "home")]
+        elif self.core.media.active:
             web = self.core.media.active in CLIENTS and self.core.media.active not in ("youtube", "jellyfin")
             choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop"),
                         ("−10 seconds", "rewind"), ("+10 seconds", "forward")]
@@ -64,7 +67,7 @@ class Handset:
 
     def keyboard(self):
         app = self.core.media.active
-        if app not in CLIENTS or app in ("youtube", "jellyfin"):
+        if self.core.media.apps.signing_in or app not in CLIENTS or app in ("youtube", "jellyfin"):
             return
         self.typing_for = self.core.media.apps.process
         result = self.core.overlays.handle("show", {
@@ -101,6 +104,13 @@ class Handset:
     async def press(self, button):
         if button == "menu":
             self.menu()
+        elif button in ("tab", "backtab"):
+            # A single explicit remote press moves native focus after the
+            # menu releases it. No text, page inspection or form submission.
+            async with self.core.media.lock:
+                if self.core.media.apps.signing_in:
+                    modifiers = ["-M", "shift"] if button == "backtab" else []
+                    await run("wtype", "-s", "150", *modifiers, "-k", "Tab", "-s", "20")
         elif button == "pointer":
             if await run("hyprctl", "eval", "visusTogglePointer()") != "ok":
                 raise RuntimeError("Could not switch pointer mode")
