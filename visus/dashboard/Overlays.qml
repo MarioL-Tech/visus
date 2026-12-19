@@ -134,11 +134,11 @@ PanelWindow {
     }
     component Meter: Rectangle {
         required property int percent
-        radius: 5; height: 10; color: "#405473"
+        radius: 5; height: 10; color: "#353741"
         Rectangle {
             height: parent.height; radius: 5
             width: parent.width * parent.percent / 100
-            color: "#8deaff"
+            color: Appearance.accent
         }
     }
     Item {
@@ -177,7 +177,7 @@ PanelWindow {
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: "#14050a10" }
-                GradientStop { position: 1; color: "#9a050a10" }
+                GradientStop { position: 1; color: "#c0050608" }
             }
         }
         Picks {
@@ -230,11 +230,11 @@ PanelWindow {
                 x: 32; y: 32; width: parent.width - 64; spacing: 16
                 Row {
                     spacing: 16
-                    Glyph { width: 38; name: osd.icons[osd.kind]; tint: "#8deaff" }
+                    Glyph { width: 38; name: osd.icons[osd.kind]; tint: Appearance.accent }
                     Label {
                         width: contents.width - 54; height: 38
                         text: osd.current?.title ?? osd.labels[osd.kind]
-                        color: "#8deaff"; font.bold: true
+                        color: Appearance.accent; font.bold: true
                     }
                 }
                 Label {
@@ -275,7 +275,7 @@ PanelWindow {
                                     }
                                     Glyph {
                                         visible: line.entry.asset !== "aurora"
-                                        anchors.centerIn: parent; width: 54; tint: "#8deaff"
+                                        anchors.centerIn: parent; width: 54; tint: Appearance.accent
                                         name: line.entry.asset === "jellyfin" ? "jellyfin" : line.entry.asset === "music" ? "note" : "film"
                                     }
                                 }

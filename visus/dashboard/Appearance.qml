@@ -2,8 +2,10 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    readonly property color ice: "#bfeaff"
-    readonly property int focusDuration: 135
+    readonly property color accent: "#83f7d1"
+    readonly property color night: "#08090d"
+    readonly property color muted: "#b3b7c5"
+    readonly property int focusDuration: 165
     property string homeLayout: "classic"
     property int textSize: 90
     function px(size) {

@@ -12,7 +12,7 @@ Rectangle {
     property int index: 0
     property bool more: false
     property bool details: false
-    color: "#f4091020"
+    color: "#fa08090d"
     onOverlayChanged: { index = 0; more = false; details = false }
 
     function choose(i) {
@@ -54,9 +54,9 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter
     }
     MouseArea { anchors.fill: parent }
-    Image {
-        anchors.fill: parent; source: "aurora.jpg"; opacity: .14
-        fillMode: Image.PreserveAspectCrop
+    Current {
+        anchors.fill: parent; opacity: .18
+        visible: Appearance.wallpaper !== "solid"
     }
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter; y: 58
@@ -141,7 +141,7 @@ Rectangle {
                     Rectangle {
                         anchors.fill: parent; color: "transparent"
                         border.width: card.chosen ? 6 : 1
-                        border.color: card.chosen ? "#a4edff" : "#38ffffff"
+                        border.color: card.chosen ? "#83f7d1" : "#38ffffff"
                     }
                     MouseArea { anchors.fill: parent; onClicked: view.choose(card.index) }
                 }
@@ -160,7 +160,7 @@ Rectangle {
         visible: view.hasMore; y: 852; height: 64
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(780, moreLabel.implicitWidth + 82); radius: 32
-        color: view.more ? "#daf4ff" : "#22384e"
+        color: view.more ? "#83f7d1" : "#22384e"
         Centered {
             id: moreLabel
             anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52

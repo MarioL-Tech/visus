@@ -16,7 +16,7 @@ or down again for power. Network status comes from NetworkManager, not an
 Internet reachability test. Volume controls operate on the default audio sink.
 
 **Settings → Display → Home layout** switches between Classic (default)
-and Aurora Dock. The dock has the same six pinned shortcuts, then Apps,
+and Dock. The dock has the same six pinned shortcuts, then Apps,
 Smart Home and Settings. Use Left/Right and OK. Apps includes local videos
 and music. Audio and Power are under Settings. Back returns to the dock.
 

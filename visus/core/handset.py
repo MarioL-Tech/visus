@@ -33,7 +33,7 @@ class Handset:
             choices += [("Play / pause Spotify", "playpause"), ("Close Spotify", "stop")]
         if not self.core.media.active:
             choices.append(("Toggle pointer", "pointer"))
-            choices.append(("Aurora screensaver", "saver"))
+            choices.append(("Screensaver", "saver"))
         target = "TV" if self.tv_volume else "Visus"
         choices += [(target + " mute", "mute"), ("Volume keys: " + target, "target"),
                     ("Use Visus HDMI", "source"), ("TV input", "input"),

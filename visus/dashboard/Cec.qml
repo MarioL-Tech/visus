@@ -70,7 +70,7 @@ FocusScope {
         }
     }
 
-    Rectangle { anchors.fill: parent; color: "#060c17" }
+    Rectangle { anchors.fill: parent; color: Appearance.night }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"
@@ -78,10 +78,10 @@ FocusScope {
         textFormat: Text.PlainText
         elide: Text.ElideRight
     }
-    Glyph { x: 98; y: 80; width: 75; name: "Videos"; tint: "#80dcff" }
-    Caption { x: 206; y: 74; text: "HDMI-CEC"; font.pixelSize: Appearance.px(66); font.bold: true }
+    Glyph { x: 98; y: 80; width: 75; name: "Videos"; tint: Appearance.accent }
+    Caption { x: 206; y: 74; text: "HDMI-CEC"; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold }
     Caption {
-        x: 100; y: 190; color: "#b1c9de"
+        x: 100; y: 190; color: Appearance.muted
         text: request.running ? "Contacting HDMI-CEC controller…" : !view.available ? "No accessible CEC adapter" :
               "CEC adapter ready   ·   TV power: " + view.power + "   ·   Commands depend on TV support."
     }
@@ -111,7 +111,7 @@ FocusScope {
         }
     }
     Caption {
-        x: 95; y: 937; width: 1720; color: "#8deaff"
+        x: 95; y: 937; width: 1720; color: Appearance.accent
         text: view.confirming ? "This turns off the TV, not Visus.   Enter   Confirm      Back   Cancel" :
               view.notice || "↑ ↓ ← →   Navigate      Enter   Select      Back   Settings      Home   Dashboard"
     }

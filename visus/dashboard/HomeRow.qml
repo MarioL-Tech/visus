@@ -18,8 +18,8 @@ Item {
     component Target: Rectangle {
         required property bool chosen
         property color resting: "transparent"
-        radius: 16
-        color: chosen ? "#e4f4ff" : resting
+        radius: 30
+        color: chosen ? Appearance.accent : resting
         scale: chosen ? 1.035 : 1
         Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic } }
         Behavior on color { enabled: Appearance.animations; ColorAnimation { duration: 150 } }
@@ -33,22 +33,18 @@ Item {
                 required property var modelData
                 required property int index
                 width: (shelf.width - 48) / 4; height: 128
-                resting: "#ad0c1726"
+                resting: "#181a21"
                 chosen: shelf.row === 1 && shelf.selected === index
-                Glyph {
-                    x: 36; anchors.verticalCenter: parent.verticalCenter
-                    width: 54; name: card.modelData.action
-                    tint: card.chosen ? "#143958" : "#dcecff"
-                }
-                Column {
-                    x: 120; anchors.verticalCenter: parent.verticalCenter; spacing: 5
-                    Caption {
-                        text: card.modelData.title; font.pixelSize: Appearance.px(36); font.weight: Font.DemiBold
-                        color: card.chosen ? "#0d2135" : "white"
+                Row {
+                    anchors.centerIn: parent; spacing: 22
+                    Glyph {
+                        width: 44; name: card.modelData.action
+                        tint: card.chosen ? "#0a241e" : "#cdd2db"
                     }
                     Caption {
-                        width: 280; text: card.modelData.detail; font.pixelSize: Appearance.px(24)
-                        color: card.chosen ? "#39566c" : "#bfcede"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: card.modelData.title; font.pixelSize: Appearance.px(35); font.weight: Font.DemiBold
+                        color: card.chosen ? "#09231d" : "white"
                     }
                 }
                 MouseArea { anchors.fill: parent; onClicked: shelf.chosen(1, card.index, card.modelData.action) }
@@ -56,7 +52,7 @@ Item {
         }
     }
 
-    Caption { x: 8; y: 192; text: "Quick launch"; font.weight: Font.DemiBold; color: "#cad6e4" }
+    Caption { x: 8; y: 192; text: "Quick launch"; font.weight: Font.DemiBold; color: Appearance.muted }
     Row {
         y: 248; spacing: 16
         Repeater {
@@ -67,8 +63,8 @@ Item {
                 required property var modelData
                 readonly property bool chosen: shelf.row === 2 && shelf.selected === index
                 width: 184; height: 154; radius: 18
-                color: chosen ? "#20354c" : "transparent"
-                border.width: chosen ? 3 : 0; border.color: Appearance.ice
+                color: chosen ? "#15332d" : "transparent"
+                border.width: chosen ? 3 : 0; border.color: Appearance.accent
                 scale: chosen ? 1.07 : 1
                 Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic } }
                 AppIcon {
@@ -89,12 +85,12 @@ Item {
     Rectangle { x: 1228; y: 197; width: 1; height: 199; color: "#38ffffff" }
     Item {
         x: 1286; y: 192; width: 450; height: 260
-        Caption { text: "Volume"; font.weight: Font.DemiBold; color: "#cad6e4" }
+        Caption { text: "Volume"; font.weight: Font.DemiBold; color: Appearance.muted }
         Caption { anchors.right: parent.right; text: shelf.muted ? "Muted" : shelf.volume }
         Rectangle {
-            y: 64; width: parent.width; height: 7; radius: 4; color: "#344457"
+            y: 64; width: parent.width; height: 7; radius: 4; color: "#32343c"
             Rectangle {
-                height: parent.height; radius: 4; color: "#b3def6"
+                height: parent.height; radius: 4; color: "#83f7d1"
                 width: parent.width * (shelf.muted ? 0 : Math.min(1, (parseInt(shelf.volume) || 0) / 100))
                 Behavior on width { enabled: Appearance.animations; NumberAnimation { duration: 150 } }
             }
@@ -109,7 +105,7 @@ Item {
                     required property string modelData
                     width: 140; height: 72
                     chosen: shelf.row === 2 && shelf.selected === shelf.shortcuts.length + index
-                    resting: "#151f2d"
+                    resting: "#191b22"
                     Glyph {
                         anchors.centerIn: parent; width: 33; tint: key.chosen ? "#102033" : "white"
                         name: key.modelData === "mute" && shelf.muted ? "muted" : key.modelData

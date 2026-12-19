@@ -10,17 +10,17 @@ Item {
     signal choose(int index)
 
     Column {
-        x: 126; y: 120
+        x: 112; y: 265
         Text {
             x: -9
-            color: "#f7fbff"; font.pixelSize: Appearance.px(182)
+            color: "#f7fbff"; font.pixelSize: Appearance.px(150)
             font.weight: Font.Light; font.letterSpacing: -8
             text: Qt.formatTime(dock.now, "HH:mm")
         }
         Row {
             spacing: 22
             Text {
-                color: "#dfecfa"; font.pixelSize: Appearance.px(35)
+                color: "#83f7d1"; font.pixelSize: Appearance.px(30)
                 text: Qt.formatDate(dock.now, "dddd, d MMMM")
             }
             Glyph { visible: !dock.connected; name: "network"; width: 36; tint: "#ffd39a" }
@@ -52,11 +52,11 @@ Item {
                         NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic }
                     }
                     gradient: Gradient {
-                        GradientStop { position: 0; color: tile.chosen ? "#ed365879" : "#b921354d" }
-                        GradientStop { position: 1; color: tile.chosen ? "#ee193750" : "#c30c1727" }
+                        GradientStop { position: 0; color: tile.chosen ? "#193c34" : "#1b1d25" }
+                        GradientStop { position: 1; color: tile.chosen ? "#102924" : "#101116" }
                     }
                     border.width: tile.chosen ? 4 : 1
-                    border.color: tile.chosen ? Appearance.ice : "#40d4e6ff"
+                    border.color: tile.chosen ? Appearance.accent : "#40d4e6ff"
                     AppIcon {
                         anchors.centerIn: parent
                         width: tile.index < 6 ? 74 : 56
@@ -67,8 +67,8 @@ Item {
                 Text {
                     width: parent.width + 20; x: -10; y: 148
                     horizontalAlignment: Text.AlignHCenter; color: "#eff8ff"
-                    visible: tile.chosen
-                    text: tile.modelData.title; font.pixelSize: Appearance.px(29)
+                    opacity: tile.chosen ? 1 : .65
+                    text: tile.modelData.title; font.pixelSize: Appearance.px(25)
                     font.weight: Font.DemiBold; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20
                 }
                 MouseArea { anchors.fill: parent; onClicked: dock.choose(tile.index) }

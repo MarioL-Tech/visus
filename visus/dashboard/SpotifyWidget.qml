@@ -6,13 +6,13 @@ Rectangle {
     required property int selected
     signal choose(int index)
     width: 604; height: 118; radius: 22
-    color: "#e0091422"; border.color: "#42badcf6"
+    color: "#f112141a"; border.color: "#35ffffff"
 
     component Button: Rectangle {
         required property int index
         readonly property bool chosen: widget.selected === index
         radius: 16
-        color: chosen ? "#e1f3ff" : "transparent"
+        color: chosen ? Appearance.accent : "transparent"
         height: 96; y: 11
         MouseArea { anchors.fill: parent; onClicked: widget.choose(parent.index) }
     }
@@ -29,7 +29,7 @@ Rectangle {
             }
             Text {
                 width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
-                color: open.chosen ? "#39566c" : "#b3cce4"; font.pixelSize: Appearance.px(23)
+                color: open.chosen ? "#20463e" : "#b3cce4"; font.pixelSize: Appearance.px(23)
                 text: widget.player ? (widget.player.trackArtist || "Now Playing") : "Return to player"
             }
         }

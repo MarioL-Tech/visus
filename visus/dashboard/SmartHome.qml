@@ -144,15 +144,15 @@ FocusScope {
         }
     }
     Item { id: keys; focus: true; Keys.onPressed: event => view.key(event) }
-    Rectangle { anchors.fill: parent; color: "#060c17" }
+    Rectangle { anchors.fill: parent; color: Appearance.night }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"; font.pixelSize: Appearance.px(32)
         textFormat: Text.PlainText; elide: Text.ElideRight
     }
-    Caption { x: 98; y: 74; text: "Smart Home"; font.pixelSize: Appearance.px(66); font.bold: true }
+    Caption { x: 98; y: 74; text: "Smart Home"; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold }
     Caption {
-        x: 100; y: 176; width: 1720; color: "#b1c9de"
+        x: 100; y: 176; width: 1720; color: Appearance.muted
         text: view.editing ? "Home Assistant   ·   Use a trusted HTTPS server and a dedicated account" :
               view.device ? view.device.name + "   ·   " + (view.device.available ? view.device.state : "Unavailable") :
               view.snapshot.message + (view.snapshot.url ? "   ·   " + view.snapshot.url : "")
@@ -227,7 +227,7 @@ FocusScope {
         }
     }
     Caption {
-        x: 95; y: 937; width: 1720; color: "#8deaff"
+        x: 95; y: 937; width: 1720; color: Appearance.accent
         text: view.notice || (view.editing ? "↑ ↓   Field      Enter   Next / confirm      Esc   Cancel" :
               view.device ? "↑ ↓   Action      Enter   Apply      Back   Devices" :
               "↑ ↓   Navigate      ← →   Rooms      Enter   Select      Back   Return      Home   Dashboard")

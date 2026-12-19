@@ -20,15 +20,15 @@ Rectangle {
     })
     width: 546; height: body.height + 48
     x: parent.width - width - 46; y: (parent.height - height) / 2
-    radius: 25; color: "#f50d1521"
+    radius: 25; color: "#fa101116"
     border.width: 1; border.color: "#38ffffff"
     transform: Translate { id: slide }
     onVisibleChanged: {
         if (visible && Appearance.animations) reveal.restart()
     }
     NumberAnimation {
-        id: reveal; target: slide; property: "x"; from: 80; to: 0
-        duration: 170; easing.type: Easing.OutCubic
+        id: reveal; target: slide; property: "x"; from: 145; to: 0
+        duration: 265; easing.type: Easing.OutCubic
     }
 
     component Label: Text {
@@ -50,7 +50,7 @@ Rectangle {
             }
             Label {
                 x: 20; y: 60; width: parent.width - 40
-                font.pixelSize: Appearance.px(24); color: Appearance.ice
+                font.pixelSize: Appearance.px(24); color: Appearance.accent
                 text: drawer.confirming ? "Visus will stay on" : drawer.appName || "Visus"
             }
             Item {
@@ -76,7 +76,12 @@ Rectangle {
                 }
                 Rectangle {
                     width: parent.width; height: 58; y: parent.height - height
-                    radius: 12; color: line.chosen ? "#e1f3ff" : "transparent"
+                    scale: line.chosen ? 1.015 : 1
+                    Behavior on scale {
+                        enabled: Appearance.animations
+                        NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic }
+                    }
+                    radius: 24; color: line.chosen ? Appearance.accent : "transparent"
                     Glyph {
                         x: 20; width: 30; anchors.verticalCenter: parent.verticalCenter
                         name: drawer.icons[line.modelData] ?? "settings"; tint: line.ink
@@ -91,7 +96,7 @@ Rectangle {
                         width: Math.min(implicitWidth, 190)
                         height: parent.height; anchors.right: parent.right; anchors.rightMargin: 20
                         font.pixelSize: Appearance.px(23)
-                        color: line.chosen ? "#39566c" : "#abc0d2"
+                        color: line.chosen ? "#20463e" : "#abc0d2"
                         text: line.localMute ? drawer.volume : drawer.appName && ["home", "settings"].includes(line.modelData)
                               ? (drawer.appName === "Spotify" ? "Keep playing" : "Closes app") : ""
                     }

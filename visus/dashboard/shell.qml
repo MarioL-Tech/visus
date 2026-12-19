@@ -227,12 +227,18 @@ ShellRoot {
                 root.send("notification.show", { type: "system", text: notice.summary.slice(0, 150) })
         }
     }
-    IdleMonitor {
-        enabled: root.canSave && Appearance.saver > 0
-        timeout: Math.max(1, Appearance.saver * 60)
-        onIsIdleChanged: {
-            if (isIdle && root.canSave) root.saving = true
-            else root.wakeSaver()
+    // Keep each timeout fixed. With Quickshell 0.3 a changed timeout
+    // can receive Wayland idle events without notifying QML.
+    Instantiator {
+        model: [1, 3, 5, 10, 15]
+        delegate: IdleMonitor {
+            required property int modelData
+            enabled: root.canSave && Appearance.saver === modelData
+            timeout: modelData * 60
+            onIsIdleChanged: {
+                if (isIdle && root.canSave) root.saving = true
+                else root.wakeSaver()
+            }
         }
     }
     Timer { id: wakeGuard; interval: 300 }
@@ -478,7 +484,7 @@ ShellRoot {
         title: "Visus Dashboard"
         visible: !root.activeApp
         fullscreen: true
-        color: "#060c17"
+        color: Appearance.night
 
         Item {
             id: content
@@ -541,38 +547,33 @@ ShellRoot {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
             }
-            // The mountain ridge stays visible behind the clock; the lower fade
-            // keeps foreground text readable without a full-screen blur pass.
-            Image {
-                width: parent.width; height: root.dock ? parent.height : 900
-                visible: Appearance.wallpaper === "aurora"
-                source: "aurora.jpg"; fillMode: Image.PreserveAspectCrop; clip: true
-                Rectangle {
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#99060c17" }
-                        GradientStop { position: 0.58; color: "#00060c17" }
-                    }
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "#a0060c17" }
-                        GradientStop { position: 0.37; color: "#00060c17" }
-                        GradientStop { position: 0.65; color: root.dock ? "#08060c17" : "#35060c17" }
-                        GradientStop { position: 1; color: root.dock ? "#da060c17" : "#060c17" }
-                    }
+            Current {
+                width: parent.width; height: root.dock ? 1000 : 680
+                visible: Appearance.wallpaper === "aurora" && !root.saving && !root.nowPlaying &&
+                         !wireless.item && !root.photo && !root.activeApp
+                step: root.dock ? root.dockIndex : root.selected
+                drift: root.home
+                opacity: root.home ? 1 : .34
+                Behavior on opacity { enabled: Appearance.animations; NumberAnimation { duration: 280 } }
+            }
+            Rectangle {
+                width: parent.width; height: root.dock ? 1000 : 680
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Appearance.night }
+                    GradientStop { position: .26; color: "#0008090d" }
+                    GradientStop { position: .72; color: "#0008090d" }
+                    GradientStop { position: 1; color: Appearance.night }
                 }
             }
             Rectangle {
-                anchors.fill: parent
-                color: "#060c17"; opacity: root.home ? 0 : root.page === "settings" || root.page === "audio" || root.page === "power" ? .69 : .57
-                Behavior on opacity { enabled: Appearance.animations; NumberAnimation { duration: 220 } }
+                width: 1050; height: root.dock ? 1000 : 680
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: .45; color: Appearance.night }
+                    GradientStop { position: 1; color: "#0008090d" }
+                }
             }
-
             Row {
-                visible: !root.dock
                 x: 92; y: 58; spacing: 18
                 Item {
                     width: 52; height: 42
@@ -582,7 +583,7 @@ ShellRoot {
                             required property int index
                             x: index ? 30 : 10; width: 13; height: 46; radius: 3
                             rotation: index ? 30 : -30
-                            color: index ? "#a3ddff" : "#f4f8ff"
+                            color: index ? Appearance.accent : "#f4f8ff"
                         }
                     }
                 }
@@ -599,8 +600,8 @@ ShellRoot {
                         required property int index
                         readonly property bool chosen: root.row === 0 && root.selected === index
                         readonly property bool here: root.page === modelData.action
-                        width: tabText.implicitWidth + 58; height: 76; radius: 14
-                        color: chosen ? "#e5f5ff" : "transparent"
+                        width: tabText.implicitWidth + 48; height: 72; radius: 36
+                        color: chosen ? Appearance.accent : "transparent"
                         Label {
                             id: tabText
                             anchors.centerIn: parent
@@ -611,7 +612,7 @@ ShellRoot {
                         Rectangle {
                             visible: here && !chosen
                             anchors.horizontalCenter: parent.horizontalCenter
-                            y: 67; width: 34; height: 4; radius: 2; color: "#a3ddff"
+                            y: 67; width: 34; height: 4; radius: 2; color: Appearance.accent
                         }
                         MouseArea { anchors.fill: parent; onClicked: root.choose(0, index, modelData.action) }
                     }
@@ -622,27 +623,40 @@ ShellRoot {
                 anchors.right: parent.right; anchors.rightMargin: 92; y: 59; spacing: 25
                 Glyph { name: "network"; width: 38; tint: root.connected ? "#e5f4ff" : "#ffbc76" }
                 Label {
-                    text: root.home ? Qt.formatDate(root.now, "ddd, d MMM") : Qt.formatTime(root.now, "HH:mm")
+                    text: Qt.formatTime(root.now, "HH:mm")
                     font.pixelSize: Appearance.px(30); font.weight: Font.Medium
                 }
             }
             Column {
+                id: heading
                 visible: !root.dock
-                x: 96; y: root.home ? 237 : 204
-                spacing: root.home ? 0 : 10
+                x: 94; y: root.home ? 226 : 184
+                spacing: 12
+                readonly property var choice: root.row === 2 ? root.shortcuts[root.selected] :
+                    root.row === 1 ? root.homeTiles[root.selected] : null
                 Label {
-                    text: root.home ? root.greeting : root.browsing ? "Local library" :
+                    text: root.home ? Qt.formatDate(root.now, "dddd, d MMMM") : root.browsing ? "Local library" :
                           root.page === "apps" ? "Streaming & local media" : root.page === "edit" ? "Choose a shortcut to replace" :
                           root.page === "pick" ? "Select an app for slot " + (root.slot + 1) : "System"
-                    font.pixelSize: Appearance.px(root.home ? 34 : 27); font.weight: Font.Medium; color: root.home ? "#d8eaff" : "#acdfff"
+                    font.pixelSize: Appearance.px(24); font.weight: Font.DemiBold
+                    font.capitalization: Font.AllUppercase; font.letterSpacing: 3; color: Appearance.accent
                 }
                 Label {
-                    x: -7
-                    text: root.home ? Qt.formatTime(root.now, "HH:mm") : root.browsing ? root.page :
+                    x: -4
+                    text: root.home ? root.greeting : root.browsing ? root.page :
                         ({settings:"Settings",power:"Power",audio:"Audio",edit:"Quick launch",pick:"Choose app"})[root.page] ?? "Apps"
-                    font.pixelSize: Appearance.px(root.home ? 160 : 74)
-                    font.weight: root.home ? Font.Light : Font.DemiBold
-                    font.letterSpacing: root.home ? -7 : -2
+                    font.pixelSize: Appearance.px(root.home ? 92 : 72)
+                    font.weight: Font.DemiBold; font.letterSpacing: -3
+                }
+                Label {
+                    visible: root.home
+                    text: root.row === 4 ? "Spotify" : root.row === 3 ? "Power" :
+                          root.row === 0 ? root.tabs[root.selected]?.title ?? "" :
+                          heading.choice?.detail ?? root.volume
+                    font.pixelSize: Appearance.px(32); color: Appearance.muted
+                    onTextChanged: if (visible && Appearance.animations) reveal.restart()
+                    transform: Translate { id: offset }
+                    NumberAnimation { id: reveal; target: offset; property: "x"; from: 18; to: 0; duration: 220; easing.type: Easing.OutCubic }
                 }
             }
             HomeDock {
@@ -653,7 +667,7 @@ ShellRoot {
                 onChoose: index => root.chooseDock(index)
             }
             SpotifyWidget {
-                x: 1228; y: root.dock ? 137 : 337
+                x: 1228; y: 170
                 visible: root.home && root.spotifyPid !== 0
                 selected: root.row === 4 ? root.selected : -1
                 player: root.music
@@ -669,7 +683,10 @@ ShellRoot {
             }
 
             Grid {
-                x: 88; y: 410
+                x: 88; y: 355
+                transform: Translate { id: lift }
+                onVisibleChanged: if (visible && Appearance.animations) arrive.restart()
+                NumberAnimation { id: arrive; target: lift; property: "y"; from: 42; to: 0; duration: 310; easing.type: Easing.OutQuart }
                 visible: !root.browsing && !root.home
                 columns: root.tileColumns
                 spacing: root.compact ? 18 : 24
@@ -679,11 +696,11 @@ ShellRoot {
                         required property var modelData
                         required property int index
                         width: (1744 - (root.tileColumns - 1) * parent.spacing) / root.tileColumns
-                        height: root.compact ? 158 : 177
+                        height: root.compact ? 182 : 190
                         readonly property bool launcher: ["apps", "edit", "pick"].includes(root.page)
-                        surface: launcher ? "#92162840" : "#00162334"
-                        base: launcher ? "#ad0b182a" : "#00101926"
-                        border.color: highlighted ? Appearance.ice : launcher ? "#24c9e6ff" : "transparent"
+                        surface: launcher ? "#ee1b1d26" : "#00162334"
+                        base: launcher ? "#f2111219" : "#00101926"
+                        border.color: highlighted ? Appearance.accent : launcher ? "#18ffffff" : "transparent"
                         Rectangle {
                             visible: !parent.launcher && !parent.highlighted
                             x: 24; width: parent.width - 48; height: 1
@@ -691,15 +708,18 @@ ShellRoot {
                         }
                         highlighted: root.row === 1 && root.selected === index
                         AppIcon {
-                            x: 80 - width / 2; anchors.verticalCenter: parent.verticalCenter
-                            width: branded ? (["prime", "disney", "joyn"].includes(name) ? 66 : 78) : 52
+                            x: launcher ? (parent.width - width) / 2 : 72 - width / 2
+                            y: launcher ? 56 - width / 2 : (parent.height - height) / 2
+                            width: branded ? 72 : 52
                             name: modelData.icon ?? modelData.action
-                            tint: highlighted ? "white" : modelData.accent ?? Appearance.ice
+                            tint: highlighted ? "white" : modelData.accent ?? Appearance.accent
                         }
                         Column {
-                            x: 156; width: parent.width - 176; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                            Label { width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 24; text: modelData.title; font.pixelSize: Appearance.px(33); font.weight: Font.DemiBold }
-                            Label { width: parent.width; text: modelData.detail; font.pixelSize: Appearance.px(25); color: "#bfd2e6" }
+                            x: launcher ? 18 : 138; width: parent.width - x - 18
+                            y: launcher ? 100 : (parent.height - height) / 2
+                            spacing: 3
+                            Label { horizontalAlignment: launcher ? Text.AlignHCenter : Text.AlignLeft; width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 24; text: modelData.title; font.pixelSize: Appearance.px(launcher ? 29 : 33); font.weight: Font.DemiBold }
+                            Label { horizontalAlignment: launcher ? Text.AlignHCenter : Text.AlignLeft; width: parent.width; text: modelData.detail; font.pixelSize: Appearance.px(23); color: Appearance.muted }
                         }
                         MouseArea { anchors.fill: parent; onClicked: root.choose(1, index, modelData.action) }
                     }

@@ -6,10 +6,10 @@ Rectangle {
     required property var player
     signal action(string command)
     signal dismissed()
-    color: "#050e19"
-    Image {
-        anchors.fill: parent; source: "aurora.jpg"; fillMode: Image.PreserveAspectCrop
-        visible: Appearance.wallpaper === "aurora"; opacity: .24
+    color: "#08090d"
+    Current {
+        anchors.fill: parent; opacity: .18
+        visible: Appearance.wallpaper !== "solid"
     }
     property string choice: "playpause"
     readonly property var actions: {
@@ -87,7 +87,7 @@ Rectangle {
     Item {
         x: 900; y: 238; width: 870; height: 640
         Caption {
-            width: parent.width; y: 18; color: "#9bd4ef"
+            width: parent.width; y: 18; color: "#83f7d1"
             text: view.player?.isPlaying ? "PLAYING" : view.player?.canPlay ? "PAUSED" : "SPOTIFY"
             font.letterSpacing: 5; font.pixelSize: Appearance.px(24)
         }
@@ -111,7 +111,7 @@ Rectangle {
                 width: parent.width; height: 6; radius: 3; color: "#465568"
                 Rectangle {
                     width: view.duration > 0 ? parent.width * view.elapsed / view.duration : 0
-                    height: 6; radius: 3; color: "#b5e5ff"
+                    height: 6; radius: 3; color: "#83f7d1"
                 }
             }
             Caption { y: 17; text: view.clock(view.elapsed); font.pixelSize: Appearance.px(24) }
@@ -125,7 +125,7 @@ Rectangle {
                     required property string modelData
                     readonly property bool chosen: view.choice === modelData
                     width: modelData === "open" ? 280 : 104; height: 104; radius: 52
-                    color: chosen ? "#d6efff" : "#1d3148"
+                    color: chosen ? "#83f7d1" : "#1f222c"
                     Glyph {
                         visible: parent.modelData !== "open"; anchors.centerIn: parent; width: 42
                         name: parent.modelData === "playpause" ? (view.player?.isPlaying ? "pause" : "play") : parent.modelData

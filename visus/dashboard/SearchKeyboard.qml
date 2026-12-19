@@ -11,7 +11,7 @@ Rectangle {
         .concat(["-", ".", ":", "'", "&", "/", "Space", "Erase", "Clear", "Type"])
 
     width: 1260; height: 650; radius: 25
-    color: "#fc0d1521"; border.color: "#42bfeaff"
+    color: "#fc101116"; border.color: "#42bfeaff"
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom; anchors.bottomMargin: 48
     onVisibleChanged: { query = ""; selected = 10 }
@@ -61,7 +61,7 @@ Rectangle {
                 required property int index
                 readonly property bool chosen: board.selected === index
                 width: 108; height: 78; radius: 12
-                color: chosen ? "#e1f3ff" : index === 49 ? "#22577d" : "#192a3e"
+                color: chosen ? Appearance.accent : index === 49 ? "#205045" : "#242630"
                 Text {
                     anchors.centerIn: parent
                     text: modelData; textFormat: Text.PlainText

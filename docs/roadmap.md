@@ -71,31 +71,30 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
 
 ## 2. Simplify Home and finish the screensaver
 
-**Visual direction — first reference:** let the landscape fill the screen.
-Place a light clock and date at upper left, one optional widget at upper
-right and a single row of floating shortcuts near the bottom. Keep the
-mountains visible. Use the existing ice-blue focus instead of large panels.
+**19 December 2026 · Current.** A near-black dashboard with mint focus,
+a violet and teal wave that follows the selection, and a quieter background
+behind Settings. Classic remains the default. Settings → Display offers
+Dock, solid black wallpaper and an option to turn interface animations off.
+The existing layout, wallpaper and shortcut values still work.
 
-The optional [Aurora Dock](../visus/dashboard/HomeDock.qml) is under Settings
-→ Display → Home layout. Classic is still the default. Compared both layouts
-in headless Sway at 1080p and 4K, including the dock with a Chrome audio
-fixture, pause/resume and focus changes. Local screenshots: `previews/`.
+Local previews in `previews/current/` include an eight-second screen
+recording, an overview and screenshots from headless Sway at 1080p and 4K.
+The preview used synthetic Core events, volume, connection and display
+values. Keyboard input exercised both layouts, Apps, a short final row,
+Back to Videos and Quick launch, Settings, Display and the quick menu.
+Also checked the search keyboard, recommendations, pointer wake and solid
+wallpaper. With animations off, successive Home captures matched.
 
-**18 December 2026 · Local dashboard review.** The dock separates the six
-pinned apps from Apps, Smart Home and Settings. Apps gives the logos more
-space. Settings uses thin separators and reserves the ice-blue panel for
-focus. Classic remains the default. Local screenshots are in
-`previews/aurora-review/{1080p,4k}/`.
+Changing the timeout on a running Quickshell 0.3 idle monitor could lose
+idle notifications in QML. Each supported saver delay now has a fixed
+monitor and only the selected one is enabled on eligible screens. The
+existing 300 ms wake guard still handles keys, pointer and idle resume.
+In the local one-minute test, two rapid OK events woke Home without
+opening Watch. A separate OK then opened Videos.
 
-In headless Sway at 1920 × 1080 and 3840 × 2160 with simulated Core,
-network and volume data, checked Classic at 90%, the dock and launcher at
-100%, and Classic at 80% with motion off. Videos → Down reached Receive
-photo and Up returned to Videos. Back restored Videos from the library,
-the selected slot from the shortcut picker, Quick launch from the editor,
-Audio from its controls and Apps on Classic. The 12-action quick menu fit
-at 100%. The display values and music controls were fixtures. Audio,
-notifications and physical remote timing remain unverified.
-
+- [ ] On the NUC try Menu → Screensaver, wake with OK, then repeat after
+  automatic idle. Check that the first press never opens a tile. Compare
+  Home and Dock with motion on and off and measure GPU load at 4K.
 - [ ] Repeat the focus routes on the NUC. Check the last quick-menu action
   for overscan, read the Settings descriptions from the sofa and try held
   arrows with animations on and off.
@@ -106,13 +105,13 @@ notifications and physical remote timing remain unverified.
 - [ ] Let the optional widget slot show Spotify, an incoming device or
   a pinned household note. Define priority, dismissal and privacy rules.
   Leave it empty when unused. Only show weather with a configured source.
-- [ ] Check contrast over bright skies, overscan, long German labels and
+- [ ] Check contrast over the moving wave, overscan, long German labels and
   all text sizes. Keep focus stable when a widget appears or disappears.
 - [ ] Finish [AuroraSaver.qml](../visus/dashboard/AuroraSaver.qml). Verify
   the three-minute default, Off, manual start, saved delay, screen timeout,
   reduced motion and a wake key that does not activate the item underneath.
 - [ ] On the NUC, run an extended idle test with music. Check the moving
-  clock, subtle sky movement, track changes, GPU load and display wake.
+  clock, wave movement, track changes, GPU load and display wake.
   Never cover video, an incoming stream, pairing or a confirmation prompt.
   Update [display settings](../visus/SYSTEM.md) with the actual behavior.
 

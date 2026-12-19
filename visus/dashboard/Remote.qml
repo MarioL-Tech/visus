@@ -75,7 +75,7 @@ FocusScope {
             if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) selected = Math.min(2,selected+1)
         }
     }
-    Rectangle { anchors.fill: parent; color: "#060c17" }
+    Rectangle { anchors.fill: parent; color: Appearance.night }
     MouseArea { anchors.fill: parent }
     Text { x: 100; y: 80; text: "Visus Remote"; font.pixelSize: Appearance.px(64); font.bold: true; color: "white" }
     Text {

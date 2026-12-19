@@ -188,7 +188,7 @@ FocusScope {
         }
     }
 
-    Rectangle { anchors.fill: parent; color: "#060c17" }
+    Rectangle { anchors.fill: parent; color: Appearance.night }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"
@@ -196,14 +196,14 @@ FocusScope {
         textFormat: Text.PlainText
         elide: Text.ElideRight
     }
-    Glyph { x: 98; y: 80; width: 75; name: view.wifi ? "network" : "bluetooth"; tint: "#80dcff" }
+    Glyph { x: 98; y: 80; width: 75; name: view.wifi ? "network" : "bluetooth"; tint: Appearance.accent }
     Caption {
         id: title
         x: 206; y: 74; text: view.wifi ? "Wi-Fi" : "Bluetooth"
-        font.pixelSize: Appearance.px(66); font.bold: true
+        font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold
     }
     Caption {
-        x: 100; y: 190; color: "#b1c9de"
+        x: 100; y: 190; color: Appearance.muted
         text: !view.adapter ? "No adapter detected" : !view.enabledRadio ? "Radio is off" :
               view.wifi ? "Select a network to connect or disconnect." : "Enter: pair or connect / disconnect     ·     Right: remove a paired device"
     }
@@ -231,7 +231,7 @@ FocusScope {
         }
     }
     Caption {
-        x: 95; y: 937; width: 1720; color: "#8deaff"
+        x: 95; y: 937; width: 1720; color: Appearance.accent
         text: view.notice || "↑ ↓   Navigate      Enter   Select      Back   Settings      Home   Dashboard"
     }
     Rectangle {
@@ -253,7 +253,7 @@ FocusScope {
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.confirm() }
             }
             Caption {
-                x: 56; y: 252; color: "#8deaff"
+                x: 56; y: 252; color: Appearance.accent
                 text: (view.needsKey ? "Type Wi-Fi password     " : "") + "Enter   Confirm      Esc   Cancel"
             }
         }

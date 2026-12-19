@@ -110,11 +110,11 @@ FocusScope {
             ["Resolution", mode ? mode.split("@")[0] : s.resolution, "resolution"],
             ["Refresh rate", mode ? mode.split("@")[1] : s.refreshRate.toFixed(2) + " Hz", "rate"],
             ["Display scale", Math.round(outputScale * 100) + "%", "scale"],
-            ["Home layout", s.homeLayout === "dock" ? "Aurora Dock" : "Classic", "homeLayout"],
+            ["Home layout", s.homeLayout === "dock" ? "Dock" : "Classic", "homeLayout"],
             ["Dashboard text", (s.textSize ?? 90) + "%", "textSize"],
-            ["Aurora screensaver", s.saver ? s.saver + " min" : "Off", "saver"],
+            ["Screensaver", s.saver ? s.saver + " min" : "Off", "saver"],
             ["Screen timeout", s.timeout ? s.timeout + " min" : "Never", "timeout"],
-            ["Wallpaper", s.wallpaper === "solid" ? "Solid navy" : "Aurora", "wallpaper"],
+            ["Wallpaper", s.wallpaper === "solid" ? "Solid black" : "Current", "wallpaper"],
             ["Interface animations", s.animations ? "On" : "Off", "animations"]
         ]
     }
@@ -179,18 +179,18 @@ FocusScope {
         else if (event.key === Qt.Key_Right) choose(list.currentIndex, 1)
     }
 
-    Rectangle { anchors.fill: parent; color: "#060c17" }
+    Rectangle { anchors.fill: parent; color: Appearance.night }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"; font.pixelSize: Appearance.px(32); textFormat: Text.PlainText; elide: Text.ElideRight
     }
-    Glyph { x: 98; y: 80; width: 75; name: view.networkPage ? "network" : view.displayPage ? "auto" : "settings"; tint: "#80dcff" }
+    Glyph { x: 98; y: 80; width: 75; name: view.networkPage ? "network" : view.displayPage ? "auto" : "settings"; tint: Appearance.accent }
     Caption {
         x: 206; y: 74; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold
         text: view.networkPage ? "Network" : view.displayPage ? "Display" : "System information"
     }
     Caption {
-        x: 100; y: 184; width: 1720; color: "#b1c9de"
+        x: 100; y: 184; width: 1720; color: Appearance.muted
         text: !view.snapshot ? "Checking…" : view.displayPage ? "Active  ·  " + view.snapshot.output + "  ·  " + view.snapshot.resolution +
               " at " + view.snapshot.refreshRate.toFixed(2) + " Hz  ·  " + Math.round(view.snapshot.scale * 100) + "%" :
               view.networkPage ? "Select Wi-Fi to join or leave a network." : "Live readings  ·  Updated every four seconds"
@@ -203,6 +203,9 @@ FocusScope {
             required property int index
             readonly property var entry: view.rows[index] || []
             width: list.width; height: 81; scale: 1
+            surface: "#15161c"; base: "#15161c"
+            border.color: highlighted ? Appearance.accent : "transparent"
+            radius: 14
             highlighted: ListView.isCurrentItem && !view.preview
             Caption {
                 x: 38; width: 530; anchors.verticalCenter: parent.verticalCenter
@@ -211,13 +214,13 @@ FocusScope {
             Caption {
                 x: 580; width: 1140; anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: Text.AlignRight
-                text: entry[1] || ""; color: highlighted ? "white" : "#bad1e6"
+                text: entry[1] || ""; color: highlighted ? "white" : Appearance.muted
             }
             MouseArea { anchors.fill: parent; onClicked: view.choose(index, 0) }
         }
     }
     Caption {
-        x: 95; y: 951; width: 1720; color: Appearance.ice; font.pixelSize: Appearance.px(26)
+        x: 95; y: 951; width: 1720; color: Appearance.accent; font.pixelSize: Appearance.px(26)
         text: view.notice || (view.displayPage ? client.running && client.action !== "display" ? "Checking display…" :
               "↑ ↓   Navigate      ← →   Change      OK   Test mode / select      Back   Settings" :
               "↑ ↓   Navigate      OK   Select      Back   Settings      Home   Dashboard")
@@ -241,7 +244,7 @@ FocusScope {
         Panel {
             x: 300; y: 390; width: 1320; height: 300
             Caption { x: 60; y: 58; font.pixelSize: Appearance.px(46); font.bold: true; text: "Keep these display settings?" }
-            Caption { x: 60; y: 172; color: "#8deaff"; text: "OK   Keep      Back   Revert      Reverting in " + view.seconds + " s" }
+            Caption { x: 60; y: 172; color: Appearance.accent; text: "OK   Keep      Back   Revert      Reverting in " + view.seconds + " s" }
         }
     }
 }

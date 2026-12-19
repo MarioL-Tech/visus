@@ -118,12 +118,12 @@ FocusScope {
         textFormat: Text.PlainText
         elide: Text.ElideRight
     }
-    Rectangle { anchors.fill: parent; color: "#060c17" }
+    Rectangle { anchors.fill: parent; color: Appearance.night }
     MouseArea { anchors.fill: parent }
-    Glyph { x: 98; y: 80; width: 75; name: "apps"; tint: "#80dcff" }
-    Caption { x: 206; y: 74; text: "Applications"; font.pixelSize: Appearance.px(66); font.bold: true }
+    Glyph { x: 98; y: 80; width: 75; name: "apps"; tint: Appearance.accent }
+    Caption { x: 206; y: 74; text: "Applications"; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold }
     Caption {
-        x: 100; y: 190; color: "#b1c9de"
+        x: 100; y: 190; color: Appearance.muted
         text: "Open a client to sign in or out, or start a fresh profile. A saved profile does not guarantee a login."
     }
     ListView {
@@ -158,7 +158,7 @@ FocusScope {
             text: view.dialog === "server" ? "Jellyfin server" : (view.dialog === "reset" ? "Start a fresh profile for " : "") + (view.selected?.name ?? "")
         }
         Caption {
-            x: 190; y: 370; width: 1540; height: 148; wrapMode: Text.Wrap; color: "#b1c9de"
+            x: 190; y: 370; width: 1540; height: 148; wrapMode: Text.Wrap; color: Appearance.muted
             text: view.dialog === "server" ? "Only use a trusted Jellyfin server. HTTP sends data unencrypted.\nExample: https://media.example.org  ·  Clear to choose in Jellyfin." :
                   view.dialog === "reset" ? "Your previous profile, including local sign-ins, will be archived on this TV. This will not revoke sessions on the server. Sign out in the app first to revoke access." :
                   view.spotify && view.state.active === "spotify" ?
@@ -194,7 +194,7 @@ FocusScope {
         }
     }
     Caption {
-        x: 95; y: 937; width: 1720; color: "#8deaff"
+        x: 95; y: 937; width: 1720; color: Appearance.accent
         text: request.running ? "Working…" : view.notice || (view.dialog === "server" ? "Enter   Save      Escape   Cancel" :
               "↑ ↓   Navigate      Enter   Select      Back   Return      Home   Dashboard")
     }

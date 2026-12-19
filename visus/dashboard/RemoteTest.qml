@@ -35,7 +35,7 @@ FocusScope {
         textFormat: Text.PlainText
     }
     Label { x: 104; y: 82; text: "Remote test"; font.pixelSize: Appearance.px(64); font.bold: true }
-    Label { x: 108; y: 186; text: "Press each direction and OK. Hold an arrow, then move and click the air mouse."; color: "#b1c9de" }
+    Label { x: 108; y: 186; text: "Press each direction and OK. Hold an arrow, then move and click the air mouse."; color: Appearance.muted }
     Repeater {
         model: test.labels
         Panel {
@@ -49,7 +49,7 @@ FocusScope {
                 anchors.centerIn: parent
                 text: parent.modelData
                 font.bold: true
-                color: (test.seen & (1 << parent.index)) ? "#86edca" : "#b1c9de"
+                color: (test.seen & (1 << parent.index)) ? "#86edca" : Appearance.muted
             }
         }
     }
@@ -65,7 +65,7 @@ FocusScope {
         Label { text: "Pointer    ·    " + (test.moved ? "Movement received" : "Waiting for movement") }
         Label { text: "Primary clicks    " + test.clicks }
     }
-    Label { x: 108; y: 833; text: "All input sources count. Home, Menu, media and volume keep their normal actions."; color: "#b1c9de" }
+    Label { x: 108; y: 833; text: "All input sources count. Home, Menu, media and volume keep their normal actions."; color: Appearance.muted }
     Label { x: 108; y: 931; text: "Back   ·   Return to System and clear results"; color: "#9edbff" }
     MouseArea {
         anchors.fill: parent
