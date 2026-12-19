@@ -15,10 +15,72 @@ of test fixtures and screenshots.
 
 ## Reported regressions
 
-- [ ] Mario reports the on-screen keyboard no longer works. Identify the
-  affected application and whether it fails to open, navigate or type.
+- [ ] Mario cannot accept cookie dialogs with the remote in the streaming
+  apps, except Jellyfin, preventing app use. Reproduce
+  with isolated fixtures and public pages. Make consent choices focusable
+  and operable with D-pad and OK, preserving genuine user choice: never
+  auto-accept, dismiss, alter consent or bypass provider controls. Test
+  both acceptance and rejection without real account credentials, and
+  confirm on Visus with Mario.
+  - **19 December 2026 · Local implementation.** Recognized top-level
+    banners take priority over catalog keys on managed player pages and
+    Spotify Accounts. Arrows focus visible choices. OK from outside moves
+    focus into the prompt. A separate OK activates the focused choice.
+    Menu → Next field / Previous field moves native browser focus once,
+    including on YouTube. Toggle pointer is available in the browser menu.
+    HDMI actions are grouped under TV controls. Jellyfin is unchanged.
+  - **Local evidence.** The offline Electron suite exercised Reject,
+    Accept and Preferences on dummy Netflix, Prime Video, Disney+, Joyn,
+    Spotify player and Spotify Accounts origins. These are sample banners.
+    In private Sway the dashboard and Core moved focus both ways inside
+    a sandboxed dummy frame and a separate OK activated Reject. 62 Python
+    tests passed. The local NUC build included the new consent script.
+  - **Public guest checks.** With disposable Electron profiles, D-pad keys
+    reached both Accept and Reject on the Netflix and Spotify OneTrust
+    banners. No public choice was activated. Prime Video, Joyn and YouTube
+    yielded no matching visible banner during the check. Disney+ navigation
+    aborted. Embedded frames and other origins retain native controls.
+  - **Pending on Visus.** Test each app when its prompt occurs naturally.
+    Check focus on both choices without resetting cookies, then use OK
+    only for the desired choice. For inaccessible controls try the native
+    menu steps above. Record the app, prompt and last accessible control.
+    No authenticated playback, Google sign-in or G20S hardware test yet.
+
+**Current priority — app sign-in:** After finishing the current task, focus
+on making sign-in usable with the TV remote across streaming apps. Start
+with Spotify/Google's reported failure and the broken on-screen keyboard,
+then audit other providers' sign-in flows. Preserve authentication security,
+credentials and existing profiles; never bypass provider checks. Record
+what can be tested locally and what needs Mario's real-device validation.
+
+- [ ] Mario reports the on-screen keyboard does not open at all on the
+  Spotify login screen. Reproduce the opening failure.
   Reproduce safely with dummy inputs, fix and test the remote flow without
   logging credentials. Verify on Visus with Mario.
+  - **19 December 2026 · Local search keyboard fix.** Menu → Search
+    keyboard showed `qü` while the browser received only `q`. Under the C
+    locale, wtype silently truncated text at the first umlaut. Core now
+    uses UTF-8 for text entry. In both repos, `tests/visus-keyboard.py`
+    drove Quickshell and Core in private Sway with simulated remote keys.
+    Back cancelled, Type inserted `qüq` without Enter and reopening appended
+    `ß` in an offline Electron field. All 61 Python tests and the local
+    NUC build passed. Check this in a non-sensitive TV search field.
+  - **19 December 2026 · Spotify login opening.** Mario identified the
+    Spotify login flow. The exact page is still unknown. On an offline
+    Spotify Accounts form, OK failed after focus fell back to the page
+    body. OK now focuses the first visible login field and opens the
+    keyboard in this case. Pointer clicks and text inputs marked for email
+    are supported too. The UTF-8 fix above is separate.
+    `tests/visus-navigation.cjs` passed in both repos with simulated
+    Chromium keys and clicks, dummy email, password and code fields,
+    dialog checks and native Enter handling on mock Google pages.
+    The local NUC build passed. No device or account test was performed.
+  - **Verify with Mario.** In the normal Spotify player, before Continue
+    with Google, highlight the empty email field, press OK and close with
+    Back. Try an air-mouse click separately. Record whether the failure is
+    before or after selecting Google. No personal details needed. The
+    Visus keyboard is intentionally absent on Google pages and in the
+    separate full Chrome session. Keep the physical approval gate.
 - [ ] Audit every Visus setting and setup flow requiring a physical keyboard.
   Make each usable with the TV remote directly or an on-screen keyboard,
   including text entry and local confirmation for pairing, networking and
@@ -54,14 +116,25 @@ does not establish that Spotify Free stays playing in a real session.
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.
 - [ ] Verify [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
-  on the NUC with the existing linked account. Mario reports Google login
-  still fails after testing the new flow; the exact step and message need
-  clarification. Google previously rejected the managed browser. The cause
-  is unknown and Open original was never
-  compared successfully. Stop at any warning. Do not reset the profile.
+  on the NUC with the existing linked account. Mario reached the F12
+  approval prompt and could not open Chrome. Google sign-in in this flow
+  remains untested. Google previously rejected the managed browser for an
+  unknown reason. Open original was never compared successfully. Stop at
+  any warning. Do not reset the profile.
   After Google returns to Spotify, test Home → Spotify, confirm the account
   and check remote navigation, playback, ads and persistence on relaunch.
   Check the physical air mouse and keyboard on the G20S setup.
+
+**Chrome approval blocker.** With phone control configured, the private
+Sway test (`tests/visus-prompts.py`) sent three Returns to Sign in with
+Chrome. None launched it. Simulated F12 reached the stub once. Core tests
+reject network F12 and direct network sign-in. These checks cover command
+routing only. QML cannot distinguish the G20S click mapped to Return from
+injected Return. Keep F12 until a dedicated physical input path is verified.
+The next hardware check is to identify the G20S receiver interface and
+press, repeat and release events for OK in D-pad mode, with no account
+page open. Reuse that evidence for pairing. Require a fresh physical press
+bound to the visible action and cancel on focus change or timeout.
 
 **19 December 2026 · Local sign-in checks.** Settings opens a separate
 regular Chrome session using Spotify's existing profile path. No Visus
@@ -153,6 +226,14 @@ opening Watch. A separate OK then opened Videos.
 Use [the launcher](../visus/core/apps.py) and [input handler](../visus/core/navigation.js).
 Prefer a service's own TV controls. Scope web adaptations to the provider;
 do not change DRM, credentials or other apps' profiles.
+
+- [ ] Update navigation in the other streaming apps too, not just Spotify.
+  Aim for their actual remote-first TV behavior: one selection per card,
+  horizontal shelves, vertical column retention, sidebar entry, clear
+  playback controls and Back restoring the previous selection. Adapt each
+  provider separately; preserve native YouTube and Jellyfin TV controls.
+  Verify real signed-in pages with Mario rather than treating fixtures as
+  proof of provider compatibility.
 
 For **each** row, test a real signed-in launch, browsing across and between
 rows, Search, OK, playback, pause/seek, subtitles where available, Back,

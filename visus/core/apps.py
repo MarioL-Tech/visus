@@ -101,14 +101,15 @@ async def install_navigation(process, url):
             await asyncio.sleep(.2)
         session = (await request("Target.attachToTarget", targetId=page["targetId"], flatten=True))["sessionId"]
         await request("Page.enable")
-        script = Path(__file__).with_name("navigation.js").read_text()
+        consent = Path(__file__).with_name("consent.js").read_text()
+        script = consent + "\n" + Path(__file__).with_name("navigation.js").read_text()
         if host == "open.spotify.com":
             script += "\n" + Path(__file__).with_name("spotify.js").read_text()
         source = f"if (location.origin === {json.dumps('https://' + host)}) {{\n{script}\n}}"
         if host == "open.spotify.com":
             # Keep the TV keyboard on Spotify's own login page only.
             login = Path(__file__).with_name("spotify-login.js").read_text()
-            source += f' else if (location.origin === "https://accounts.spotify.com") {{\n{login}\n}}'
+            source += f' else if (location.origin === "https://accounts.spotify.com") {{\n{consent}\n{login}\n}}'
         await request("Page.addScriptToEvaluateOnNewDocument",
                       source=source,
                       worldName="VisusNavigation", runImmediately=True)

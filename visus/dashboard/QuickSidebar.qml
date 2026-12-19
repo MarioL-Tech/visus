@@ -15,7 +15,7 @@ Rectangle {
     readonly property var icons: ({
         tab: "forward", backtab: "rewind", home: "home", settings: "settings", playpause: "play", stop: "stop", keyboard: "search",
         rewind: "rewind", forward: "forward", target: "remote", mute: "mute",
-        source: "cec", input: "input", on: "power", standby: "power",
+        television: "cec", source: "cec", input: "input", on: "power", standby: "power",
         confirm: "power", cancel: "back", saver: "display", pointer: "remote"
     })
     width: 546; height: body.height + 48

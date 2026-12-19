@@ -12,13 +12,14 @@ class Handset:
         self.path = config / "handset.json"
         self.menu_id = None
         self.typing_for = None
+        self.menu_browser = None
         self.buttons = []
         try:
             self.tv_volume = json.loads(self.path.read_text()) == {"tvVolume": True}
         except (OSError, ValueError):
             self.tv_volume = False
 
-    def menu(self, confirm=False):
+    def menu(self, confirm=False, hdmi=False):
         if self.core.prompt_active():
             return
         current = self.core.overlays.handle("status", {})["overlay"]
@@ -40,9 +41,16 @@ class Handset:
             choices.append(("Toggle pointer", "pointer"))
             choices.append(("Screensaver", "saver"))
         target = "TV" if self.tv_volume else "Visus"
-        choices += [(target + " mute", "mute"), ("Volume keys: " + target, "target"),
-                    ("Use Visus HDMI", "source"), ("TV input", "input"),
-                    ("Wake TV", "on"), ("TV standby…", "standby")]
+        television = [("Use Visus HDMI", "source"), ("TV input", "input"),
+                      ("Wake TV", "on"), ("TV standby…", "standby")]
+        browser = self.core.media.active in CLIENTS and self.core.media.active != "jellyfin"
+        page_controls = browser and not self.core.media.apps.signing_in
+        if page_controls:
+            choices += [("Next field", "tab"), ("Previous field", "backtab"), ("Toggle pointer", "pointer")]
+        choices += [(target + " mute", "mute"), ("Volume keys: " + target, "target")]
+        choices += [("TV controls…", "television")] if page_controls else television
+        if hdmi:
+            choices = television
         if confirm:
             choices = [("Cancel", "cancel"), ("Put TV in standby", "confirm")]
         result = self.core.overlays.handle("show", {
@@ -52,6 +60,7 @@ class Handset:
                             "items": [label for label, _ in choices]}],
         })
         self.menu_id = result["overlay"]["id"]
+        self.menu_browser = self.core.media.apps.process if browser else None
         self.typing_for = None
         self.buttons = [button for _, button in choices]
         self.core.emit("overlay", layers=self.core.overlay("status", {}))
@@ -106,11 +115,13 @@ class Handset:
     async def press(self, button):
         if button == "menu":
             self.menu()
+        elif button == "television":
+            self.menu(hdmi=True)
         elif button in ("tab", "backtab"):
             # A single explicit remote press moves native focus after the
             # menu releases it. No text, page inspection or form submission.
             async with self.core.media.lock:
-                if self.core.media.apps.signing_in:
+                if self.core.media.apps.active and self.core.media.apps.process is self.menu_browser:
                     modifiers = ["-M", "shift"] if button == "backtab" else []
                     await run("wtype", "-s", "150", *modifiers, "-k", "Tab", "-s", "20")
         elif button == "pointer":

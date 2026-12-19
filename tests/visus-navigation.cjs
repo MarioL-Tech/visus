@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const dir = fs.existsSync(path.join(__dirname, "../machines/visus")) ? "../machines/visus" : "../visus";
-const script = fs.readFileSync(path.join(__dirname, dir, "core/navigation.js"), "utf8");
+const consent = fs.readFileSync(path.join(__dirname, dir, "core/consent.js"), "utf8");
+const script = consent + "\n" + fs.readFileSync(path.join(__dirname, dir, "core/navigation.js"), "utf8");
 
 app.whenReady().then(async () => {
     const win = new BrowserWindow({width: 900, height: 600, show: true,
@@ -216,6 +217,15 @@ app.whenReady().then(async () => {
         <input id="username" autocomplete="username"><button id="continue">Continue</button>
         <input id="masked" type="password"><input id="code" autocomplete="one-time-code"></form>
         <button id="away">Other</button>`, {headers: {"Content-Type":"text/html"}}));
+    const board = () => js('!!document.querySelector("#visus-login-keyboard")');
+    async function clickUsername() {
+        const pos = await js(`(() => {
+            const r = document.querySelector("#username").getBoundingClientRect();
+            return {x:r.x + 5, y:r.y + 5};
+        })()`);
+        for (const type of ["mousePressed","mouseReleased"])
+            await page.debugger.sendCommand("Input.dispatchMouseEvent", {...pos, type, button:"left", clickCount:1});
+    }
     for (const url of ["https://accounts.spotify.com.example.org/en/login",
             "https://accounts.google.com.example.org/v3/signin/identifier",
             "https://accounts.google.com/v3/signin/identifier",
@@ -228,11 +238,19 @@ app.whenReady().then(async () => {
         await page.executeJavaScriptInIsolatedWorld(42, [{code: login}]);
         const enabled = url.endsWith("/de/login");
         assert.equal(await js('document.documentElement.hasAttribute("data-visus-login")'), enabled);
+        if (!enabled) {
+            page.focus();
+            page.debugger.attach();
+            await clickUsername();
+            await browserKey("Enter", 13, "username");
+            assert(!await board());
+            assert(await js("!!window.submitted"), "Dummy form retained its own Enter handling");
+            page.debugger.detach();
+        }
     }
     page.focus();
     await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
     page.debugger.attach();
-    const board = () => js('!!document.querySelector("#visus-login-keyboard")');
     const codes = {Enter:13, Escape:27, ArrowDown:40, ArrowUp:38, ArrowLeft:37, ArrowRight:39};
     async function typeKeys(id, ...keys) {
         for (const key of keys) await browserKey(key, codes[key], id);
@@ -264,10 +282,65 @@ app.whenReady().then(async () => {
     assert(!await board());
     await typeKeys("code","ArrowUp","Enter","Enter","ArrowRight","Enter","Escape");
     assert.equal(await js('document.activeElement.value'), "12");
+    await js('document.activeElement.blur()');
+    await typeKeys("username", "Enter");
+    assert(await board(), "OK should recover from lost focus");
+    await typeKeys("username", "Escape");
+    await js('document.querySelector("#username").click()');
+    assert(!await board(), "A page-generated click cannot open the keyboard");
+    await clickUsername();
+    assert(await board(), "Air mouse click should open the keyboard");
+    await typeKeys("username", "Escape");
+    await js(`document.querySelector("form").innerHTML =
+        '<input type="text" autocomplete="email" id="email"><button>Continue</button>'`);
+    await typeKeys("email", "Enter");
+    assert(await board(), "Email autocomplete on a text field");
+    await typeKeys("email", "Escape");
+    await js('document.body.insertAdjacentHTML("beforeend", "<dialog open>Consent</dialog>")');
+    await typeKeys("email", "ArrowDown");
+    await js('document.activeElement.blur()');
+    await typeKeys("", "Enter");
+    assert(!await board());
     assert.equal(await js("!!window.submitted"), false);
     page.debugger.detach();
-    console.log("Spotify login: origin, focus, keyboard, email, password and code passed");
+    console.log("Spotify login: focus recovery, pointer, email, password, code and dialog checks passed");
     console.log("Google login and consent pages excluded from the Visus keyboard");
+    // Only these in-memory pages receive consent clicks. Start with a
+    // focused background button to catch accidental activation behind a banner.
+    for (const [host, id] of Object.entries({
+        "www.netflix.com":"onetrust-banner-sdk", "www.primevideo.com":"sp-cc",
+        "www.disneyplus.com":"onetrust-pc-sdk", "www.joyn.at":"cookie-banner",
+        "open.spotify.com":"onetrust-banner-sdk", "accounts.spotify.com":"onetrust-banner-sdk"
+    })) {
+        await win.loadURL("https://" + host + "/en/login");
+        await js(`document.body.innerHTML = '<button id="outside">Behind</button>';
+            document.querySelector("#outside").focus();
+            window.actions = [];
+            document.addEventListener("click", e => window.actions.push(e.target.id));`);
+        const adapter = host === "accounts.spotify.com" ? consent + "\n" + login :
+            host === "open.spotify.com" ? script + "\n" + spotify : script;
+        await page.executeJavaScriptInIsolatedWorld(42, [{code:adapter}]);
+        await js(`document.body.insertAdjacentHTML("beforeend",
+            '<section id="${id}" style="position:fixed;bottom:15px;left:15px">' +
+            '<button hidden>Hidden</button><button id="reject">Reject</button>' +
+            '<button disabled>Disabled</button><button id="accept">Accept</button>' +
+            '<div role="button" id="prefs">Preferences</div></section>')`);
+        page.focus();
+        page.debugger.attach();
+        await typeKeys("reject", "Enter", "ArrowLeft");
+        assert(await js('document.activeElement.hasAttribute("data-visus-consent-focus")'));
+        await typeKeys("accept", "ArrowRight");
+        await typeKeys("reject", "ArrowLeft");
+        assert.deepEqual(await js("window.actions"), []);
+        await typeKeys("reject", "Enter");
+        assert.deepEqual(await js("window.actions"), ["reject"]);
+        await typeKeys("accept", "ArrowRight", "Enter");
+        assert.deepEqual(await js("window.actions"), ["reject","accept"]);
+        await typeKeys("prefs", "ArrowDown", "Enter");
+        assert.deepEqual(await js("window.actions"), ["reject","accept","prefs"]);
+        page.debugger.detach();
+    }
+    console.log("Offline consent: focus containment, explicit Reject, Accept and Preferences passed");
     // Synthetic provider pages: one fully visible card, a clipped neighbour,
     // an unrelated row below and a dynamic details dialog.
     page.session.protocol.unhandle("https");

@@ -58,8 +58,12 @@ selection. Text editing, dialogs and fullscreen playback keep their own
 controls. The adaptation depends on Spotify's website, not a playback API.
 
 **Spotify email sign-in.** Select Login, then OK on Spotify's Log in
-button. The email field gets an ice-blue outline. Use Up/Down to switch
-fields or buttons and OK on a field to open the on-screen keyboard.
+button in the normal Visus player. The email field gets an ice-blue
+outline. Use Up/Down to switch fields or buttons and OK on a field to
+open the on-screen keyboard. If the page loses focus, OK on the page
+background returns to the first visible login field and opens the keyboard.
+In pointer mode, click the field. Handle any consent prompt first.
+Open original, Sign in with Chrome and Google pages have no Visus keyboard.
 Choose letters with arrows and OK. Shift toggles capitals, #+= switches
 symbols, and Erase deletes a character. Done or Back closes the keyboard
 without undoing the edits. Press Down to highlight Continue and OK to
@@ -148,11 +152,17 @@ Netflix, Prime Video, Disney+, Spotify and Joyn use `core/navigation.js`. Arrows
 
 The Visus-only Jellyfin build loads this script in a Qt WebEngine application world. For Chrome, Core uses an anonymous debugging pipe inherited by the browser, **not** a TCP listener. It runs the packaged navigation script only on the launcher site's HTTPS origin in an isolated world. Spotify separately enables `core/spotify-login.js` only on `https://accounts.spotify.com` in the managed player. Never forward debugging commands or page content to the remote. Other provider sign-in redirects, embedded frames, non-focusable cards, custom carousels and playback controls can still need the air mouse or phone touchpad. Full-size playing videos keep their native arrow handling.
 
+**Cookie prompts.** Use an arrow to enter a recognized banner, then move between the site's choices. Check the focus outline before pressing OK. Visus does not choose for you. If a banner is embedded, or the site handles its own navigation, try **Menu → Next field** or **Previous field**. Each moves browser focus once. Press OK separately on the intended choice. If focus is unclear, use **Menu → Toggle pointer**. During browser playback HDMI actions are under **Menu → TV controls…**.
+
+The managed streaming players and Spotify Accounts handle recognized top-level prompts only. Embedded frames, redirects, YouTube and the separate Chrome sign-in window keep their own page controls. Jellyfin is unchanged.
+
 Run `xvfb-run -a electron --ozone-platform=x11 tests/visus-navigation.cjs` for the offline focus test. Recheck actual navigation on each service after browser or client upgrades.
 
 For Jellyfin, test an existing signed-in profile as well as a fresh setup. A working Connect button is not a library test. On a test server with at least two libraries and two movies, start with a saved Desktop layout, launch from Visus, move right and left across My Media, open Movies with OK, then move to another title and open its details. Repeat after Home and relaunch with no mouse input. Check that the selected card stays outlined between phone keypresses, sign-in persists, and the page does not keep reloading.
 
 Focus a search field first, then open **Menu → Search keyboard**. Use arrows and OK to compose text, choose **Type** to insert it, then press OK separately if needed. Back cancels. Home exits the app. The keyboard times out after two minutes. Text is visible on the TV and goes to the focused control, so never use it for credentials. The local-only `handset.type` command reads JSON on stdin and checks the overlay and browser process before typing.
+
+Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), wtype and Electron available. It drives the dashboard with simulated keys in a private Wayland session and checks cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
 
 ## Playback limitations and checks on the NUC
 

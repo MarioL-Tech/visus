@@ -3,7 +3,8 @@
 (() => {
     if (window !== top || location.origin !== "https://accounts.spotify.com") return;
     const login = () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
-    const fields = 'input#username,input[autocomplete=username],input[type=email],input[type=password],' +
+    const fields = 'input#username,input[autocomplete~=username],input[autocomplete~=email],' +
+        'input[type=email],input[type=password],' +
         'input[autocomplete=one-time-code],input[inputmode=numeric],input[data-testid=login-username],' +
         'input[type=tel]';
     const controls = fields + ',button,a[href],input[type=submit]';
@@ -16,6 +17,8 @@
     const blocked = () => !login() ||
         [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],#onetrust-banner-sdk')]
             .some(visible);
+
+    const firstField = () => [...document.querySelectorAll(fields)].find(visible);
 
     function close() {
         host?.remove();
@@ -102,7 +105,7 @@
             if (field && (!field.isConnected || !visible(field) || blocked())) close();
             document.documentElement.toggleAttribute("data-visus-login", login());
             if (blocked()) return;
-            const input = [...document.querySelectorAll(fields)].find(visible);
+            const input = firstField();
             if (input && input !== last && document.activeElement === document.body) focus(input);
             last = input;
             mark();
@@ -118,6 +121,12 @@
         window.addEventListener("focusin", event => {
             if (field && event.target !== field) close();
             mark();
+        }, true);
+        // In pointer mode the G20S sends a click instead of Enter.
+        window.addEventListener("click", event => {
+            const input = event.target;
+            if (event.isTrusted && event.button === 0 && !field && input === document.activeElement &&
+                    input.matches(fields) && visible(input) && !blocked()) open(input);
         }, true);
         window.addEventListener("keydown", event => {
             if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
@@ -138,10 +147,16 @@
                 if (key === "ArrowUp" && selected >= 10) selected -= 10;
                 if (key === "ArrowDown" && selected + 10 < keys().length) selected += 10;
                 draw();
-            } else if (key === "Enter" && active.matches(fields) && visible(active)) {
+            } else if (key === "Enter") {
+                // A page update can drop focus without replacing the input.
+                // Recover only from the body. Keep native button activation.
+                const input = active === document.body ? firstField() : active;
+                if (!input?.matches(fields) || !visible(input)) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                if (!event.repeat) open(active);
+                if (event.repeat) return;
+                if (active !== input) focus(input);
+                if (document.activeElement === input && !blocked() && visible(input)) open(input);
             } else if (key === "ArrowDown" || key === "ArrowUp") {
                 const list = [...document.querySelectorAll(controls)].filter(visible);
                 const index = list.indexOf(active);

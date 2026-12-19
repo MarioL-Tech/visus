@@ -508,6 +508,33 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.menu_choice("Put TV in standby")
         self.assertEqual(cec.handle.await_count, 1)
 
+    async def test_web_menu_native_focus_never_submits(self):
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run:
+            for app in ("netflix", "prime", "disney", "joyn", "spotify", "youtube"):
+                await self.core.handle("app.launch", {"id": app}, True)
+                for label, args in [("Next field", []), ("Previous field", ["-M", "shift"])]:
+                    await self.core.handle("handset.press", {"button": "menu"}, True)
+                    await self.menu_choice(label)
+                    run.assert_awaited_once_with("wtype", "-s", "150", *args, "-k", "Tab", "-s", "20")
+                    run.reset_mock()
+                await self.core.handle("handset.press", {"button": "menu"}, True)
+                await self.menu_choice("TV controls…")
+                await self.menu_choice("TV standby…")
+                await self.menu_choice("Cancel")
+            await self.core.handle("app.launch", {"id": "jellyfin"}, True)
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            self.assertNotIn("tab", self.core.handset.buttons)
+
+    async def test_text_input_uses_utf8_stdin(self):
+        with patch("media.asyncio.create_subprocess_exec") as spawn:
+            spawn.return_value.returncode = 0
+            spawn.return_value.communicate.return_value = (b"", b"")
+            await self.core.handle("input.text", {"text": "Grüße aus Wien"}, False)
+            self.assertEqual(spawn.call_args.args, ("wtype", "-s", "65", "-"))
+            self.assertEqual(spawn.call_args.kwargs["env"]["LC_ALL"], "C.UTF-8")
+            spawn.return_value.communicate.assert_awaited_once_with("Grüße aus Wien".encode())
+
     async def test_web_keyboard_bound_to_open_client(self):
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("handset.input_event", new_callable=AsyncMock) as send:

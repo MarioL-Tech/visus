@@ -26,10 +26,10 @@ PLAYBACK = {
 }
 
 
-async def run(*args, payload=b""):
+async def run(*args, payload=b"", locale="C"):
     proc = await asyncio.create_subprocess_exec(
         *args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+        stderr=asyncio.subprocess.DEVNULL, env={**os.environ, "LC_ALL": locale})
     try:
         out, _ = await asyncio.wait_for(proc.communicate(payload), 4)
     except (TimeoutError, asyncio.CancelledError):
@@ -55,7 +55,9 @@ async def input_event(name, data):
         text = data["text"]
         if not isinstance(text, str) or not text.isprintable() or not 1 <= len(text) <= 1024:
             raise ValueError()
-        await run("wtype", "-s", "65", "-", payload=text.encode())
+        # wtype decodes stdin using the process locale. In C it silently
+        # drops the first non-ASCII character and everything after it.
+        await run("wtype", "-s", "65", "-", payload=text.encode("utf-8"), locale="C.UTF-8")
     elif name == "pointer":
         if data.get("click") is True:
             await run("wlrctl", "pointer", "click")

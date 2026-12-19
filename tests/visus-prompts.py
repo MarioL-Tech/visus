@@ -7,7 +7,7 @@ from visus_wayland import run
 REPLIES = """
 case "$1" in
     remote.status) echo '{"origin":"https://visus.invalid","count":1,"remaining":0}'; exit 0 ;;
-    app.status) echo '{"apps":[{"id":"jellyfin","installed":true,"name":"Jellyfin"}]}'; exit 0 ;;
+    app.status) echo '{"apps":[{"id":"jellyfin","installed":true,"name":"Jellyfin"},{"id":"spotify","installed":true,"name":"Spotify"}]}'; exit 0 ;;
     cec.status) echo '{"available":true,"power":"on"}'; exit 0 ;;
 esac
 """
@@ -51,6 +51,15 @@ async def prompts(tv):
     await keys("Down", "Right", "Return")
     await keys("Return")  # Server address editor, empty field.
     await interrupted("server")
+
+    # Network controllers can send Return repeatedly. Only the reserved
+    # F12 should reach the stub here. This does not attest a USB device.
+    await keys("Down", "Down", "Return", "Right")
+    await keys("Return", "Return", "Return")
+    assert not tv.calls.read_text(), "Return authorized the full browser"
+    await keys("F12")
+    await expect("app.spotifySignIn", {})
+    await keys("Escape", "Escape")
 
     await event("navigate", page="settings")
     await keys("Down", "Down", "Right", "Return")

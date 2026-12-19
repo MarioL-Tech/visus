@@ -42,7 +42,7 @@ async def session(root, stack, test, replies):
     echo ready >> watches
     exec cat events
 fi
-""" + replies + """
+""" + (replies or "") + """
 echo "$1 $2" >> calls""",
     }.items():
         file = root / name
@@ -56,6 +56,18 @@ echo "$1 $2" >> calls""",
     start("sway", "-c", str(root / "config"))
     await wait_for(lambda: (root / "bus").exists() and any(p.is_socket() for p in root.glob("wayland-*")))
     env["WAYLAND_DISPLAY"] = next(p.name for p in root.glob("wayland-*") if p.is_socket())
+
+    async def keys(*names):
+        for name in names:
+            proc = await asyncio.create_subprocess_exec("wtype", "-s", "90", "-k", name, "-s", "100", env=env)
+            assert await proc.wait() == 0
+        await asyncio.sleep(.15)
+
+    if replies is None:
+        # The keyboard test provides its own Core and starts the dashboard
+        # only after the private Unix socket is ready.
+        await test(SimpleNamespace(env=env, root=root, keys=keys, wait_for=wait_for, start=start))
+        return
     start("qs", "--path", str(DASHBOARD / "shell.qml"))
     await wait_for(lambda: (root / "watches").exists())
 
@@ -73,12 +85,6 @@ echo "$1 $2" >> calls""",
     async def event(name, **fields):
         print(json.dumps(dict(event=name, **fields)), file=events)
         await asyncio.sleep(.35)
-
-    async def keys(*names):
-        for name in names:
-            proc = await asyncio.create_subprocess_exec("wtype", "-s", "90", "-k", name, "-s", "100", env=env)
-            assert await proc.wait() == 0
-        await asyncio.sleep(.15)
 
     async def expect(action, data):
         await wait_for(lambda: calls.stat().st_size)
