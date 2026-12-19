@@ -7,6 +7,7 @@ FocusScope {
     id: view
     required property bool wifi
     signal closed(bool goHome)
+    readonly property bool promptActive: !!prompt || confirmingPair
 
     readonly property var adapter: wifi
         ? Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null

@@ -4,6 +4,7 @@ import Quickshell.Io
 FocusScope {
     id: view
     signal closed(bool goHome)
+    readonly property bool promptActive: confirming
     focus: true
     property bool available: false
     property string power: "unknown"

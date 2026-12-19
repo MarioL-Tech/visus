@@ -4,6 +4,7 @@ import Quickshell.Io
 FocusScope {
     id: view
     signal closed(bool goHome)
+    readonly property bool promptActive: !!dialog
     property var state: ({ apps: [], server: "", localInstalled: false })
     property string dialog: ""
     property bool localKeyRequired: false

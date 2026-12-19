@@ -22,8 +22,25 @@ The object includes the normalized description, opaque `id`, integer `revision`
 (starting at 1) and `remainingMs`. Expiry is monotonic. The renderer hides the
 surface locally even if Core disconnects; Core drops expired state on the next
 request. There is no separate broadcast on timeout or history of missed events.
-A new `show` replaces the previous overlay, except that passive notifications
-are dropped while a focused overlay is visible. Check the returned state.
+A new `show` can replace a passive overlay. While a focused overlay is
+visible, passive notices leave it unchanged and a second focused `show`
+fails. Update the current ID and revision to change an interactive panel.
+`notification.show` is always passive. Use `overlay.show` for confirmations.
+
+## TV prompt priority
+
+Core refuses new panels, updates and notification requests during a live
+pairing code, phone power confirmation or sharing session. While pairing
+or confirming phone power, it also suppresses Quick settings and internal
+notices such as volume feedback. Volume commands still work. Paired clients
+cannot directly edit or dismiss the system menu. Back still works.
+
+The dashboard dismisses overlapping panels by ID and revision during
+local power, pairing, revocation, incoming media approval, app settings
+dialogs, Smart Home setup, wireless prompts, display preview and CEC
+standby confirmation. This includes panels already in flight. A discarded
+panel never waits in a queue for the next OK. Check the latest state before
+sending an update. These focus rules do not change who can approve an action.
 
 ## Description
 
@@ -114,3 +131,10 @@ putting secrets in visible or broadcast content. No AI, arbitrary commands,
 remote image fetcher, media search or implicit action dispatcher runs here.
 
 Run `python3 -m unittest tests.test_visus_overlays -v` from the repository root.
+
+
+Run `python3 tests/visus-prompts.py` from either repository root with
+dbus-daemon, Sway, Quickshell (`qs`) and wtype on PATH. The test uses a
+temporary home, a private bus, a headless compositor, simulated Core events
+and a stub for systemctl. It exercises interruption, Back, expiry and
+reconnection without requesting a real power or account action.

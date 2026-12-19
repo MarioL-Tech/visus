@@ -224,6 +224,7 @@ ShellRoot {
     Timer { id: powerTimeout; interval: 19000; onTriggered: { if (root.remotePower) root.back() } }
     Overlays {
         id: overlays
+        promptActive: !!root.pendingPower || !!wireless.item?.promptActive || root.photo?.phase === "offered"
         volume: root.volume
         appName: root.activeApp === "mpv" ? "Local media" : root.catalog.find(a => a.action === root.activeApp)?.title ?? ""
         onAction: (name, data) => root.send(name, data)

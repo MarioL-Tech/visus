@@ -7,6 +7,9 @@ import Quickshell.Wayland
 PanelWindow {
     id: osd
     signal action(string name, var data)
+    // A local confirmation can start before Core sees the next key.
+    required property bool promptActive
+    onPromptActiveChanged: if (promptActive && current) dismiss()
     property var current: null
     property string volume: ""
     property string appName: ""
@@ -41,6 +44,11 @@ PanelWindow {
             handset = []
             current = null
             rows = []
+            return
+        }
+        if (promptActive) {
+            // Discard the matching revision, never defer a panel until after OK.
+            action("overlay.dismiss", {id: next.id, revision: next.revision})
             return
         }
         // Status polling must not keep an overlay alive or reset navigation.

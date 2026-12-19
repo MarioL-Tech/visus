@@ -245,6 +245,68 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.core.photos.phase, "offered")
             self.assertIsNone(self.core.photos.file)
 
+    async def test_protected_prompts_refuse_panels_without_delaying_notices(self):
+        panel = {"type": "ui", "focus": True, "text": "Test"}
+        queue = asyncio.Queue()
+        self.core.subscribers[queue] = True
+        self.pair.origin = "https://visus.test"
+        for prompt in ("pairing", "power"):
+            if prompt == "pairing":
+                self.pair.issue()
+            else:
+                await self.core.handle("power", {"command": "reboot"}, False)
+            while not queue.empty():
+                queue.get_nowait()
+            for local in (True, False):
+                for name, payload in (("overlay.show", panel),
+                                      ("overlay.show", {"type": "confirmation", "text": "Test?"}),
+                                      ("notification.show", {"text": "Test"})):
+                    with self.subTest(prompt=prompt, local=local, name=name), self.assertRaises(ValueError):
+                        await self.core.handle(name, payload, local)
+            self.core.notify("network", "Test")
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            self.assertTrue(queue.empty())
+            self.assertIsNone(self.core.overlay("status", {})["overlay"])
+            if prompt == "pairing":
+                self.assertTrue(self.pair.code)
+                await self.core.handle("remote.cancel", {}, True)
+            else:
+                self.assertTrue(self.core.power_deadline)
+                await self.core.handle("power.cancel", {}, True)
+            self.assertTrue(queue.empty())
+            result = await self.core.handle("overlay.show", panel, False)
+            layer = result["overlay"]
+            await self.core.handle("overlay.dismiss", {"id": layer["id"], "revision": 1}, True)
+
+    async def test_notification_cannot_request_confirmation_or_replace_menu(self):
+        with self.assertRaises(ValueError):
+            await self.core.handle("notification.show", {"type": "confirmation", "text": "Approve?"}, False)
+        await self.core.handle("input.key", {"key": "Menu"}, False)
+        await self.menu_choice("TV standby…")
+        layer = self.core.overlay("status", {})["overlay"]
+        ref = {"id": layer["id"], "revision": layer["revision"]}
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.show", {"type": "ui", "focus": True, "text": "Test"}, False)
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("overlay.dismiss", ref, False)
+        result = await self.core.handle("notification.show", {"text": "Other notice"}, False)
+        self.assertEqual(result["overlay"]["id"], ref["id"])
+        await self.menu_choice("Cancel")
+        self.assertIsNone(self.core.overlay("status", {})["overlay"])
+
+    async def test_pairing_and_power_timeout_release_overlay_slot(self):
+        self.pair.code = "expired"
+        self.pair.expiry = self.core.power_deadline = 0
+        panel = {"type": "confirmation", "text": "Test?"}
+        layer = (await self.core.handle("overlay.show", panel, True))["overlay"]
+        self.assertTrue(layer["focus"])
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.show", panel, False)
+        ref = {"id": layer["id"], "revision": 1, "component": "decision", "value": False}
+        await self.core.handle("overlay.event", ref, True)
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.event", ref, True)
+
     async def test_picks_are_local_and_respect_sensitive_prompts(self):
         payload = {"type": "picks", "focus": True, "components": [
             {"id": "pick", "kind": "recommendation", "text": "Demo"}]}

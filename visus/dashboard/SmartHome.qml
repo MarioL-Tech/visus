@@ -4,6 +4,7 @@ import Quickshell.Io
 FocusScope {
     id: view
     signal closed(bool goHome)
+    readonly property bool promptActive: editing
 
     property var snapshot: ({ url: "", connected: false, message: "Checking…", entities: [] })
     property string notice: ""

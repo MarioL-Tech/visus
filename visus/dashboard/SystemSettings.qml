@@ -5,6 +5,7 @@ FocusScope {
     id: view
     required property string category
     signal closed(bool goHome)
+    readonly property bool promptActive: !!preview
     signal openWifi()
     signal preferencesChangedByUser(var values)
 

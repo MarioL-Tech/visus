@@ -13,6 +13,20 @@ a task after recording the test, device and outcome; distinguish a simulated
 player from a signed-in service. Keep credentials and personal libraries out
 of test fixtures and screenshots.
 
+## Reported regressions
+
+- [ ] Mario reports the on-screen keyboard no longer works. Identify the
+  affected application and whether it fails to open, navigate or type.
+  Reproduce safely with dummy inputs, fix and test the remote flow without
+  logging credentials. Verify on Visus with Mario.
+- [ ] Audit every Visus setting and setup flow requiring a physical keyboard.
+  Make each usable with the TV remote directly or an on-screen keyboard,
+  including text entry and local confirmation for pairing, networking and
+  other settings. Test with remote-equivalent input and dummy credentials.
+  Preserve local-only authorization, password privacy, TLS and sensitive
+  confirmations; network-generated events must not approve themselves.
+  Document any external application or challenge that cannot be adapted.
+
 ## 1. Finish Spotify Free and background playback
 
 The local prototype adds a TV sidebar and shelf navigation to the official web player,
@@ -273,10 +287,23 @@ fixture received the next arrow key after Back. No live AI or catalog is connect
 - [ ] Resolve a user-selected ID to a trusted app or details page. Offer
   search when deep links are unsupported. No automatic purchases, account
   changes, power commands or arbitrary QML, JavaScript or shell execution.
-- [ ] Support passive notices and explicitly requested interactive panels.
-  Protect pairing, power and other system prompts from replacement. Test
-  timeout, stale revisions, duplicate events, cancellation, malicious
-  payloads and assistant disconnection. Keep normal TV controls offline.
+**19 December 2026 · [TV prompt priority](../visus/OVERLAYS.md#tv-prompt-priority).**
+A second focused panel can no longer replace the first. Notification requests
+stay passive. Core blocks new panels during pairing, phone power approval
+and media sharing. The dashboard discards panels that arrive during local
+confirmations. Local API tests covered cancellation, expired prompts,
+duplicate decisions, stale IDs, invalid payloads and Quick settings.
+
+The [Wayland test](../tests/visus-prompts.py) used simulated events and
+wtype in private 1080p Sway. It checked local and phone power prompts,
+phone revocation, an empty server editor, CEC standby and video approval.
+Fresh Picks opened after cancellation. Back, timeout and a simulated Core
+disconnect released focus. No live assistant or hardware was involved.
+
+- [ ] Repeat on the NUC with the physical remote. Check wireless prompts,
+  display preview, Home Assistant setup and actual playback focus. When an
+  assistant transport exists, test its disconnection and duplicate delivery
+  independently of Core reconnect. Keep normal TV controls offline.
 - [ ] Evaluate push-to-talk only after verifying microphone hardware and
   consent. Provide a visible listening state and cancel action. No
   always-on capture by default.
@@ -319,11 +346,12 @@ fixture received the next arrow key after Back. No live AI or catalog is connect
   `python3 tests/visus-music.py` for music → Home → manual saver → wake.
   Add `--idle` for the one-minute Wayland idle test. Both require Python
   with dbus-next, dbus-daemon, Sway, Quickshell (qs), grim and wtype.
-  The widget changes passed the NUC build and 57 Python tests in each repo.
-  Extend end-to-end coverage to casting interruption and AI dismissal.
-  Local Core tests cover Home during a photo transfer and during demo Picks,
-  including rejection of a late selection after reopening. The 57 NixOS
-  Visus tests and local NUC build passed. Physical inputs still need testing.
+  Run `python3 tests/visus-prompts.py` for prompt priority and demo Picks
+  dismissal. Both repositories passed the manual music and prompt tests
+  and all 60 Python tests. The NixOS copy also passed the real one-minute
+  idle test and local NUC build. Extend coverage to an interrupted live
+  transfer. Core tests currently cover Home during a photo transfer and
+  rejection of late Picks selections. Physical inputs still need testing.
 - [ ] Compare the reusable app with the NUC copy before release. Establish
   a reviewed repository remote, version pin and rollback plan before
   switching the NixOS host to consume this repo. Preserve NUC-specific

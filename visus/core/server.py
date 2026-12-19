@@ -84,7 +84,15 @@ class Core:
                 "shortcuts": self.favorites(), "preferences": systeminfo.preferences(),
                 "layers": self.overlay("status", {})}
 
+    def prompt_active(self):
+        now = time.monotonic()
+        return self.power_deadline > now or (bool(self.pairing.code) and self.pairing.expiry > now)
+
     def overlay(self, action, data):
+        # Internal volume and network updates still apply during a prompt.
+        # Drop their notices without emitting or queuing a replacement.
+        if action == "show" and self.prompt_active():
+            action, data = "status", {}
         result = self.overlays.handle(action, data)
         if result["overlay"] and result["overlay"]["id"] == self.handset.menu_id:
             result["handset"] = self.handset.buttons
@@ -197,8 +205,7 @@ class Core:
         if group in ("photo", "video"):
             if action == "open":
                 if (not self.pairing.origin or not self.pairing.devices or self.media.active
-                        or self.media.lock.locked() or self.power_deadline > time.monotonic()
-                        or (self.pairing.code and self.pairing.expiry > time.monotonic())
+                        or self.media.lock.locked() or self.prompt_active()
                         or self.overlay("status", {})["overlay"]):
                     raise ValueError("Receiver unavailable")
                 if group == "video" and self.media.spotify_pid:
@@ -286,20 +293,19 @@ class Core:
             return await self.ha.handle(action, data)
         if group in self.hardware:
             return await self.hardware[group].handle(action, data)
-        if self.photos.phase and name in ("overlay.show", "notification.show"):
-            raise ValueError("Finish sharing first")
+        if name in ("overlay.show", "overlay.update", "notification.show"):
+            if self.photos.phase or self.prompt_active():
+                raise ValueError("Finish the TV prompt first")
         if group == "overlay":
-            if action == "show" and data.get("type") == "picks":
-                if not local:
-                    raise web.HTTPForbidden()
-                now = time.monotonic()
-                if self.power_deadline > now or (self.pairing.code and self.pairing.expiry > now):
-                    raise ValueError("Finish the TV prompt first")
+            if not local and action == "show" and data.get("type") == "picks":
+                raise web.HTTPForbidden()
             if not local and action in ("update", "dismiss"):
                 shown = self.overlays.handle("status", {})["overlay"]
                 if shown and shown["type"] == "picks":
                     raise web.HTTPForbidden()
             if self.handset.menu_id and data.get("id") == self.handset.menu_id:
+                if action == "dismiss" and not local:
+                    raise web.HTTPForbidden()
                 if action == "update":
                     raise ValueError("The system menu is not editable")
                 if action == "event":
@@ -307,7 +313,7 @@ class Core:
                     return self.overlays.handle("status", {})
             return self.overlay(action, data)
         if name == "notification.show":
-            return self.overlay("show", {"text": data["text"], "type": data.get("type", "system")})
+            return self.overlay("show", {"text": data["text"], "type": data.get("type", "system"), "focus": False})
         if name == "power" and data["command"] in ("poweroff", "reboot"):
             if not any(self.subscribers.values()):
                 raise RuntimeError("No dashboard")

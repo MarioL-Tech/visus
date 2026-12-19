@@ -19,6 +19,8 @@ class Handset:
             self.tv_volume = False
 
     def menu(self, confirm=False):
+        if self.core.prompt_active():
+            return
         current = self.core.overlays.handle("status", {})["overlay"]
         if current and current["focus"]:
             if current["id"] == self.menu_id:

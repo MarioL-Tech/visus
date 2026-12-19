@@ -126,9 +126,10 @@ class Overlays:
             fields(data, set())
         elif action == "show":
             candidate = validate(data)
-            if candidate["type"] == "picks":
-                require(not self.current or not self.current["focus"], "Another dialog is active")
-            if not self.current or not self.current["focus"] or candidate["focus"]:
+            if self.current and self.current["focus"]:
+                # An explicit update must name the current dialog and revision.
+                require(not candidate["focus"], "Another dialog is active")
+            else:
                 self.current = candidate
                 self.identifier = secrets.token_hex(8)
                 self.revision = 1
