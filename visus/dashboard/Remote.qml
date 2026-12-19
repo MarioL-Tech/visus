@@ -6,6 +6,7 @@ FocusScope {
     signal closed(bool goHome)
     property int selected: 0
     property string qr: ""
+    property bool checking: false
     property bool confirm: false
     property string notice: ""
     property var status: ({ origin: "", count: 0, remaining: 0 })
@@ -18,6 +19,10 @@ FocusScope {
     function select(index, localKey = false) {
         if (index !== 2 && client.running) { notice = "Please try again in a moment"; return }
         if (index === 0 && !status.origin) { notice = "Private HTTPS is not ready"; return }
+        if (index === 0 && !localKey) {
+            if (!qr) request("check")
+            return
+        }
         if (!localKey && index !== 2) {
             notice = "Press F12 on the TV keyboard to confirm"
             return
@@ -39,8 +44,9 @@ FocusScope {
                     const reply = JSON.parse(text)
                     if (reply.error) { view.notice = reply.error; return }
                     if (reply.image) {
+                        view.checking = !!reply.check
                         view.qr = reply.image
-                        view.status = Object.assign({}, view.status, { remaining: 90 })
+                        if (!view.checking) view.status = Object.assign({}, view.status, { remaining: 90 })
                     }
                     else {
                         if (reply.count > view.status.count && view.qr) view.notice = "Phone paired"
@@ -57,7 +63,7 @@ FocusScope {
     // while waiting for the listener or counting down a displayed code.
     Component.onCompleted: request("status")
     Timer {
-        interval: 1000; repeat: true; running: !!view.qr || !view.status.origin
+        interval: 1000; repeat: true; running: (!!view.qr && !view.checking) || !view.status.origin
         onTriggered: view.request("status")
     }
     Keys.onPressed: event => {
@@ -65,7 +71,8 @@ FocusScope {
         if (event.key === Qt.Key_Home) closed(true)
         else if (event.key === Qt.Key_F12 && !event.isAutoRepeat) select(selected, true)
         else if ([Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
-            if (confirm) confirm = false
+            if (checking && qr) { qr = ""; checking = false }
+            else if (confirm) confirm = false
             else closed(false)
         } else if ([Qt.Key_Return,Qt.Key_Select,Qt.Key_Enter].includes(event.key)) {
             if (!event.isAutoRepeat) select(selected)
@@ -82,6 +89,7 @@ FocusScope {
         x: 100; y: 210; width: 1720; font.pixelSize: Appearance.px(31); color: "#bbd6ed"; wrapMode: Text.Wrap
         text: view.status.origin ? view.status.origin + "    ·    Paired devices: " + view.status.count +
               "\nOnly pair trusted phones. They can control apps and smart home devices."
+              : view.status.issue ? view.status.issue
               : view.status.configured ? "Waiting for private HTTPS. Check the TV network, address and certificate in /etc/visus/remote.json."
               : "Phone access is off. Set up private HTTPS in /etc/visus/remote.json first."
     }
@@ -103,11 +111,11 @@ FocusScope {
     }
     Image { x: 1100; y: 320; width: 570; height: 570; source: view.qr; cache: false; smooth: false }
     Column {
-        x: 1040; y: 397; spacing: 35; visible: !view.qr && !!view.status.origin
+        x: 1040; y: 355; spacing: 35; visible: !view.qr && !!view.status.origin
         Repeater {
-            model: ["1   Select Pair phone and press F12 on the TV keyboard.",
-                    "2   Scan the QR code with your phone camera within 90 seconds.",
-                    "3   Open the link, then add Visus to your home screen."]
+            model: ["1   Use the same home Wi-Fi. Press OK to check the connection.",
+                    "2   Stop at certificate warnings. The phone must trust the TV certificate.",
+                    "3   To pair, press F12 on the TV keyboard and scan the new code."]
             Text {
                 required property string modelData
                 text: modelData; width: 730; wrapMode: Text.Wrap
@@ -118,7 +126,8 @@ FocusScope {
     Text {
         x: 100; y: 945; font.pixelSize: Appearance.px(31); color: "#a3ddff"
         text: view.confirm ? "Press F12 again to revoke all phones · Back to cancel" :
-              view.qr ? "Scan now  ·  Expires in " + view.status.remaining + " s" :
+              view.qr && view.checking ? "Connection check only   ·   Scan to test HTTPS   ·   Stop at warnings   ·   F12 to pair" :
+              view.qr ? "Pairing code   ·   Scan now  ·  Expires in " + view.status.remaining + " s" :
               view.notice || "Back   Settings"
     }
 }

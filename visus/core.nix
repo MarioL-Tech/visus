@@ -82,6 +82,8 @@ in
       wireplumber
       playerctl
       mpv
+      bubblewrap
+      util-linux
       jellyfinTV
       google-chrome
       wtype
@@ -91,6 +93,7 @@ in
       systemd
     ];
     environment = {
+      VISUS_STREAM_PLAYER = "${pkgs.mpv-unwrapped}/bin/mpv";
       VISUS_REMOTE_ASSETS = "${./remote}";
       PYTHONDONTWRITEBYTECODE = "1";
     };

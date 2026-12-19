@@ -83,7 +83,9 @@ startup, retries failed binds every 30 seconds, and needs a new session after
 certificate renewal or configuration changes. TLS or DNS failures are not a
 reason to disable certificate validation.
 
-Settings → Phone remote → Pair phone → local F12. Scan within 90 seconds.
+Settings → Phone remote → Pair phone. OK requests a QR for the
+uncached HTTPS page `/connection-check` with no token or pairing state.
+Only local F12 requests a pairing QR. Scan within 90 seconds.
 POST /api/v1/pair exchanges the one-use fragment code in a JSON code field
 for a token. The browser remembers it; Core stores SHA-256 digests in
 ~/.config/visus/devices.json. Tokens persist until revoked. For a lost phone
@@ -121,6 +123,26 @@ No new listener is used. On paired HTTPS, POST to `/api/v1/photo/` plus:
 Core writes one mode-0600 binary PPM with its own header under the private
 session runtime directory. Back, Home, revoke, timeout or shutdown remove
 the file. Startup clears leftover receiver files after a crash.
+
+### Selected video stream
+
+See [Send video](remote/README.md#send-video-experimental). The local
+`video.open` action reserves the same exclusive receiver as photos.
+Private `photo` snapshots include `video: true`. The ID-checked local
+approve and close actions are shared. Paired HTTPS POSTs under
+`/api/v1/video/` use the same operations with an offer containing only
+integer `bytes` and ordered 96 KiB binary chunks carrying `X-Visus-Video`
+and `X-Visus-Offset`. No paths, URLs, filenames or player options.
+
+Core checks the MP4 header and streams to stdin with backpressure.
+Header checks only filter formats. Treat all input as untrusted. The
+decoder runs as the session user under bubblewrap with new namespaces,
+no network, no home or session bus, read-only Nix store, private temporary
+storage, fixed bindings and access to the Wayland and Pulse sockets.
+It requires prlimit, bubblewrap, a local Wayland display, Pulse-compatible
+sound and the absolute unwrapped mpv path in `VISUS_STREAM_PLAYER`.
+There is no unsandboxed fallback. Decoding uses software. Verify resource
+use, audio and compositor integration on the NUC before wider use.
 
 ### External AI
 

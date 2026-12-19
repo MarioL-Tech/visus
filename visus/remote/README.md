@@ -13,8 +13,13 @@ Tap **Touch & type** to move the pointer, tap to click, or send text to a focuse
 
 The TV listener is disabled unless private HTTPS is configured. See
 [Core setup](../CORE.md#optional-private-phone-access) for address, certificate,
-DNS and firewall requirements. Use Settings → Phone remote → Pair phone,
-then press F12 on the TV keyboard. Codes expire in 90 seconds; leaving the
+DNS and firewall requirements. Open Settings → Phone remote → Pair phone.
+Press OK for a connection check. Scan that QR code on the same home Wi-Fi.
+It opens a live HTTPS test page without a pairing secret. If unreachable,
+check the address reservation, network isolation and the TV listener.
+Stop at certificate warnings and verify the TV certificate through a trusted
+channel. Once connected, press F12 on the TV keyboard and scan the new QR
+code to pair. Codes expire in 90 seconds; leaving the
 screen cancels the link. Never accept a certificate warning.
 
 The phone shows the active application and local audio level, not TV volume
@@ -32,15 +37,40 @@ third-party scripts or remote relay are required.
    TV keyboard** within 30 seconds to accept, or Back to decline. The
    phone's OK button cannot approve the offer.
 4. Press Back on the TV or **Stop showing** on the phone to dismiss.
-   The TV closes it automatically after five minutes.
+   If the phone cannot confirm dismissal, press Back on the TV or reconnect
+   and choose **Retry stop**. Closing the warning leaves dismissal unconfirmed.
+   The TV closes the photo automatically after five minutes.
 
 The browser prepares an RGB image up to 1920 × 1080. It sends dimensions
 first and pixels only after approval. The original file, filename and EXIF
 data stay on the phone. Content visible in the photo is visible to anyone
 watching the TV. If disconnected, a partial transfer expires within 60
 seconds; a completed image stays visible until dismissed or timed out.
-This does not mirror the screen or send videos. Android and iPhone testing
-is still needed. If the phone only offers HEIC, export a JPEG first.
+Android and iPhone testing is still needed. If the phone only offers HEIC, export a JPEG first.
+
+## Send video (experimental)
+
+Use a trusted browser that has already paired with Visus. A PC can use
+the same private remote page and paste a fresh pairing link from a trusted
+QR reader. Keep that link private. No device platform is certified yet.
+
+1. Stop other playback including background Spotify. On the TV, open
+   **Apps → Receive video**. On the sender, open **Apps → Send video**
+   and select one fast-start MP4 within 90 seconds. Start with a short,
+   non-sensitive clip. The file bytes include embedded metadata.
+2. Check the sender address and size. Press **F12 on the TV keyboard**
+   within 30 seconds or decline with Back. Only the size goes in the offer.
+3. Keep the sender awake and the page open. OK on the TV pauses or resumes.
+   Back, Home or **Stop video** ends sharing. If stopping is unconfirmed,
+   use Back on the TV. No resume after disconnection. A pause can stall
+   the stream and cause a timeout.
+
+Limits are 2 GiB and two hours from approval. A stalled upload expires
+after 45 seconds. The MP4 index must start within the first 96 KiB before
+media data. Some camera files have the index at the end. Use a separate
+fast-start export and keep the original. Sending all bytes does not confirm
+decoding. This path has no guaranteed seeking, subtitles, live mirroring
+or commercial casting. There is no cloud relay or TV media library import.
 
 ## Local smoke test
 

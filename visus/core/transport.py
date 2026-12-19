@@ -56,15 +56,18 @@ class Pairing:
         return secret
 
     async def local(self, action):
-        if action == "pair":
-            url = self.issue()
+        if action in ("pair", "check"):
+            if not self.origin:
+                raise ValueError("Remote HTTPS not configured")
+            url = self.issue() if action == "pair" else self.origin + "/connection-check"
             proc = await asyncio.create_subprocess_exec(
                 "qrencode", "-t", "PNG", "-o", "-", "-s", "8",
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             png, _ = await proc.communicate(url.encode())
             if proc.returncode:
                 raise RuntimeError("QR unavailable")
-            return {"image": "data:image/png;base64," + base64.b64encode(png).decode()}
+            return {"image": "data:image/png;base64," + base64.b64encode(png).decode(),
+                    "check": action == "check"}
         if action == "revoke":
             save(self.path, {})
             self.devices.clear()
@@ -146,12 +149,15 @@ def application(core, assets, local=False):
         token = pairing.redeem((await body(request))["code"])
         return web.json_response({"token": token})
 
-    async def photo(request):
+    async def share(request):
         key = request["key"]
         receiver = core.photos
+        video = request.match_info["kind"] == "video"
         operation = request.match_info["operation"]
+        if receiver.video != video:
+            raise web.HTTPConflict() if operation == "offer" else web.HTTPGone()
         if operation == "chunk":
-            identifier = request.headers.get("X-Visus-Photo")
+            identifier = request.headers.get("X-Visus-Video" if video else "X-Visus-Photo")
             receiver.check(key, identifier)
             if receiver.phase != "receiving":
                 raise web.HTTPConflict()
@@ -159,14 +165,18 @@ def application(core, assets, local=False):
                 raise web.HTTPUnsupportedMediaType()
             offset = int(request.headers["X-Visus-Offset"])
             async with asyncio.timeout(8):
-                pixels = await request.read()
+                block = await request.read()
             if key not in pairing.devices:
                 raise web.HTTPUnauthorized()
-            return web.json_response(receiver.append(key, identifier, offset, pixels))
+            if video:
+                return web.json_response(await receiver.stream(key, identifier, offset, block))
+            return web.json_response(receiver.append(key, identifier, offset, block))
         data = await body(request)
         if key not in pairing.devices:
             raise web.HTTPUnauthorized()
         if operation == "offer":
+            if receiver.video != video:
+                raise web.HTTPConflict()
             return web.json_response(receiver.offer(key, request.remote, data))
         result = receiver.check(key, data["id"])
         if operation == "cancel":
@@ -228,8 +238,13 @@ def application(core, assets, local=False):
     if local:
         app.router.add_get("/api/v1/watch", events)
     else:
+        async def connection_check(request):
+            return web.Response(text="Visus HTTPS reached. This check grants no access. "
+                                "On the TV, press F12 on Pair phone and scan the new code.")
+
+        app.router.add_get("/connection-check", connection_check)
         app.router.add_post("/api/v1/pair", pair)
-        app.router.add_post("/api/v1/photo/{operation:offer|status|cancel|chunk}", photo)
+        app.router.add_post("/api/v1/{kind:photo|video}/{operation:offer|status|cancel|chunk}", share)
         for asset in assets.iterdir():
             if asset.suffix not in {".js", ".css", ".html", ".png", ".svg", ".webmanifest", ".ico"}:
                 continue

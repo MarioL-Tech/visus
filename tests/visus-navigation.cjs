@@ -374,6 +374,11 @@ app.whenReady().then(async () => {
             };
             window.addEventListener("popstate", () => {
                 document.body.innerHTML = "";
+                setTimeout(() => {
+                    const held = new KeyboardEvent("keydown", {key:"Escape", repeat:true, bubbles:true, cancelable:true});
+                    document.body.dispatchEvent(held);
+                    window.heldBackConsumed = held.defaultPrevented;
+                }, 75);
                 setTimeout(() => document.body.innerHTML = home, 150);
             }, {once:true});
         }`);
@@ -385,6 +390,10 @@ app.whenReady().then(async () => {
         assert.equal(await js('document.documentElement.querySelector(":scope > div[aria-hidden=true]").style.height'), "110px");
         await key("ArrowRight", "p2");
         await key("ArrowRight", "p3");
+        await js(`document.body.insertAdjacentHTML("beforeend",
+            '<button aria-label="Search" id="extra" style="position:absolute;top:24px;left:480px">Search</button>')`);
+        await key("ArrowRight", "p3");
+        await js('document.querySelector("#extra").remove()');
         await key("ArrowDown", "p4");
         await key("ArrowDown", "p7");
         await key("ArrowUp", "p4");
@@ -399,6 +408,7 @@ app.whenReady().then(async () => {
         await key("Escape", "play", false);
         await js('document.querySelector("video").remove()');
         await browserKey("Escape", 27, "p7");
+        assert(await js("window.heldBackConsumed"));
         page.debugger.detach();
         await key("ArrowUp", "p4");
         await key("ArrowUp", "p3");

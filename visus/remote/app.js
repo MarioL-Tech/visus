@@ -96,6 +96,7 @@ async function pair(code) {
 function renderState(state) {
   if ('active' in state) {
     let title = state.active === 'mpv' ? 'Local media' : state.active === '' ? 'Dashboard' : '';
+    if (state.active === 'shared-video') title = 'Shared video';
     for (const app of document.querySelectorAll('[data-app]')) {
       const current = app.dataset.app === state.active;
       app.setAttribute('aria-current', String(current));

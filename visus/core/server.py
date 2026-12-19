@@ -48,6 +48,7 @@ class Core:
         self.ha = HomeAssistant()
         self.hardware: dict[str, HardwareAdapter] = {"cec": Cec(self.hardware_key)}
         self.handset = Handset(self, config)
+        self.remote_issue = ""
         self.remote_enabled = Path("/etc/visus/remote.json").exists()
         self.subscribers = {}
         self.photos = PhotoReceiver(runtime, self.emit)
@@ -193,14 +194,16 @@ class Core:
         if not local and name == "app.launch" and "original" in data:
             raise web.HTTPForbidden()
         group, _, action = name.partition(".")
-        if group == "photo":
+        if group in ("photo", "video"):
             if action == "open":
                 if (not self.pairing.origin or not self.pairing.devices or self.media.active
                         or self.media.lock.locked() or self.power_deadline > time.monotonic()
                         or (self.pairing.code and self.pairing.expiry > time.monotonic())
                         or self.overlay("status", {})["overlay"]):
                     raise ValueError("Receiver unavailable")
-                self.photos.open()
+                if group == "video" and self.media.spotify_pid:
+                    raise ValueError("Stop music before streaming")
+                self.photos.open(video=group == "video")
             elif action == "close":
                 if self.photos.id == data["id"]:
                     self.photos.close()
@@ -215,14 +218,15 @@ class Core:
                 audio = await self.handle("volume.status", {}, local)
             except (OSError, RuntimeError, TimeoutError, ValueError):
                 audio = None
-            return {"active": self.media.active, "volume": audio,
+            streaming = self.photos.pipe and self.photos.pipe.player
+            return {"active": "shared-video" if streaming else self.media.active, "volume": audio,
                     "background": "spotify" if self.media.spotify_pid else "",
                     "confirmPower": time.monotonic() < self.power_deadline}
         if group == "remote":
             if action in ("pair", "revoke"):
                 self.photos.close()
             result = await self.pairing.local(action)
-            return {**result, "configured": self.remote_enabled}
+            return {**result, "configured": self.remote_enabled, "issue": self.remote_issue}
         if name == "status":
             return {"active": self.media.active, "homeAssistant": self.ha.connected,
                     "system": await asyncio.to_thread(systeminfo.status)}
@@ -283,7 +287,7 @@ class Core:
         if group in self.hardware:
             return await self.hardware[group].handle(action, data)
         if self.photos.phase and name in ("overlay.show", "notification.show"):
-            raise ValueError("Finish photo sharing first")
+            raise ValueError("Finish sharing first")
         if group == "overlay":
             if action == "show" and data.get("type") == "picks":
                 if not local:
@@ -353,14 +357,17 @@ async def main():
                     site = web.TCPSite(remote, address, 8789, ssl_context=context)
                     try:
                         await site.start()
+                        core.remote_issue = ""
                         core.pairing.origin = origin
                         break
                     except OSError:
                         await site.stop()
+                        core.remote_issue = "Cannot listen on the configured address. Check the TV Wi-Fi and address reservation. Retrying in 30 seconds."
                         print("Private HTTPS bind failed; retrying in 30 seconds", flush=True)
                         with contextlib.suppress(TimeoutError):
                             await asyncio.wait_for(quit_event.wait(), 30)
             except (OSError, KeyError, TypeError, ValueError):
+                core.remote_issue = "Private HTTPS setup failed. Check the TV certificate, file permissions and address configuration."
                 print("Private HTTPS unavailable; check network, TLS and remote.json", flush=True)
         await quit_event.wait()
     finally:

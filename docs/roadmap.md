@@ -40,8 +40,10 @@ does not establish that Spotify Free stays playing in a real session.
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.
 - [ ] Verify [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
-  on the NUC with the existing linked account. Google previously rejected
-  the managed browser. The cause is unknown and Open original was never
+  on the NUC with the existing linked account. Mario reports Google login
+  still fails after testing the new flow; the exact step and message need
+  clarification. Google previously rejected the managed browser. The cause
+  is unknown and Open original was never
   compared successfully. Stop at any warning. Do not reset the profile.
   After Google returns to Spotify, test Home → Spotify, confirm the account
   and check remote navigation, playback, ads and persistence on relaunch.
@@ -141,6 +143,9 @@ Electron 42 offline fixtures for all four providers also passed a three-card
 row → one-card row → third column round trip, scrolling a clipped shelf,
 whole-card focus, left menu entry and return, and OK → details → Back
 after a delayed redraw. Back stayed with the simulated paused player.
+All four offline catalogs also kept Right on the last poster beside an
+unrelated Search button. A repeated Back during a delayed redraw preserved
+the original poster. Check actual carousel controls and held Back on the NUC.
 
 - [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
   Check whether the provider exposes a usable left menu, whether Back
@@ -171,8 +176,42 @@ The [phone remote](../visus/remote/README.md#send-one-photo-prototype)
 can send one JPEG or PNG as scaled pixels to the [photo receiver](../visus/core/photos.py).
 Tested locally over loopback HTTPS with Electron, Quickshell and headless
 Sway: a generated 2400 × 1350 image was displayed at 1920 × 1080 after
-F12 approval. Back removed the temporary file. No video, live screen
-mirroring or commercial app handoff is implemented.
+F12 approval. Back removed the temporary file. Live screen mirroring and
+commercial app handoff remain separate projects.
+
+Offline Electron tests scaled a generated 1200 × 2400 PNG to 540 × 1080,
+cancelled before approval with Escape and exercised a failed stop followed
+by a retry after TV dismissal at 320 px. The phone warns when dismissal
+is unconfirmed. Loopback API checks rejected a different sender and stale
+requests against a new session. In headless Sway at 1080p with large text
+and motion off, a mock IPv6 offer fit, Return did not approve, F12 requested
+approval and Escape requested cancellation during progress.
+
+**Selected video · local prototype, 19 December 2026.** [Send video](../visus/remote/README.md#send-video-experimental)
+uses the existing paired HTTPS service. The browser sends the size, waits
+for local F12, then streams one fast-start MP4 including metadata to a
+network-isolated player. No library copy, public listener or cloud relay.
+The first 96 KiB must contain the start of the MP4 index. Limits are
+2 GiB, two hours and a 45-second upload stall. No reliable seek or resume.
+
+In headless Sway at 720p, a temporary trusted loopback TLS client paired
+with Core and streamed a generated six-second 640 × 360 clip. Return did
+not approve. F12 allowed playback before the final chunk. OK paused and
+Back returned to Receive video. A second run stopped from the sender.
+The test used a temporary input config and a dummy Pulse sink. Separate
+Electron tests used synthetic file bytes and intercepted HTTPS to check
+the actual sender, ordered slices and Stop. No physical sender, speaker,
+Wi-Fi or NUC playback verified.
+
+**Protocol choices.** Browser [file slices](https://developer.mozilla.org/en-US/docs/Web/API/Blob/slice)
+fit the existing paired transport. For live sharing, [display capture](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
+requires a fresh user choice. Check audio separately. Compare
+[Android capture](https://developer.android.com/media/platform/av-capture),
+[AirPlay](https://support.apple.com/en-us/102661) and
+[Windows Miracast](https://support.microsoft.com/en-us/windows/hardware/display-graphics/screen-mirroring-and-projecting-to-your-pc-or-wireless-display)
+on Mario's specific devices. [Google Cast](https://developers.google.com/cast/docs/overview)
+requires a compatible receiver. No discovery, mirroring or Cast endpoint
+is enabled. Do not accept arbitrary DLNA playback URLs.
 
 - [ ] Inventory senders: Android phone, iPhone, tablet, Linux laptop and
   Windows PC. Record desired media, OS versions and which devices can be
@@ -180,10 +219,10 @@ mirroring or commercial app handoff is implemented.
 - [ ] Test photos over real Wi-Fi from Android and iPhone. Check portrait
   orientation, HEIC export, cancellation, phone sleep and reconnecting.
   Evaluate a local approval option for households without a TV keyboard.
-- [ ] Prototype sending a single user-selected video over paired HTTPS.
-  Bound size, duration, concurrent streams and temporary storage;
-  validate media before opening it with a fixed player. Reject arbitrary
-  paths, network fetches and commands. Clean up after failure or revocation.
+- [ ] Verify a short selected video from each requested PC and smartphone
+  after resolving pairing. Test codec failures, audio sync, long clips,
+  real Wi-Fi throughput, interruption, sleep, revocation and decoder limits.
+  Confirm the player exits, originals remain intact and music never overlaps.
 - [ ] Compare browser WebRTC sharing, AirPlay receivers, Miracast and
   DLNA against actual sender support, audio, latency and Wi-Fi hardware.
   Check Wi-Fi Direct coexistence with the NUC's LAN connection. Publish
@@ -235,6 +274,18 @@ fixture received the next arrow key after Back. No live AI or catalog is connect
   and iPhone, including certificate trust, installed PWA storage, expiry,
   revocation and reconnection. Keep host-specific TLS and firewall rules
   in the NixOS repository.
+- [ ] Mario cannot connect his phone and reports that pairing still requires
+  a physical keyboard. Identify whether the blocker is F12 approval,
+  certificate trust, networking or more than one issue. Design TV-local
+  approval usable with the G20S without allowing network-generated input
+  or a phone to approve itself. Do not weaken pairing or TLS.
+  Local test evidence: OK on Pair phone shows an HTTPS check QR without
+  issuing a code. F12 issues the separate pairing QR. Check TV bind and
+  certificate diagnostics, Wi-Fi isolation and phone trust in order.
+  Hyprland routes some physical OK buttons through the same injected
+  Return path as remote input. Do not use a QML hold as proof of presence.
+  Evaluate a dedicated, narrowly scoped physical receiver event from the
+  verified USB device before enabling keyboard-free approval.
 - [ ] Run [Remote test](../visus/SYSTEM.md#using-the-settings) with the
   G20S Pro on the NUC. Basic navigation works per Mario. Verify that
   motion no longer moves focus in D-pad mode, then test OK, repeat, Back
@@ -253,6 +304,9 @@ fixture received the next arrow key after Back. No live AI or catalog is connect
 - [ ] Run the [repository checks](../README.md#checks), browser navigation
   and phone tests, and an isolated Wayland session. Add automated scenarios
   for music → Home → saver → wake, casting interruption and AI dismissal.
+  Local Core tests cover Home during a photo transfer and during demo Picks,
+  including rejection of a late selection after reopening. The 57 NixOS
+  Visus tests and local NUC build passed. Physical inputs still need testing.
 - [ ] Compare the reusable app with the NUC copy before release. Establish
   a reviewed repository remote, version pin and rollback plan before
   switching the NixOS host to consume this repo. Preserve NUC-specific

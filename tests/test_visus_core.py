@@ -41,6 +41,19 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         return runner
 
+    async def test_connection_qr_has_no_pairing_authority(self):
+        self.pair.origin = "https://visus.test"
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("remote.check", {}, False)
+        with patch("transport.asyncio.create_subprocess_exec") as spawn:
+            spawn.return_value.returncode = 0
+            spawn.return_value.communicate.return_value = (b"png", None)
+            reply = await self.core.handle("remote.check", {}, True)
+            self.assertTrue(reply["check"])
+            spawn.return_value.communicate.assert_awaited_once_with(b"https://visus.test/connection-check")
+        self.assertFalse(self.pair.code)
+        self.assertFalse(self.pair.devices)
+
     async def test_unix_owner(self):
         sock = str(self.root / "core.sock")
         await web.UnixSite(await self.runner(True), sock).start()
@@ -92,6 +105,62 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await ws.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
             self.assertEqual((await client.post(endpoint)).status, 401)
 
+    async def test_video_approval_and_interruption(self):
+        runner = await self.runner(False)
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        host = "127.0.0.1:" + str(runner.addresses[0][1])
+        self.pair.origin = "https://" + host
+        self.addCleanup(self.core.photos.close)
+        for action in ("video.open", "video.approve", "photo.approve"):
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle(action, {}, False)
+        async with aiohttp.ClientSession("http://" + host) as client:
+            base = "/api/v1/video/"
+            async def offer(**data):
+                return await client.post(base + "offer", json=data)
+            self.assertEqual((await offer(bytes=64)).status, 401)
+            self.pair.issue()
+            client.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+            self.assertEqual((await offer(bytes=64)).status, 409)
+            await self.core.handle("video.open", {}, True)
+            for data in ({"bytes": 2**31 + 1}, {"bytes": True}, {"bytes": 0},
+                         {"bytes": 64, "url": "https://example.invalid"}):
+                self.assertEqual((await offer(**data)).status, 400)
+            self.assertEqual((await client.post("/api/v1/photo/offer", json={"width": 1, "height": 1})).status, 409)
+            identifier = (await (await offer(bytes=64)).json())["id"]
+            async def chunk(block, offset=0):
+                return await client.post(base + "chunk", data=block, headers={
+                    "X-Visus-Video": identifier, "X-Visus-Offset": str(offset)})
+            self.assertEqual((await chunk(bytes(64))).status, 409)
+            await self.core.handle("photo.approve", {"id": identifier}, True)
+            self.assertEqual((await chunk(bytes(64), 1)).status, 409)
+            self.assertEqual((await chunk(bytes(65))).status, 400)
+            with patch("video.player_command") as command:
+                self.assertEqual((await chunk(bytes(64))).status, 400)
+                command.assert_not_called()
+            self.assertFalse(self.core.photos.phase)
+            for end in ("cancel", "timeout", "home", "revoke"):
+                await self.core.handle("video.open", {}, True)
+                identifier = (await (await offer(bytes=64)).json())["id"]
+                await self.core.handle("photo.approve", {"id": identifier}, True)
+                pipe = self.core.photos.pipe
+                with patch.object(pipe, "write", new_callable=AsyncMock) as write:
+                    result = await chunk(bytes(64))
+                    self.assertEqual((await result.json())["offset"], 64)
+                    write.assert_awaited_once_with(bytes(64), 64, True)
+                if end == "cancel":
+                    self.assertEqual((await client.post(base + "cancel", json={"id": identifier})).status, 200)
+                elif end == "timeout":
+                    self.core.photos.deadline = 0
+                    self.core.photos.expire()
+                elif end == "home":
+                    await self.core.handle("app.home", {}, False)
+                else:
+                    await self.core.handle("remote.revoke", {}, True)
+                self.assertTrue(pipe.closed)
+                self.assertIsNone(self.core.photos.snapshot())
+                self.assertEqual((await chunk(bytes(64))).status, 401 if end == "revoke" else 410)
+
     async def test_photo_receiver_lifetime(self):
         self.pair.origin = "https://visus.test"
         self.pair.devices["phone"] = "test"
@@ -133,6 +202,10 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         host = "127.0.0.1:" + str(runner.addresses[0][1])
         self.pair.origin = "https://" + host
         async with aiohttp.ClientSession("http://" + host) as client:
+            response = await client.get("/connection-check")
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertNotIn("#pair=", await response.text())
             endpoint = "/api/v1/photo/"
             async def offer():
                 return await client.post(endpoint + "offer", json={"width": 2, "height": 1})
@@ -153,6 +226,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(self.core.photos.close)
             client.headers["Authorization"] = authorize()
             self.assertEqual((await chunk()).status, 410)
+            self.assertEqual((await client.post(endpoint + "cancel", json={"id": identifier})).status, 410)
             client.headers["Authorization"] = first
             self.assertEqual((await chunk(1)).status, 409)
             self.assertEqual((await chunk(0, b"extra bytes")).status, 400)
@@ -162,6 +236,14 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(path.read_bytes(), b"P6\n2 1\n255\nabcdef")
             self.assertEqual((await client.post(endpoint + "cancel", json={"id": identifier})).status, 200)
             self.assertFalse(path.exists())
+            # A delayed stop retry or chunk must not touch the next session.
+            await self.core.handle("photo.open", {}, True)
+            next_id = (await (await offer()).json())["id"]
+            self.assertEqual((await client.post(endpoint + "cancel", json={"id": identifier})).status, 410)
+            self.assertEqual((await chunk()).status, 410)
+            self.assertEqual(self.core.photos.id, next_id)
+            self.assertEqual(self.core.photos.phase, "offered")
+            self.assertIsNone(self.core.photos.file)
 
     async def test_picks_are_local_and_respect_sensitive_prompts(self):
         payload = {"type": "picks", "focus": True, "components": [
@@ -183,6 +265,20 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(web.HTTPForbidden):
                 await self.core.handle("overlay." + action, ref, False)
         await self.core.handle("overlay.dismiss", ref, True)
+
+    async def test_home_interrupts_picks_and_rejects_late_selection(self):
+        payload = {"type": "picks", "focus": True, "components": [
+            {"id": "film", "kind": "recommendation", "text": "Demo"}]}
+        layer = (await self.core.handle("overlay.show", payload, True))["overlay"]
+        event = {"id": layer["id"], "revision": 1, "component": "film"}
+        await self.core.handle("overlay.event", event, True)
+        await self.core.handle("input.key", {"key": "Home"}, False)
+        self.assertIsNone(self.core.overlay("status", {})["overlay"])
+        replacement = (await self.core.handle("overlay.show", payload, True))["overlay"]
+        with self.assertRaises(ValueError):
+            await self.core.handle("overlay.event", event, True)
+        self.assertEqual(self.core.overlay("status", {})["overlay"]["id"], replacement["id"])
+        self.assertFalse(self.core.media.active)
 
     async def test_home_and_power(self):
         queue = asyncio.Queue()

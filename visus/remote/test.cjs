@@ -14,11 +14,24 @@ const types = { html: 'text/html', js: 'application/javascript', css: 'text/css'
   webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
 const calls = [];
 let revoked = false;
+let cancelStatus = 503;
+let chunks = 0;
+let videoBytes = 0;
 async function serve(request) {
   const url = new URL(request.url);
   assert.equal(url.origin, origin);
   if (request.method === 'POST') {
+    if (url.pathname === '/api/v1/video/chunk') {
+      assert.equal(request.headers.get('authorization'), 'Bearer test-token');
+      assert.equal(request.headers.get('X-Visus-Video'), 'test-video');
+      assert.equal(request.headers.get('X-Visus-Offset'), String(videoBytes));
+      const data = await request.arrayBuffer();
+      assert.equal(data.byteLength, videoBytes === 0 ? 98304 : 10);
+      videoBytes += data.byteLength;
+      return Response.json({ offset: videoBytes });
+    }
     if (url.pathname === '/api/v1/photo/chunk') {
+      chunks++;
       assert.equal(request.headers.get('authorization'), 'Bearer test-token');
       assert.equal(request.headers.get('X-Visus-Photo'), 'test-photo');
       assert.equal(request.headers.get('X-Visus-Offset'), '0');
@@ -28,7 +41,10 @@ async function serve(request) {
     calls.push([url.pathname, request.headers.get('authorization'), await request.json()]);
     if (revoked) return new Response('Unauthorized', { status: 401 });
     if (url.pathname === '/api/v1/pair') return Response.json({ token: 'test-token' });
+    if (url.pathname === '/api/v1/video/offer') return Response.json({ id: 'test-video', chunk: 98304 });
+    if (url.pathname === '/api/v1/video/status') return Response.json({ phase: 'receiving' });
     if (url.pathname === '/api/v1/photo/offer') return Response.json({ id: 'test-photo', chunk: 98304 });
+    if (url.pathname === '/api/v1/photo/cancel') return new Response('{}', { status: cancelStatus });
     if (url.pathname === '/api/v1/photo/status') return Response.json({ phase: 'receiving' });
     const body = calls.at(-1)[2];
     if (body.action === 'remote.state') return Response.json({ active: 'joyn', volume: { percent: 63, muted: false } });
@@ -138,8 +154,16 @@ async function run() {
   await js("renderState({active:'', background:'spotify'})");
   assert.equal(await js("$('#active').textContent"), 'Spotify · background');
   await click('[data-panel=apps]');
+  win.setContentSize(320, 568);
+  await waitFor('innerWidth === 320');
   await click('#send-photo');
-  await js(`new Promise(resolve => {
+  assert.deepEqual(await js(`(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1200; canvas.height = 2400;
+    const {width, height, pixels} = await displayPixels(await new Promise(r => canvas.toBlob(r)));
+    return [width, height, pixels.length];
+  })()`), [540, 1080, 540 * 1080 * 3]);
+  const chooseRedPixel = () => js(`new Promise(resolve => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext('2d');
@@ -152,14 +176,53 @@ async function run() {
       resolve(true);
     });
   })`);
+  await chooseRedPixel();
   await waitFor("$('#photo-close').textContent === 'Stop showing'");
   await click('#photo-close');
-  for (let i = 0; i < 50 && calls.length < 3; i++)
-    await new Promise(resolve => setTimeout(resolve, 10));
+  await waitFor("sharing.open && selectPhoto.textContent === 'Retry stop'");
+  assert(await js("photoStatus.textContent.includes('Back on the TV')"));
+  assert(await js("sharing.scrollWidth <= sharing.clientWidth"));
+  cancelStatus = 410; // TV Back won the race with our retry.
+  await click('#photo-select');
+  await waitFor('!sharing.open');
+  assert.equal(chunks, 1);
   assert.deepEqual(calls.splice(0), [
     ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
     ['/api/v1/photo/status', 'Bearer test-token', {id: 'test-photo'}],
+    ['/api/v1/photo/cancel', 'Bearer test-token', {id: 'test-photo'}],
     ['/api/v1/photo/cancel', 'Bearer test-token', {id: 'test-photo'}]
+  ]);
+  // Back before TV approval must cancel the offer without sending pixels.
+  cancelStatus = 200;
+  await click('#send-photo');
+  await chooseRedPixel();
+  await waitFor("photoStatus.textContent.includes('Waiting for F12')");
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  await waitFor('!sharing.open');
+  await new Promise(resolve => setTimeout(resolve, 850));
+  assert.deepEqual(calls.splice(0), [
+    ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
+    ['/api/v1/photo/cancel', 'Bearer test-token', {id: 'test-photo'}]
+  ]);
+  assert.equal(chunks, 1);
+  await click('#send-video');
+  await js(`{
+    const files = new DataTransfer();
+    files.items.add(new File([new Uint8Array(98314)], 'private.mp4', {type:'video/mp4'}));
+    fileInput.files = files.files;
+    fileInput.dispatchEvent(new Event('change'));
+  }`);
+  await waitFor("photoStatus.textContent.includes('Waiting for F12')");
+  assert.equal(videoBytes, 0);
+  await waitFor("closePhoto.textContent === 'Stop video'");
+  assert.equal(videoBytes, 98314);
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  assert.deepEqual(calls.splice(0), [
+    ['/api/v1/video/offer', 'Bearer test-token', {bytes: 98314}],
+    ['/api/v1/video/status', 'Bearer test-token', {id: 'test-video'}],
+    ['/api/v1/video/cancel', 'Bearer test-token', {id: 'test-video'}]
   ]);
   revoked = true;
   await click('#check'); await expect('remote.state');

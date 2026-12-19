@@ -253,7 +253,7 @@
     // Keep the occurrence because a title can appear in several shelves.
     let opening, restoreTimer;
     const trail = [];
-    function cancelRestore() { clearTimeout(restoreTimer); }
+    function cancelRestore() { clearTimeout(restoreTimer); restoreTimer = null; }
     if (streaming) window.navigation?.addEventListener("currententrychange", event => {
         cancelRestore();
         railReturn = selected = null;
@@ -267,6 +267,7 @@
             const saved = trail.pop();
             let attempts = 30;
             function restore() {
+                restoreTimer = null;
                 if (document.activeElement !== document.body || document.fullscreenElement ||
                         modalOpen() || playerActive()) return;
                 const card = catalogTargets()?.cards.filter(el => el.href === saved.href)[saved.index];
@@ -308,6 +309,13 @@
         const key = event.key;
         const current = document.activeElement;
         if (streaming) {
+            // A held Back can repeat while the provider rebuilds the shelf.
+            if (restoreTimer && key === "Escape" && event.repeat && current === document.body &&
+                    !modalOpen() && !document.fullscreenElement && !playerActive()) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
             cancelRestore();
             if (!event.repeat) opening = null;
             if (key === "Enter" && !event.repeat && current?.matches(posterSelector) &&
@@ -363,7 +371,11 @@
             event.stopImmediatePropagation();
             return;
         }
-        const allowed = grid?.targets || (!modal && !document.fullscreenElement && window.visusMusicConsent?.());
+        // At the end of a poster row, only expose its carousel arrows.
+        // moveShelf already handles the provider's sidebar.
+        const allowed = horizontal && grid && grid.cards.includes(current)
+            ? new Set([...grid.targets].filter(el => el.matches('[data-testid="LRA"],[data-testid="LLA"]')))
+            : grid?.targets || (!modal && !document.fullscreenElement && window.visusMusicConsent?.());
         // After pointer scrolling or a site redraw, recover from what is
         // visible, not the coordinates of a stale off-screen selection.
         const recover = vertical && origin && (!root.contains(current) || !hit(current, origin) ||
