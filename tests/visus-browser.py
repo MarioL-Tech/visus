@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 from unittest.mock import patch
@@ -16,6 +17,38 @@ CORE = DASHBOARD.parent / "core"
 sys.path.insert(0, str(CORE))
 from server import Core
 from transport import application
+
+
+async def attach_pointer(tv):
+    # Keep one virtual pointer attached. Short-lived wlrctl processes can
+    # disappear before Chrome has bound a pointer on a headless Wayland seat.
+    reader, writer = await asyncio.open_unix_connection(tv.root / tv.env["WAYLAND_DISPLAY"])
+
+    def request(obj, opcode, payload):
+        writer.write(struct.pack("=II", obj, ((len(payload) + 8) << 16) | opcode) + payload)
+
+    request(1, 1, struct.pack("=I", 2))  # wl_display.get_registry
+    interface = b"zwlr_virtual_pointer_manager_v1\0"
+    while True:
+        obj, header = struct.unpack("=II", await asyncio.wait_for(reader.readexactly(8), 2))
+        data = await reader.readexactly((header >> 16) - 8)
+        if obj == 2 and data[8:8+len(interface)] == interface:
+            request(2, 0, data[:8] + interface.ljust((len(interface) + 3) & ~3, b"\0") + struct.pack("=II", 1, 3))
+            break
+    request(3, 0, struct.pack("=II", 0, 4))  # create_virtual_pointer on default seat
+    await writer.drain()
+    await asyncio.sleep(.35)
+
+    def move(x, y):
+        request(4, 1, struct.pack("=IIIII", 1, x, y, 1920, 1080))
+        request(4, 4, b"")
+
+    def click():
+        for state in (1, 0):
+            request(4, 2, struct.pack("=III", 2, 272, state))
+            request(4, 4, b"")
+
+    return writer, move, click
 
 
 async def browser(tv):
@@ -48,7 +81,17 @@ async def browser(tv):
 import json, sys, subprocess
 def sway(*args):
     return json.loads(subprocess.check_output(['swaymsg', '-r', *args]))
-if sys.argv[1] == 'eval':
+if sys.argv[1:] == ['eval', 'visusTogglePointer()']:
+    from pathlib import Path
+    pointer = Path.home() / 'pointer'
+    if pointer.exists():
+        pointer.unlink()
+        sway('bindsym --whole-window button1 nop')
+    else:
+        sway('unbindsym --whole-window button1')
+        pointer.touch()
+    print('ok')
+elif sys.argv[1] == 'eval':
     enable = sys.argv[2] == 'visusBrowserKeys(true)'
     import os
     marker = os.path.join(os.environ['HOME'], 'fail-first-enable')
@@ -88,6 +131,13 @@ document.oninput = e => document.title=e.target.value==="q" ? "inserted" : "unex
 </script>""")
     (tv.root / "next.html").write_text("<title>next-page</title>")
 
+    # A second local tab allows scrolling and a pointer-only control
+    # without loading an external website or changing the real start page.
+    sample = tv.root / "sample.html"
+    sample.write_text("""<title>top</title><body style="height:300vh">
+<div style="position:fixed;inset:0" onclick="document.title='clicked'">Pointer target</div>
+<script>onscroll = () => document.title = scrollY > 0 ? 'scrolled' : 'top'</script>""")
+
     def title(expected):
         tree = subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], env=tv.env)
         return ('"name":' + json.dumps(expected + " - Google Chrome")).encode() in tree.replace(b'": ', b'":')
@@ -107,7 +157,9 @@ import os, sys
 args = sys.argv[1:]
 if args[-1] in ("https://accounts.spotify.com/en/login", "https://www.primevideo.com/"):
     args[-1] = {page.as_uri()!r}
-elif args[-1] != {(CORE / "browser.html").as_uri()!r}:
+elif args[-1] == {(CORE / "browser.html").as_uri()!r}:
+    args.insert(-1, {sample.as_uri()!r})
+else:
     sys.exit(1)
 os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + {str(tv.root / "no-bus")!r}
 os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
@@ -206,38 +258,87 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await keys("Right", "Right", "Return")
             await keys("Down", "Right", "Right", "Right")
             await keys("Return")
-            await tv.wait_for(lambda: title("Visus Browser"))
+            await tv.wait_for(lambda: title("Visus Browser") or title("top"))
             await asyncio.sleep(.7)
             assert apps.active == "browser" and not apps.signing_in
             assert not (apps.chrome / "browser" / "fixture").exists()
             tv.start("wtype", "-s", "120000")
-            await keys("Menu")
-            await asyncio.sleep(.7)
-            await keys("Return")
+
+            async def menu(index):
+                await keys("Menu")
+                await tv.wait_for(lambda: bool(core.overlays.current and core.overlays.current["focus"]))
+                assert core.handset.buttons[:4] == ["address", "pointer", "scrollDown", "scrollUp"]
+                await keys(*(["Down"] * index), "Return")
+
+            def seat_command(command):
+                subprocess.run(["swaymsg", command], env=tv.env, check=True, stdout=subprocess.DEVNULL)
+
+            if title("Visus Browser"):
+                await menu(7)
+            await tv.wait_for(lambda: title("top"))
+            await menu(2)
+            await tv.wait_for(lambda: title("scrolled"))
+            await menu(3)
+            await tv.wait_for(lambda: title("top"))
+            seat_command("bindsym --whole-window button1 nop")
+            pointer, move_pointer, click = await attach_pointer(tv)
+            try:
+                move_pointer(900, 600)
+                await asyncio.sleep(.2)
+                click()
+                await asyncio.sleep(.25)
+                assert title("top"), "D-pad mode leaked pointer input"
+                await menu(1)
+                assert (tv.root / "pointer").exists()
+                move_pointer(920, 600)
+                await asyncio.sleep(.2)
+                click()
+                await tv.wait_for(lambda: title("clicked"))
+                await menu(1)
+                assert not (tv.root / "pointer").exists()
+            finally:
+                pointer.close()
+                await pointer.wait_closed()
+            await menu(7)
+            await tv.wait_for(lambda: title("Visus Browser"))
+            print("Browser menu, next tab, page scrolling and pointer fallback passed")
+            await menu(0)
             await tv.wait_for(lambda: core.handset.buttons == ["address"])
-            await asyncio.sleep(.45)
-            # Type about:blank with the same physical arrows used by the TV.
-            alphabet = "1234567890qwertzuiopasdfghjklyxcvbnm._~-"
+            await keys("Return", "Escape")
+            assert title("Visus Browser") and not core.overlays.current, "address cancel"
 
-            def move(start, end):
-                y, x = divmod(start, 10)
-                row, col = divmod(end, 10)
-                horizontal = ["Right" if col > x else "Left"] * abs(col-x)
-                vertical = ["Down" if row > y else "Up"] * abs(row-y)
-                return (vertical + horizontal if row < y else horizontal + vertical) + ["Return"]
+            async def type_address(labels):
+                await menu(0)
+                await tv.wait_for(lambda: core.handset.buttons == ["address"])
+                layout = list("1234567890qwertzuiopasdfghjklyxcvbnm./:-") + [
+                    "#+=", "Space", "Shift", "Erase", "Clear", "Done", "https://", "www.", ".com", ".at"]
+                path = []
+                y, x = divmod(layout.index("q"), 10)
+                for label in [*labels, "Done"]:
+                    row, col = divmod(layout.index(label), 10)
+                    path += ["Right" if col > x else "Left"] * abs(col - x)
+                    path += ["Down" if row > y else "Up"] * abs(row - y)
+                    path.append("Return")
+                    y, x = row, col
+                await keys(*path)
 
-            path = []
-            cursor = 10
-            for char in "about:blank":
-                if char == ":":
-                    path += move(cursor, 40) + move(40, 15) + move(15, 40)
-                    cursor = 40
-                else:
-                    index = alphabet.index(char)
-                    path += move(cursor, index)
-                    cursor = index
-            path += move(cursor, 45)
-            await keys(*path)
+            # Compare only synthetic address drafts in a temporary stub.
+            # Never submit the sample domain or the search to Chrome.
+            helper = tv.root / "visus-browser-input"
+            original = helper.read_text()
+            for labels, expected in [
+                (["https://", "https://", "www.", "i", ".com", "/"], "https://www.i.com/"),
+                ([".at", "Clear", "q", "Space", "w"], "q w"),
+            ]:
+                script("visus-browser-input",
+                       f'test "$1" = address && test "$(cat)" = {shlex.quote(expected)} && touch "$HOME/matched"')
+                await type_address(labels)
+                await tv.wait_for(lambda: (tv.root / "matched").exists())
+                (tv.root / "matched").unlink()
+            helper.write_text(original)
+            print("Address shortcuts, repeated scheme and search spacing passed")
+
+            await type_address("about:blank")
             assert title("Visus Browser"), "address submitted before OK"
             await keys("Return")
             await tv.wait_for(lambda: title("about:blank"))

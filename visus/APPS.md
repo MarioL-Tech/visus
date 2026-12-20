@@ -14,9 +14,13 @@ by people using this TV. Avoid saving passwords. It has no access to the
 Spotify profile through Visus. Use the dedicated sign-in below to sign
 into Spotify for playback.
 
-- **Menu → Address or search** opens a visible draft. Choose **Done** to
-  fill the Chrome address bar. Review it and press **OK** separately.
-  Never enter a secret in this draft.
+- **Menu → OK** opens Address or search. The draft is visible. Use
+  **Space** between search terms or start an empty address with
+  `https://`. The last row also has `www.`, `.com` and `.at`.
+  **Back** discards the draft. **Done** fills Chrome’s address bar.
+  Review it and press **OK** separately. Never enter secrets here.
+- **Menu → Down → OK** toggles the pointer. Repeat to return to D-pad
+  mode. Scroll down and Scroll up follow the pointer in the menu.
 - **Down / Up** move forward or backward through Chrome's native tab order,
   including links and fields. **OK** activates the focused control.
   **Left** goes to the previous page. **Back** closes a Visus menu or
@@ -26,9 +30,9 @@ into Spotify for playback.
   for the selected field. **#+=** shows punctuation. **Back** discards the
   draft. **Done** inserts it without pressing Enter. The keyboard times out
   after two minutes. Selected keys are visible to people nearby.
-- **Menu** also provides scrolling, next tab, previous/next field and the
-  air mouse toggle. Use the pointer when a site lacks keyboard focus.
-  The phone cannot control full Chrome sessions.
+- **Menu** also provides Next tab and previous/next field. Use the air
+  mouse when a site lacks keyboard focus. The phone cannot control
+  full Chrome sessions.
 
 All regular Chrome sessions keep the address bar and use native Wayland
 input. No Visus page script or debugging connection is installed. The
@@ -40,8 +44,8 @@ opening the keyboard. Cancel if a page changes or a prompt appears.
 Run `python3 -B tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
 swaymsg, Quickshell, wtype and google-chrome-stable. It uses disposable
 profiles, local fixtures and a Sway adapter for the Hyprland bindings.
-It exercises the wake helper, temporary binding failures, Back and Home
-with simulated keys. If arrows are unavailable on the TV, open Menu for
+It exercises the wake helper, temporary binding failures, tab switching,
+scrolling, pointer mode, address entry, Back and Home with simulated input. If arrows are unavailable on the TV, open Menu for
 Next field, Previous field, Toggle pointer or Close sign-in / Close browser.
 
 ### Prime Video, Disney+ and Joyn sign-in

@@ -47,7 +47,8 @@ Rectangle {
             width: parent.width; height: 110
             Label {
                 x: 20; y: 2; width: parent.width - 104
-                text: drawer.confirming ? "TV standby?" : "Quick settings"
+                text: drawer.confirming ? "TV standby?" :
+                      drawer.buttons[0] === "address" ? "Browser controls" : "Quick settings"
                 font.pixelSize: Appearance.px(41); font.weight: Font.DemiBold
             }
             Label {

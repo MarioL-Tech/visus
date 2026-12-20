@@ -30,11 +30,15 @@ class Handset:
             return
         choices = [("Home", "home"), ("Settings", "settings")]
         if self.core.media.apps.full_browser:
-            choices = [] if self.core.media.apps.signing_in else [("Address or search", "address")]
-            choices += [("Type in focused field", "field"), ("Next field", "tab"), ("Previous field", "backtab"),
-                        ("Scroll down", "scrollDown"), ("Scroll up", "scrollUp"),
-                        ("Next tab", "nextTab"), ("Toggle pointer", "pointer"),
-                        ("Close sign-in" if self.core.media.apps.signing_in else "Close browser", "home")]
+            fields = [("Type in focused field", "field"), ("Next field", "tab"), ("Previous field", "backtab")]
+            scroll = [("Scroll down", "scrollDown"), ("Scroll up", "scrollUp")]
+            pointer = ("Toggle pointer", "pointer")
+            tab = ("Next tab", "nextTab")
+            if self.core.media.apps.signing_in:
+                choices = fields + scroll + [tab, pointer, ("Close sign-in", "home")]
+            else:
+                choices = [("Address or search", "address"), pointer] + scroll + fields + [
+                    tab, ("Close browser", "home")]
         elif self.core.media.active:
             web = self.core.media.active in CLIENTS and self.core.media.active not in ("youtube", "jellyfin")
             choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop"),

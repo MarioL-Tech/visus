@@ -100,12 +100,37 @@ of test fixtures and screenshots.
   the on-screen keyboard, while preserving Google's security checks and keeping the
   persistent Spotify profile intact. Verify locally with fixtures; real
   Google sign-in and receiver behavior remain TV tests.
-- [ ] Mario also wants a general-purpose browser available on Visus, not
-  only Chrome launched for Spotify sign-in or hidden in streaming-app kiosk
-  windows. Provide an obvious launcher and usable remote-first browser
-  navigation (including address/search entry, Back/Home and pointer
-  fallback). Keep browser sessions and app profiles isolated as documented;
-  do not weaken Chrome sandbox or provider login protections.
+- [x] Provide a general-purpose browser in Apps with remote address and
+  search entry, Back/Home and pointer fallback. Keep its profile separate
+  from streaming apps and preserve Chrome sandbox and login protections.
+
+**20 December 2026 · General browser review.** Apps → Chrome Browser
+already launched a separate profile. Updated the start page and browser
+menu so Menu → OK opens address/search and Menu → Down → OK toggles
+the pointer. Scrolling follows those entries. The visible address
+keyboard has direct slash and colon keys and shortcuts for `https://`
+(empty draft), `www.`, `.com` and `.at`. Done fills Chrome for review.
+OK navigates separately. The sign-in menu order and masked keys remain
+unchanged.
+
+- **Local evidence.** Both copies passed 16 focused Python tests and
+  `tests/visus-browser.py` in private Sway with Chrome 150 and disposable
+  profiles. Simulated input launched the browser from Apps, switched
+  tabs, scrolled both ways and confirmed a click was blocked in D-pad
+  mode and reached a dummy control in pointer mode. Checked exact URL
+  shortcuts, repeated scheme and search spacing against a test helper.
+  Real Chrome opened `about:blank` after separate OK and exited on Home.
+  No external searches or real credentials. Reviewed the address keyboard
+  at 115% text size. The offline NUC build passed and the four packaged
+  runtime files matched the reviewed sources.
+- [ ] **TV verification pending.** With G20S connected, launch from Apps,
+  exit and reopen. Check address review, Back, Home, scrolling and air
+  mouse under Hyprland. The Sway adapter simulates Hyprland bindings.
+  Separate local startup probes reproduced the signal 11 issue described
+  below with a preattached virtual keyboard, including a German keymap
+  with and without a virtual pointer. The cause and relevance to physical
+  hardware remain unknown. The passing suite attaches the persistent
+  virtual keyboard after Chrome starts.
 
 **20 December 2026 · Chrome controls, pending TV verification.** Mario
 confirmed that the G20S hold opens Spotify sign-in and later reported
