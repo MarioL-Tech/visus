@@ -10,6 +10,46 @@ let
   spotifyApproval = pkgs.writeShellScriptBin "visus-spotify-approval" ''
     exec ${receiver} --request
   '';
+  phoneApproval = pkgs.writeShellScriptBin "visus-phone-approval" ''
+    exec ${receiver} --request-phone
+  '';
+  approvalSocket = name: {
+    wantedBy = [ "sockets.target" ];
+    socketConfig = {
+      ListenStream = "/run/visus-${name}-approval.sock";
+      SocketGroup = "visus-approval";
+      SocketMode = "0660";
+      Accept = true;
+      MaxConnections = 2;
+      RemoveOnStop = true;
+    };
+  };
+  approvalService = purpose: mode: {
+    description = "Check a physical G20S hold for ${purpose}";
+    serviceConfig = {
+      ExecStart = "${receiver} ${mode}";
+      StandardInput = "socket";
+      StandardOutput = "null";
+      RuntimeMaxSec = 18;
+      DynamicUser = true;
+      User = "visus-hold";
+      SupplementaryGroups = [ "input" ];
+      DevicePolicy = "closed";
+      DeviceAllow = [ "/dev/visus-g20s-select r" ];
+      NoNewPrivileges = true;
+      CapabilityBoundingSet = "";
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      ProtectKernelTunables = true;
+      ProtectControlGroups = true;
+      PrivateNetwork = true;
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      LimitCORE = 0;
+    };
+  };
+
   browserInput = pkgs.writeShellScriptBin "visus-browser-input" ''
     exec ${pkgs.python3}/bin/python3 -I -B ${./browser_input.py} "$@"
   '';
@@ -28,6 +68,7 @@ let
       networkmanager
       pairDevice
       spotifyApproval
+      phoneApproval
       browserInput
       wtype
       systemd
@@ -53,42 +94,10 @@ in
 
   # Only the TV seat can request a check. It never joins the input group.
   users.groups.visus-approval.members = [ "tv" ];
-  systemd.sockets.visus-spotify-approval = {
-    wantedBy = [ "sockets.target" ];
-    socketConfig = {
-      ListenStream = "/run/visus-spotify-approval.sock";
-      SocketGroup = "visus-approval";
-      SocketMode = "0660";
-      Accept = true;
-      MaxConnections = 2;
-      RemoveOnStop = true;
-    };
-  };
-  systemd.services."visus-spotify-approval@" = {
-    description = "Check a physical G20S hold for Spotify sign-in";
-    serviceConfig = {
-      ExecStart = "${receiver} --serve";
-      StandardInput = "socket";
-      StandardOutput = "null";
-      RuntimeMaxSec = 18;
-      DynamicUser = true;
-      User = "visus-hold";
-      SupplementaryGroups = [ "input" ];
-      DevicePolicy = "closed";
-      DeviceAllow = [ "/dev/visus-g20s-select r" ];
-      NoNewPrivileges = true;
-      CapabilityBoundingSet = "";
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      ProtectKernelTunables = true;
-      ProtectControlGroups = true;
-      PrivateNetwork = true;
-      RestrictAddressFamilies = [ "AF_UNIX" ];
-      RestrictSUIDSGID = true;
-      LockPersonality = true;
-      LimitCORE = 0;
-    };
-  };
+  systemd.sockets.visus-spotify-approval = approvalSocket "spotify";
+  systemd.services."visus-spotify-approval@" = approvalService "Chrome sign-in" "--serve";
+  systemd.sockets.visus-phone-approval = approvalSocket "phone";
+  systemd.services."visus-phone-approval@" = approvalService "phone pairing" "--serve-phone";
 
   programs.hyprland.enable = true;
   # Let greetd restart the TV session. start-hyprland would replace the TV

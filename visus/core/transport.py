@@ -240,7 +240,8 @@ def application(core, assets, local=False):
     else:
         async def connection_check(request):
             return web.Response(text="Visus HTTPS reached. This check grants no access. "
-                                "On the TV, press F12 on Pair phone and scan the new code.")
+                                "On Pair phone, tap OK again. Wait for the TV prompt, hold G20S OK for two seconds, "
+                                "then release and scan the new code. A local keyboard can use F12.")
 
         app.router.add_get("/connection-check", connection_check)
         app.router.add_post("/api/v1/pair", pair)

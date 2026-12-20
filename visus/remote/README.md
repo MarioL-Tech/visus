@@ -18,9 +18,10 @@ Press OK for a connection check. Scan that QR code on the same home Wi-Fi.
 It opens a live HTTPS test page without a pairing secret. If unreachable,
 check the address reservation, network isolation and the TV listener.
 Stop at certificate warnings and verify the TV certificate through a trusted
-channel. Once connected, press F12 on the TV keyboard and scan the new QR
-code to pair. Codes expire in 90 seconds; leaving the
-screen cancels the link. Never accept a certificate warning.
+channel. Once connected, tap OK on Pair phone again and release. Wait
+for the hold prompt. Hold physical G20S OK for 2–6 seconds, then release
+within 15 seconds. Local F12 is also available. Scan the new QR code to
+pair. Codes expire in 90 seconds. Leaving the screen cancels the link. Never accept a certificate warning.
 
 The phone shows the active application and local audio level, not TV volume
 or the title of a streaming video. It checks every five seconds when visible

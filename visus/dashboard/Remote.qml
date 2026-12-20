@@ -12,6 +12,37 @@ FocusScope {
     property string notice: ""
     property var status: ({ origin: "", count: 0, remaining: 0 })
 
+    // OK can request a check. Only a fresh receiver hold on the
+    // pairing-specific socket can complete it while this QR has focus.
+    readonly property bool canApprove: visible && activeFocus && Window.active &&
+        selected === 0 && checking && !!qr && !!status.origin && !client.running
+    onCanApproveChanged: if (!canApprove) cancelHold()
+    function cancelHold() {
+        approval.armed = false
+        approval.ready = false
+        if (approval.running) approval.running = false
+    }
+    Process {
+        id: approval
+        property bool armed: false
+        property bool pending: false
+        property bool ready: false
+        command: ["visus-phone-approval"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line === "ready" && approval.armed && view.canApprove) approval.ready = true
+            }
+        }
+        onExited: (code, status) => {
+            pending = false
+            const accepted = armed && ready && view.canApprove && code === 0 && status === 0
+            if (armed && !accepted) view.notice = "No pairing approval. OK to retry · Back to cancel"
+            armed = false
+            ready = false
+            if (accepted) view.request("pair")
+        }
+    }
+
     function request(action) {
         if (client.running) return
         client.command = ["visusctl", "remote." + action, "{}"]
@@ -21,7 +52,16 @@ FocusScope {
         if (index !== 2 && client.running) { notice = "Please try again in a moment"; return }
         if (index === 0 && !status.origin) { notice = "Private HTTPS is not ready"; return }
         if (index === 0 && !localKey) {
-            if (!qr) request("check")
+            if (!qr) {
+                notice = ""
+                request("check")
+            } else if (canApprove && !approval.pending) {
+                notice = ""
+                approval.ready = false
+                approval.armed = true
+                approval.pending = true
+                approval.running = true
+            }
             return
         }
         if (!localKey && index !== 2) {
@@ -30,6 +70,7 @@ FocusScope {
         }
         notice = ""
         if (index === 0 && status.origin) {
+            cancelHold()
             confirm = false
             request("pair")
         } else if (index === 1 && status.count) {
@@ -52,7 +93,7 @@ FocusScope {
                     else {
                         if (reply.count > view.status.count && view.qr) view.notice = "Phone paired"
                         else if (reply.count < view.status.count) view.notice = "Phone access revoked"
-                        else if (view.qr && !reply.remaining) view.notice = "Code expired · press F12 for a new one"
+                        else if (view.qr && !reply.remaining) view.notice = "Code expired · press OK to start again"
                         view.status = reply
                         if (!reply.remaining) view.qr = ""
                     }
@@ -72,7 +113,7 @@ FocusScope {
         if (event.key === Qt.Key_Home) closed(true)
         else if (event.key === Qt.Key_F12 && !event.isAutoRepeat) select(selected, true)
         else if ([Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
-            if (checking && qr) { qr = ""; checking = false }
+            if (checking && qr) { qr = ""; checking = false; notice = "" }
             else if (confirm) confirm = false
             else closed(false)
         } else if ([Qt.Key_Return,Qt.Key_Select,Qt.Key_Enter].includes(event.key)) {
@@ -116,7 +157,7 @@ FocusScope {
         Repeater {
             model: ["1   Use the same home Wi-Fi. Press OK to check the connection.",
                     "2   Stop at certificate warnings. The phone must trust the TV certificate.",
-                    "3   To pair, press F12 on the TV keyboard and scan the new code."]
+                    "3   Press OK again. Wait for the hold prompt, then hold G20S OK for 2 seconds and release."]
             Text {
                 required property string modelData
                 text: modelData; width: 730; wrapMode: Text.Wrap
@@ -125,9 +166,14 @@ FocusScope {
         }
     }
     Text {
-        x: 100; y: 945; font.pixelSize: Appearance.px(31); color: "#a3ddff"
+        x: 100; y: 930; width: 1720; wrapMode: Text.Wrap; font.pixelSize: Appearance.px(31); color: "#a3ddff"
         text: view.confirm ? "Press F12 again to revoke all phones · Back to cancel" :
-              view.qr && view.checking ? "Connection check only   ·   Scan to test HTTPS   ·   Stop at warnings   ·   F12 to pair" :
+              approval.armed ? (approval.ready ?
+                  "Pair a phone? Hold G20S OK for 2 seconds, then release · Back to cancel" :
+                  "Release OK and wait for the G20S pairing prompt…") :
+              view.qr && view.checking && view.selected === 0 ? (view.notice ||
+                  "Scan to check HTTPS · Stop at warnings · OK to start pairing · F12 to pair") :
+              view.qr && view.checking ? "Connection check only · Back to close" :
               view.qr ? "Pairing code   ·   Scan now  ·  Expires in " + view.status.remaining + " s" :
               view.notice || "Back   Settings"
     }

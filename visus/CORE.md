@@ -93,7 +93,10 @@ reason to disable certificate validation.
 
 Settings → Phone remote → Pair phone. OK requests a QR for the
 uncached HTTPS page `/connection-check` with no token or pairing state.
-Only local F12 requests a pairing QR. Scan within 90 seconds.
+Stop at any certificate warning. Once HTTPS works, tap OK again and
+release. Wait for the pairing prompt, hold physical G20S OK for 2–6
+seconds and release within 15 seconds. Local F12 remains available.
+Scan the new pairing QR within 90 seconds.
 POST /api/v1/pair exchanges the one-use fragment code in a JSON code field
 for a token. The browser remembers it; Core stores SHA-256 digests in
 ~/.config/visus/devices.json. Tokens persist until revoked. For a lost phone

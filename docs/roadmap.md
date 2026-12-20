@@ -95,9 +95,9 @@ of test fixtures and screenshots.
   distinguish dispatch from rendering after separately approved activation.
 
 - [ ] Mario can launch Chrome for Spotify sign-in with the physical G20S
-  confirmation, but cannot navigate in the opened Chrome window. Make the
-  sign-in session usable with remote D-pad/OK/Back and the on-screen
-  keyboard, while preserving Google's security checks and keeping the
+  confirmation, but cannot navigate in or exit the opened Chrome window.
+  Make the sign-in session usable with remote D-pad/OK/Back and Home plus
+  the on-screen keyboard, while preserving Google's security checks and keeping the
   persistent Spotify profile intact. Verify locally with fixtures; real
   Google sign-in and receiver behavior remain TV tests.
 - [ ] Mario also wants a general-purpose browser available on Visus, not
@@ -301,6 +301,30 @@ what can be tested locally and what needs Mario's real-device validation.
     Password and token keyboards show a character count. Individual key
     selections remain visible, so enter sensitive data privately. Local
     hardware approval remains a separate unresolved requirement.
+  - **20 December 2026 · Phone pairing approval implemented locally.**
+    Settings → Phone remote → Pair phone still opens a connection-only
+    HTTPS QR. Stop at any certificate warning. After checking HTTPS, tap
+    OK again, release and wait for the TV prompt. Hold physical G20S OK
+    for 2–6 seconds and release within 15 seconds. Scan the new QR within
+    90 seconds. F12 remains available. Revocation and other protected
+    settings are separate work.
+    - The [pairing helper](../visus/SYSTEM.md#physical-phone-pairing-confirmation)
+      uses a separate local socket and reply. It checks a new physical
+      KEY_SELECT sequence from the receiver. An advisory lock prevents
+      simultaneous Chrome and pairing checks from sharing one hold.
+      Network callers cannot issue a pairing QR or provide approval.
+    - In both copies, 15 focused receiver and Core tests passed, including
+      simulated evdev, competing locks on a temporary file, loopback TLS,
+      rejected network F12 and forged approval requests (401 unpaired,
+      403 paired). The offline Electron phone suite also passed.
+      In private Sway, `tests/visus-phone-approval.py` used simulated keys
+      and a fixture socket. Repeated OK and a Chrome reply issued no code.
+      Moving selection, Back and Home cancelled the check. A simulated
+      pairing reply and local F12 each reached the command stub.
+    - The offline NUC build passed. Packaged QML and receiver code matched
+      the sources. Both socket units use mode 0660 and the TV approval
+      group. The services have distinct entry points and read-only access
+      to the selected device. No TV access or real pairing was attempted.
 
 ## 1. Finish Spotify Free and background playback
 
@@ -638,14 +662,13 @@ disconnect released focus. No live assistant or hardware was involved.
   certificate trust, networking or more than one issue. Design TV-local
   approval usable with the G20S without allowing network-generated input
   or a phone to approve itself. Do not weaken pairing or TLS.
-  Local test evidence: OK on Pair phone shows an HTTPS check QR without
-  issuing a code. F12 issues the separate pairing QR. Check TV bind and
-  certificate diagnostics, Wi-Fi isolation and phone trust in order.
-  Hyprland routes some physical OK buttons through the same injected
-  Return path as remote input. Do not use a QML hold as proof of presence.
-  The G20S OK signal is now known. Before using it here, verify the
-  Chrome path on hardware. Pairing needs its own prompt-bound physical
-  check. Never reuse a Chrome confirmation for issuing a pairing code.
+  See the [local pairing evidence](#reported-regressions). Mario verified
+  a Chrome hold on the earlier build. The new phone path still needs its
+  own hardware check. Verify the socket permissions, receiver lock,
+  cancellation, short taps and repeated phone OK before the physical hold.
+  Confirm the connection QR works over home Wi-Fi with trusted HTTPS.
+  Only the second QR should pair. If connection fails, check TV bind,
+  certificate trust and Wi-Fi isolation. Never bypass a warning.
 - [ ] Run [Remote test](../visus/SYSTEM.md#using-the-settings) with the
   G20S Pro on the NUC. Basic navigation works per Mario. Verify that
   motion no longer moves focus in D-pad mode, then test OK, repeat, Back

@@ -64,8 +64,10 @@ retain their original grid or list navigation.
   Display and power actions report failures; logind may deny power actions,
   for example when other sessions are open. Press Enter twice to confirm a
   restart or shutdown, or Back to cancel. With phone access configured,
-  use local F12 instead of the second Enter. The same key protects pairing,
-  revocation, Jellyfin server changes, profile resets and HA configuration.
+  use local F12 instead of the second Enter. The same key protects revocation,
+  Jellyfin server changes, profile resets and HA configuration. For
+  [phone pairing](../remote/README.md), use a fresh physical G20S hold
+  after the connection check or local F12.
 - The launcher uses [Core](../CORE.md). Keep
   compositor shortcuts in `../hyprland.lua`. Do not test power actions on
   a development computer with the real systemctl.

@@ -135,6 +135,27 @@ filters select only Enter, keypad Enter, left click, OK and Select. The
 summary contains the interface, event node, candidate button, duration
 and repeat count. It writes no files and grants no permissions or approvals.
 
+## Physical phone pairing confirmation
+
+Pair phone first shows an HTTPS check QR. It grants no access. After
+checking the connection, tap OK again to arm the pairing prompt. Wait
+for the hold instruction. Hold physical G20S OK for 2–6 seconds and
+release within 15 seconds. Back cancels. Local F12 is still available.
+Only scan the second QR if you intend to give this phone control.
+
+The TV runs `visus-phone-approval` on a dedicated local socket at
+`/run/visus-phone-approval.sock`. It uses the same restricted receiver
+checks as Chrome below. An advisory lock on the receiver prevents the
+two helpers from counting the same hold. Neither grabs input from
+Hyprland. The phone client refuses a Chrome reply. Leaving the check,
+changing selection or losing focus disarms the current request. The
+existing TV-only Core action issues the code. A phone cannot supply
+approval flags. Revocation still requires local F12 twice.
+
+Run `python3 -B tests/visus-phone-approval.py` with the private Sway
+test dependencies to exercise the dashboard with a fixture socket.
+This does not test the actual device node, group permissions or TLS.
+
 ## Physical Chrome sign-in confirmation
 
 Spotify, Prime Video, Disney+ and Joyn use the same physical hold.

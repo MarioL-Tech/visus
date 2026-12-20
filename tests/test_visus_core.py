@@ -82,6 +82,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.get("/test.cjs")).status, 404)
             endpoint = "/api/v1/action"
             self.assertEqual((await client.post(endpoint)).status, 401)
+            forged = {"action": "remote.pair", "data": {"approved": True, "local": True}}
+            self.assertEqual((await client.post(endpoint, json=forged)).status, 401)
             async def redeem(code):
                 return await client.post("/api/v1/pair", json={"code": code})
             self.pair.issue()
@@ -92,6 +94,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(token, self.pair.path.read_text())
             self.assertEqual((await redeem(code)).status, 401)
             client.headers["Authorization"] = "Bearer " + token
+            self.assertEqual((await client.post(endpoint, json=forged)).status, 403)
+            self.assertFalse(self.pair.code)
             for name in ("ha.configure", "app.reset", "app.server", "remote.pair", "power.cancel", "overlay.event"):
                 self.assertEqual((await client.post(endpoint, json={"action": name})).status, 403)
             self.assertEqual((await client.post(endpoint, headers={"Origin": "https://other.test"})).status, 403)

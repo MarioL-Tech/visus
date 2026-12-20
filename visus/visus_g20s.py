@@ -1,4 +1,4 @@
-"""Visus G20S receiver. Standalone check and one-shot Spotify confirmation."""
+"""Visus G20S receiver. Standalone check and one-shot local confirmation."""
 import array
 from contextlib import ExitStack
 import fcntl
@@ -136,6 +136,7 @@ def main():
 
 KEY_SELECT = 353
 SOCKET = "/run/visus-spotify-approval.sock"
+PHONE_SOCKET = "/run/visus-phone-approval.sock"
 HOLD_US = 2_000_000
 
 
@@ -192,29 +193,32 @@ def monitor(fd, channel):
     return False
 
 
-def serve(channel):
+def serve(channel, *, phone=False):
     node = select_node()
     fd = os.open("/dev/input/" + node.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
+        # Only one Visus prompt may observe a hold. Advisory locking
+        # leaves normal input delivery to the compositor untouched.
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         check_access(fd, node)
         prepare(fd, node, [KEY_SELECT])
         if monitor(fd, channel):
             check_access(fd, node)
             if select_node() == node:
-                channel.sendall(b"spotify\n")
+                channel.sendall(b"phone\n" if phone else b"spotify\n")
     finally:
         os.close(fd)
 
 
-def request():
+def request(*, phone=False):
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(17)
-        channel.connect(SOCKET)
+        channel.connect(PHONE_SOCKET if phone else SOCKET)
         with channel.makefile("rb") as stream:
             if stream.readline(16) != b"ready\n":
                 return False
             print("ready", flush=True)
-            return stream.readline(16) == b"spotify\n"
+            return stream.readline(16) == (b"phone\n" if phone else b"spotify\n")
 
 
 if __name__ == "__main__":
@@ -223,11 +227,11 @@ if __name__ == "__main__":
             raise ValueError("Unsupported architecture")
         if sys.argv[1:] == ["--check"]:
             main()
-        elif sys.argv[1:] == ["--serve"]:
+        elif sys.argv[1:] in (["--serve"], ["--serve-phone"]):
             with socket.socket(fileno=0) as connection:
-                serve(connection)
-        elif sys.argv[1:] == ["--request"]:
-            sys.exit(0 if request() else 1)
+                serve(connection, phone=sys.argv[1] == "--serve-phone")
+        elif sys.argv[1:] in (["--request"], ["--request-phone"]):
+            sys.exit(0 if request(phone=sys.argv[1] == "--request-phone") else 1)
         else:
             sys.exit(1)
     except (OSError, ValueError, KeyError, struct.error) as error:

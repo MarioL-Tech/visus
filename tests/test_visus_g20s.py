@@ -191,16 +191,36 @@ class ApprovalTest(unittest.TestCase):
     def test_socket_service_rechecks_receiver_before_reply(self):
         import socket
         node = Path("/fixture/event7")
-        for replacement in (node, Path("/fixture/event8")):
+        for phone, replacement in ((False, node), (True, node), (True, Path("/fixture/event8"))):
             client, server = socket.socketpair()
             with (client, server, patch.object(probe, "select_node", side_effect=[node, replacement]),
+                  patch.object(probe.fcntl, "flock") as lock,
                   patch.object(probe.os, "open", return_value=7) as opened,
                   patch.object(probe.os, "close") as closed, patch.object(probe, "prepare") as prepare,
                   patch.object(probe, "check_access") as check, patch.object(probe, "monitor", return_value=True)):
-                probe.serve(server)
+                probe.serve(server, phone=phone)
+                lock.assert_called_once_with(7, probe.fcntl.LOCK_EX | probe.fcntl.LOCK_NB)
                 server.shutdown(socket.SHUT_WR)
                 opened.assert_called_once_with("/dev/input/event7", probe.os.O_RDONLY | probe.os.O_NONBLOCK | probe.os.O_NOFOLLOW)
                 prepare.assert_called_once_with(7, node, [353])
                 self.assertEqual(check.call_count, 2)
-                self.assertEqual(client.recv(16), b"spotify\n" if node == replacement else b"")
+                expected = b"phone\n" if phone else b"spotify\n"
+                self.assertEqual(client.recv(16), expected if node == replacement else b"")
                 closed.assert_called_once_with(7)
+
+    def test_an_existing_receiver_check_prevents_a_second_prompt(self):
+        import socket
+        with tempfile.TemporaryDirectory() as root:
+            node = Path(root) / "event7"
+            node.touch()
+            with node.open("rb") as first, node.open("rb") as second:
+                probe.fcntl.flock(first, probe.fcntl.LOCK_EX | probe.fcntl.LOCK_NB)
+                client, server = socket.socketpair()
+                with (client, server, patch.object(probe, "select_node", return_value=node),
+                      patch.object(probe.os, "open", return_value=probe.os.dup(second.fileno())),
+                      patch.object(probe, "monitor") as monitor):
+                    with self.assertRaises(BlockingIOError):
+                        probe.serve(server, phone=True)
+                    monitor.assert_not_called()
+                    server.shutdown(socket.SHUT_WR)
+                    self.assertEqual(client.recv(16), b"")
