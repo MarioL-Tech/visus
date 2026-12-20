@@ -14,13 +14,14 @@ class Handset:
         self.menu_id = None
         self.typing_for = None
         self.menu_browser = None
+        self.enter_window = None
         self.buttons = []
         try:
             self.tv_volume = json.loads(self.path.read_text()) == {"tvVolume": True}
         except (OSError, ValueError):
             self.tv_volume = False
 
-    def menu(self, confirm=False, hdmi=False):
+    def menu(self, confirm=False, hdmi=False, enter_window=None):
         if self.core.prompt_active():
             return
         current = self.core.overlays.handle("status", {})["overlay"]
@@ -36,6 +37,8 @@ class Handset:
             tab = ("Next tab", "nextTab")
             if self.core.media.apps.signing_in:
                 choices = fields + scroll + [tab, pointer, ("Close sign-in", "home")]
+                if enter_window:
+                    choices.insert(1, ("Send Enter", "enter"))
             else:
                 choices = [("Address or search", "address"), pointer] + scroll + fields + [
                     tab, ("Close browser", "home")]
@@ -69,6 +72,7 @@ class Handset:
         })
         self.menu_id = result["overlay"]["id"]
         self.menu_browser = self.core.media.apps.process if browser else None
+        self.enter_window = enter_window
         self.typing_for = None
         self.buttons = [button for _, button in choices]
         self.core.emit("overlay", layers=self.core.overlay("status", {}))
@@ -82,7 +86,10 @@ class Handset:
         button = self.buttons[data["value"]]
         self.core.overlay("dismiss", {"id": self.menu_id, "revision": 1})
         self.menu_id = None
-        await self.press(button)
+        if button == "enter":
+            await self.browser_action("enter", self.enter_window)
+        else:
+            await self.press(button)
 
     def keyboard(self):
         app = self.core.media.active
@@ -142,7 +149,13 @@ class Handset:
         await self.press(action)
         return True
 
-    async def browser_action(self, action):
+    async def chrome_window(self, process):
+        window = json.loads(await run("hyprctl", "-j", "activewindow"))
+        if isinstance(window, dict) and window.get("pid") == process.pid and window.get("address"):
+            return window["address"]
+        return None
+
+    async def browser_action(self, action, enter_window=None):
         apps = self.core.media.apps
         process = self.menu_browser
         async with self.core.media.lock:
@@ -164,10 +177,15 @@ class Handset:
             if action in shortcuts:
                 await run("wtype", "-s", "65", *shortcuts[action], "-s", "20")
                 return
-            window = json.loads(await run("hyprctl", "-j", "activewindow"))
-            if window.get("pid") != process.pid or not window.get("address") or not apps.full_browser:
+            address = await self.chrome_window(process)
+            if not address or not apps.full_browser or apps.process is not process:
                 raise ValueError("Chrome lost focus")
-            self.target = [str(process.pid), window["address"]]
+            if action == "enter":
+                if (apps.signing_in and apps.active == "spotify" and address == enter_window
+                        and not self.core.overlay("status", {})["overlay"]):
+                    await input_event("key", {"key": "Return"})
+                return
+            self.target = [str(process.pid), address]
             result = self.core.overlays.handle("show", {
                 "type": "ui", "text": "Chrome keyboard", "focus": True, "duration": 120000,
             })
@@ -176,8 +194,33 @@ class Handset:
             self.core.emit("overlay", private=True, layers=self.core.overlay("status", {}))
 
     async def press(self, button):
-        if button == "menu":
-            self.menu()
+        apps = self.core.media.apps
+        spotify_signin = apps.signing_in and apps.active == "spotify"
+        if button == "ok" and spotify_signin:
+            # Chrome is opaque. Never guess whether OK would submit a form.
+            # Route overlay OK by ID so a disappearing panel cannot leak Enter.
+            layer = self.core.overlay("status", {})["overlay"]
+            if layer and layer["focus"]:
+                if layer["id"] == self.menu_id and apps.process is self.menu_browser:
+                    self.core.emit("signin-ok", private=True, id=layer["id"])
+            else:
+                self.menu_browser = apps.process
+                await self.browser_action("field")
+        elif button == "menu":
+            address = None
+            if spotify_signin:
+                layer = self.core.overlay("status", {})["overlay"]
+                if not (layer and layer["focus"]):
+                    process = apps.process
+                    # Keep Close sign-in available if the compositor cannot
+                    # identify the current window. Omit Send Enter in that case.
+                    try:
+                        address = await self.chrome_window(process)
+                    except (OSError, RuntimeError, TimeoutError, ValueError):
+                        pass
+                    if apps.process is not process or not apps.signing_in:
+                        return
+            self.menu(enter_window=address)
         elif button == "television":
             self.menu(hdmi=True)
         elif button in ("field", "address", "history", "scrollUp", "scrollDown", "nextTab"):

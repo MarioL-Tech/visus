@@ -424,6 +424,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run:
             await self.core.handle("app.spotifySignIn", {}, True)
             browser = self.core.media.apps.process
+            run.return_value = json.dumps({"pid": browser.pid, "address": "window"})
             for name, data in [("input.key", {"key": "Tab"}), ("input.text", {"text": "dummy"}),
                                ("input.pointer", {"click": True}), ("overlay.show", {"text": "test"}),
                                ("app.launch", {"id": "spotify"})]:
@@ -447,6 +448,44 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.core.handle("app.spotifySignIn", {}, True)
             self.assertEqual(self.core.media.spotify_pid, pid)
+
+    async def test_spotify_signin_ok_never_sends_enter_to_the_page(self):
+        async def press(button, local=True):
+            await self.core.handle("handset.press", {"button": button}, local)
+
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run, \
+                patch("handset.input_event", new_callable=AsyncMock) as send:
+            await self.core.handle("app.spotifySignIn", {}, True)
+            browser = self.core.media.apps.process
+            self.assertIsNone(self.core.media.apps.navigation)
+            run.return_value = json.dumps({"pid": browser.pid, "address": "first"})
+            for button in ("ok", "menu", "enter"):
+                with self.assertRaises(web.HTTPForbidden):
+                    await press(button, False)
+            with self.assertRaises(ValueError):
+                await press("enter")
+            await press("ok")
+            self.assertEqual(self.core.handset.buttons, ["field"])
+            with patch.object(self.core, "emit") as emit:
+                await press("ok")
+                emit.assert_called_once_with("signin-ok", private=True, id=self.core.handset.menu_id)
+            await press("back")
+            self.assertFalse(self.core.overlays.current)
+            await press("menu")
+            run.return_value = json.dumps({"pid": browser.pid, "address": "second"})
+            await self.menu_choice("Send Enter")
+            run.return_value = "{}"
+            await press("menu")
+            self.assertNotIn("enter", self.core.handset.buttons)
+            await press("menu")
+            with self.assertRaises(ValueError):
+                await press("ok")
+            send.assert_not_awaited()
+            run.return_value = json.dumps({"pid": browser.pid, "address": "first"})
+            await press("menu")
+            await self.menu_choice("Send Enter")
+            send.assert_awaited_once_with("key", {"key": "Return"})
 
     async def test_spotify_original_does_not_replace_background_player(self):
         request = {"id": "spotify", "original": True}

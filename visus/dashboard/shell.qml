@@ -251,6 +251,7 @@ ShellRoot {
         if (e.photo !== undefined) photo = e.photo
         if (e.shortcuts) pinned = e.shortcuts
         if (e.layers) overlays.sync(e.layers)
+        if (e.event === "signin-ok") overlays.signInOK(e.id)
         if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
         if (e.active !== undefined) activeApp = e.active
         if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid

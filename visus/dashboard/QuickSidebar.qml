@@ -14,7 +14,7 @@ Rectangle {
     readonly property bool confirming: buttons[0] === "cancel"
     readonly property var icons: ({
         scrollUp: "rewind", scrollDown: "forward", nextTab: "apps",
-        field: "remote", address: "browser",
+        field: "remote", enter: "forward", address: "browser",
         tab: "forward", backtab: "rewind", home: "home", settings: "settings", playpause: "play", stop: "stop", keyboard: "search",
         rewind: "rewind", forward: "forward", target: "remote", mute: "mute",
         television: "cec", source: "cec", input: "input", on: "power", standby: "power",

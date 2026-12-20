@@ -83,6 +83,11 @@ PanelWindow {
         expiry.interval = next.remainingMs
         expiry.restart()
     }
+    function signInOK(id) {
+        if (!interactive || current?.id !== id || promptActive) return
+        if (chrome && handset[0] === "field") chromeBoard.choose(chromeBoard.selected)
+        else if (sidebar) activate(0)
+    }
     function identity() {
         return { id: current.id, revision: current.revision }
     }

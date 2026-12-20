@@ -42,7 +42,7 @@ verify the origin, active tab or field inside that window. Check them before
 opening the keyboard. Cancel if a page changes or a prompt appears.
 
 Run `python3 -B tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
-swaymsg, Quickshell, wtype and google-chrome-stable. It uses disposable
+swaymsg, grim, Quickshell, wtype and google-chrome-stable. It uses disposable
 profiles, local fixtures and a Sway adapter for the Hyprland bindings.
 It exercises the wake helper, temporary binding failures, tab switching,
 scrolling, pointer mode, address entry, Back and Home with simulated input. If arrows are unavailable on the TV, open Menu for
@@ -147,6 +147,10 @@ keys. Visus limits this keyboard to Spotify's own top-level login page.
 
 ### Spotify with Google
 
+If the normal Spotify player has reached Google, leave that window
+without typing. The in-page keyboard ends at the Spotify boundary.
+Use the separate Chrome session below for the TV keyboard on Google.
+
 Use this route only on a trusted TV. Chrome can retain Google as well as
 Spotify sessions in the shared TV profile. Home closes the sign-in window
 without signing out. Do not enable Chrome sync or save passwords on a
@@ -160,16 +164,20 @@ shared device.
    again with a fresh press. Local F12 remains available. Without phone
    control, use OK as before. Leave Fresh profile alone.
 3. Check that the address bar shows `https://accounts.spotify.com`.
-   Use Down and Up to move focus and OK to activate **Continue with Google**.
-   Menu → Toggle pointer enables the air mouse. Left goes to the previous
-   page. Back from the page or Home closes sign-in and keeps the Spotify
-   profile. To return to the player, reopen Spotify from Visus.
-4. Only enter Google credentials on `https://accounts.google.com`. Verify
-   the address and focused field. Press Right for the local masked keyboard
-   described above or use a trusted physical keyboard. Address or search is
-   exclusive to the general browser. Use the existing linked account. Follow
-   Google's own prompts. Stop at any security warning or unexpected
-   account creation prompt. Never use the Visus search keyboard for secrets.
+   Use Down and Up to focus **Continue with Google**. Choose **Menu →
+   Send Enter** (Menu, Down, OK) to activate it. This action can submit a
+   form. Check the focus first. Menu → Toggle pointer enables the air mouse.
+   Left goes to the previous page. Back from the page or Home closes
+   sign-in and keeps the Spotify profile.
+4. Check for `https://accounts.google.com` and focus the intended field.
+   In this session **G20S OK** in D-pad mode or **Right** opens the masked
+   TV keyboard, even on a button. Visus cannot see which control is focused.
+   Select keys with the arrows and OK. **Done** inserts the draft without
+   Enter. **Back** discards it. People nearby can see the keys you select.
+   Check the address and focus again before using **Menu → Send Enter**
+   to continue. A physical keyboard's Enter retains its native behavior.
+   Stop at any security warning or unexpected account creation prompt.
+   Never use the Visus search keyboard for secrets.
 5. After Spotify confirms sign-in, press Home, then open Spotify normally.
    Check the correct account and TV controls. If needed, use Menu → Toggle
    pointer on Home to return to D-pad mode.

@@ -129,7 +129,11 @@ document.addEventListener("focusin", e => document.title=e.target.id || "button"
 setTimeout(() => {document.getElementById("first").focus(); document.title=document.activeElement.id}, 300);
 document.oninput = e => document.title=e.target.value==="q" ? "inserted" : "unexpected-input";
 </script>""")
-    (tv.root / "next.html").write_text("<title>next-page</title>")
+    # Empty offline provider step. A plain Return would implicitly submit.
+    (tv.root / "next.html").write_text("""<title>next-page</title>
+<form onsubmit="event.preventDefault();document.title='unexpected-submit'">
+<input autofocus oninput="document.title=this.value==='q'?'typed':'unexpected-input'">
+<button>Next</button></form>""")
 
     # A second local tab allows scrolling and a pointer-only control
     # without loading an external website or changing the real start page.
@@ -203,8 +207,32 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             assert title("inserted"), "masked dummy insertion"
             await keys("Down")
             assert title("button"), "focus button"
+            await keys("Menu")
+            assert core.handset.buttons[1] == "enter"
+            await keys("Down")
             await keys("XF86Select")
             assert title("next-page"), "explicit activation"
+            await keys("XF86Select")
+            assert not title("unexpected-submit"), "OK submitted the provider form"
+            assert core.overlays.current and core.handset.buttons == ["field"]
+            # Only the highlighted Q key on the private 1920x1080 display.
+            def keyboard_visible():
+                ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,670 4x4", "-"], env=tv.env)
+                return ppm.endswith(bytes.fromhex("83f7d1") * 16)
+
+            await tv.wait_for(keyboard_visible)
+            old_id = core.handset.menu_id
+            await keys("XF86Select")
+            await keys("XF86Back")
+            assert title("next-page") and not core.overlays.current, "Back must discard"
+            await keys("XF86Select")
+            await tv.wait_for(keyboard_visible)
+            core.emit("signin-ok", private=True, id=old_id)
+            await keys("XF86Select")
+            await keys("Down", "Down", "Down", *(["Right"] * 5))
+            await keys("XF86Select")
+            assert title("typed") and not core.overlays.current, "Done must only insert"
+            print("Spotify provider keyboard: consumer OK, cancel, reopen and no implicit submit passed")
             await keys("Left")
             assert title("first") or title("button"), "history back"
             await keys("XF86Back")

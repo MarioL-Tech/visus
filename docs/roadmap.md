@@ -16,12 +16,43 @@ of test fixtures and screenshots.
 ## Reported regressions
 
 - [ ] **Current priority: restore the display/on-screen keyboard.** Mario
-  reports it still does not appear and says it worked before. Fix only this
-  regression first. Identify the exact keyboard entry path and reproduce
-  why the overlay is not shown. Keep the software keyboard visible and
-  usable with the remote; do not broaden into browser, login, pairing,
-  cookie or navigation work. Add the smallest focused regression test,
-  run it and the NUC build, and record what still needs real-TV testing.
+  reports it appears on Spotify's login page, but not after choosing
+  **Login with Google**; pressing remote OK there is treated as Enter. Fix
+  this flow first using a legitimate TV-local keyboard path without
+  injecting page scripts into Google, changing provider checks or
+  submitting on OK. Separately record (do not work on yet) that the Spotify
+  search-bar keyboard also fails. Keep this one task focused: reproduce the
+  Google keyboard issue, add a focused test, validate and record remaining
+  device checks.
+  - **20 December 2026 · Google step, local keyboard fix.** Mario
+    confirmed Spotify's own keyboard appears. Its page adapter stops
+    at the Google boundary. For Google, stop Spotify and use **Settings →
+    Applications → Spotify → Sign in with Chrome**. This dedicated session
+    uses the existing profile and the masked TV overlay. No page scripts,
+    debugging, cookies copied, identity changes or security exceptions.
+    The managed player still has no Google keyboard. Search is deferred.
+  - **Controls.** In this session G20S OK in D-pad mode or Right opens
+    the keyboard. OK selects a key, Back discards and Done inserts without
+    Enter. Overlay OK is a private event tied to the current panel ID.
+    For Continue with Google or Next, check focus and explicitly choose
+    **Menu → Send Enter**. Visus checks the Chrome process and window when
+    opening the menu and again before sending Enter. It cannot verify
+    origin, field or tab within that window. Physical Enter stays native.
+  - **Offline evidence.** Before the change simulated XF86Select submitted
+    the empty second form in `tests/visus-browser.py`. With Chrome 150,
+    private Sway, the wake helper and Quickshell, the two-step dummy
+    fixture now passes in both copies. Verified explicit button activation,
+    a rendered selected key, discard, reopening, stale OK rejection and
+    dummy insertion without submission. No provider page or account used.
+    Both copies passed 45 Python tests in the apps, Core and overlays
+    suites, including denied phone input and a changed window. Offline
+    NUC build passed. Packaged Core and dashboard changes matched source.
+  - **Pending TV check after authorized activation.** Verify the Spotify
+    address, focus Continue with Google and use Menu → Send Enter.
+    At `https://accounts.google.com` focus the empty field and check
+    OK → Back → OK without entering credentials. Stop on any warning.
+    Physical G20S, Hyprland focus, real Google acceptance and account
+    challenges remain unverified. See [the TV instructions](../visus/APPS.md#spotify-with-google).
   - **20 December 2026 · Display check, unresolved.** Traced Menu →
     Search keyboard through `wake-key.sh`, Core's `Handset.keyboard()`,
     `Overlays.qml` and `SearchKeyboard.qml`. Both copies passed
@@ -55,7 +86,7 @@ of test fixtures and screenshots.
     a display bug, not its occurrence on Mario's TV. After authorized
     activation, check normal Spotify → Log in → empty email field with
     G20S OK, Back and OK again. Verify a visible selected key each time
-    it opens. The separate Chrome keyboard uses Right. No device test yet.
+    it opens. Mario subsequently confirmed the Spotify keyboard appears.
 
 - [x] **20 December 2026 · Physical G20S OK wake confirmed on Visus.**
   Mario saw the screensaver disappear when he tapped OK during the
