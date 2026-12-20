@@ -211,7 +211,7 @@ app.whenReady().then(async () => {
     // Test only synthetic login forms. No account, outgoing requests,
     // credential storage or real submission.
     page.session.protocol.unhandle("https");
-    const login = fs.readFileSync(path.join(__dirname, dir, "core/spotify-login.js"), "utf8");
+    const login = fs.readFileSync(path.join(__dirname, dir, "core/login.js"), "utf8");
     page.session.protocol.handle("https", () => new Response(`
         <form onsubmit="event.preventDefault(); window.submitted=true">
         <input id="username" autocomplete="username"><button id="continue">Continue</button>
@@ -227,6 +227,10 @@ app.whenReady().then(async () => {
             await page.debugger.sendCommand("Input.dispatchMouseEvent", {...pos, type, button:"left", clickCount:1});
     }
     for (const url of ["https://accounts.spotify.com.example.org/en/login",
+            "https://www.netflix.com.example.org/login",
+            "https://www.netflix.com/at-en/login/challenge",
+            "https://www.netflix.com/payment",
+            "https://www.netflix.com/browse",
             "https://accounts.google.com.example.org/v3/signin/identifier",
             "https://accounts.google.com/v3/signin/identifier",
             "https://accounts.google.com/v3/signin/challenge/pwd",
@@ -305,6 +309,38 @@ app.whenReady().then(async () => {
     page.debugger.detach();
     console.log("Spotify login: focus recovery, pointer, email, password, code and dialog checks passed");
     console.log("Google login and consent pages excluded from the Visus keyboard");
+    // Match the localized Netflix sign-in form without visiting the service.
+    await win.loadURL("https://www.netflix.com/at-en/login");
+    await js(`document.body.innerHTML = '<form><input id="email" type="text" name="userLoginId" autocomplete="email">' +
+        '<input id="pass" type="password" name="password"><button id="submit">Continue</button></form>' +
+        '<div id="onetrust-banner-sdk"><button id="choice">Preferences</button></div>';
+        document.querySelector("form").onsubmit = e => { e.preventDefault(); window.submitted = true; }; true;`);
+    const navigation = fs.readFileSync(path.join(__dirname, dir, "core/navigation.js"), "utf8");
+    await page.executeJavaScriptInIsolatedWorld(42, [{code:[consent, login, navigation].join("\n")}]);
+    page.focus();
+    page.debugger.attach();
+    await typeKeys("choice", "ArrowDown");
+    assert(!await board());
+    await js('document.querySelector("#onetrust-banner-sdk").remove()');
+    await typeKeys("email", "Enter", "ArrowRight", "Enter", "Escape");
+    assert(await js('document.activeElement.value === "w"'));
+    assert(!await board());
+    await typeKeys("pass", "ArrowDown", "Enter", "Enter", "Escape");
+    assert(await js('document.activeElement.type === "password" && document.activeElement.value.length === 1'));
+    await typeKeys("submit", "ArrowDown");
+    assert(!await js("window.submitted"));
+    await typeKeys("pass", "ArrowUp", "Enter");
+    assert(await board());
+    await js('history.pushState({}, "", "/browse")');
+    assert(!await board());
+    assert(!await js('document.documentElement.hasAttribute("data-visus-login")'));
+    await js('history.pushState({}, "", "/login"); document.querySelector("#email").focus()');
+    await typeKeys("email", "Enter");
+    assert(await board());
+    await typeKeys("email", "Escape");
+    assert(!await js("window.submitted"));
+    page.debugger.detach();
+    console.log("Netflix login: consent priority, localized fields, masking, Back and route exit passed");
     // Only these in-memory pages receive consent clicks. Start with a
     // focused background button to catch accidental activation behind a banner.
     for (const [host, id] of Object.entries({

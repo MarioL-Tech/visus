@@ -6,6 +6,10 @@ let
   pairDevice = pkgs.writeShellScriptBin "visus-pair" ''
     exec ${pairingPython}/bin/python3 ${./pair.py} "$@"
   '';
+  receiver = "${pkgs.python3}/bin/python3 -I -B ${./visus_g20s.py}";
+  spotifyApproval = pkgs.writeShellScriptBin "visus-spotify-approval" ''
+    exec ${receiver} --request
+  '';
   dashboard = pkgs.writeShellApplication {
     name = "visus-dashboard";
     runtimeInputs = with pkgs; [
@@ -14,6 +18,7 @@ let
       wireplumber
       networkmanager
       pairDevice
+      spotifyApproval
       systemd
     ];
     text = ''
@@ -28,6 +33,52 @@ let
   };
 in
 {
+  # Match the USB device and interface in separate rules because the
+  # attributes belong to different ancestors. Keep the existing node ACL.
+  services.udev.extraRules = ''
+    SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="4842", ATTRS{idProduct}=="0001", ATTRS{manufacturer}=="HAOBO Technology", ENV{.VISUS_G20S}="1"
+    SUBSYSTEM=="input", KERNEL=="event*", ENV{.VISUS_G20S}=="1", ATTRS{bInterfaceNumber}=="02", SYMLINK+="visus-g20s-select"
+  '';
+
+  # Only the TV seat can request a check. It never joins the input group.
+  users.groups.visus-approval.members = [ "tv" ];
+  systemd.sockets.visus-spotify-approval = {
+    wantedBy = [ "sockets.target" ];
+    socketConfig = {
+      ListenStream = "/run/visus-spotify-approval.sock";
+      SocketGroup = "visus-approval";
+      SocketMode = "0660";
+      Accept = true;
+      MaxConnections = 2;
+      RemoveOnStop = true;
+    };
+  };
+  systemd.services."visus-spotify-approval@" = {
+    description = "Check a physical G20S hold for Spotify sign-in";
+    serviceConfig = {
+      ExecStart = "${receiver} --serve";
+      StandardInput = "socket";
+      StandardOutput = "null";
+      RuntimeMaxSec = 18;
+      DynamicUser = true;
+      User = "visus-hold";
+      SupplementaryGroups = [ "input" ];
+      DevicePolicy = "closed";
+      DeviceAllow = [ "/dev/visus-g20s-select r" ];
+      NoNewPrivileges = true;
+      CapabilityBoundingSet = "";
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      ProtectKernelTunables = true;
+      ProtectControlGroups = true;
+      PrivateNetwork = true;
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      LimitCORE = 0;
+    };
+  };
+
   programs.hyprland.enable = true;
   # Let greetd restart the TV session. start-hyprland would replace the TV
   # config with a generic safe-mode session after a compositor crash.

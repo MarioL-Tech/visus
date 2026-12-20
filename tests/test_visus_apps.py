@@ -153,19 +153,19 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(profile.exists())
         self.assertEqual(next(profile.parent.glob("visus-archives/*/sample")).read_text(), "mock")
 
-    async def test_navigation_only_attaches_to_the_provider_tab(self):
+    async def navigation_source(self, host):
         process = Mock()
         process.stdin.drain = AsyncMock()
         process.stdout = asyncio.StreamReader()
         targets = [
-            {"targetId": "other", "type": "page", "url": "https://open.spotify.com.example.org/"},
-            {"targetId": "player", "type": "page", "url": "https://open.spotify.com/search"},
+            {"targetId": "other", "type": "page", "url": f"https://{host}.example.org/"},
+            {"targetId": "player", "type": "page", "url": f"https://{host}/search"},
         ]
         replies = [{"targetInfos": targets}, {"sessionId": "app"}, {}, {"identifier": "1"}]
         for i, result in enumerate(replies, 1):
             process.stdout.feed_data(json.dumps({"id": i, "result": result}).encode() + b"\0")
         process.stdout.feed_eof()
-        await apps.install_navigation(process, "https://open.spotify.com/")
+        await apps.install_navigation(process, f"https://{host}/")
         calls = [json.loads(c.args[0][:-1]) for c in process.stdin.write.call_args_list]
         self.assertEqual([c["method"] for c in calls], [
             "Target.getTargets", "Target.attachToTarget", "Page.enable",
@@ -175,10 +175,22 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[-1]["sessionId"], "app")
         self.assertTrue(calls[-1]["params"]["runImmediately"])
         self.assertEqual(calls[-1]["params"]["worldName"], "VisusNavigation")
-        self.assertIn('location.origin === "https://open.spotify.com"', calls[-1]["params"]["source"])
-        self.assertIn('else if (location.origin === "https://accounts.spotify.com")', calls[-1]["params"]["source"])
-        self.assertNotIn("accounts.google.com", calls[-1]["params"]["source"])
-        self.assertIn("visus-login-keyboard", calls[-1]["params"]["source"])
+        return calls[-1]["params"]["source"]
+
+    async def test_navigation_only_attaches_to_the_provider_tab(self):
+        source = await self.navigation_source("open.spotify.com")
+        self.assertIn('location.origin === "https://open.spotify.com"', source)
+        self.assertIn('else if (location.origin === "https://accounts.spotify.com")', source)
+        self.assertNotIn("accounts.google.com", source)
+        self.assertIn("visus-login-keyboard", source)
+
+    async def test_netflix_login_keyboard_scope_and_order(self):
+        source = await self.navigation_source("www.netflix.com")
+        self.assertIn('location.origin === "https://www.netflix.com"', source)
+        self.assertLess(source.index("data-visus-consent-focus"), source.index("visus-login-keyboard"))
+        self.assertLess(source.index("visus-login-keyboard"), source.index("function catalogTargets"))
+        for host in ("www.primevideo.com", "www.disneyplus.com", "www.joyn.at"):
+            self.assertNotIn("visus-login-keyboard", await self.navigation_source(host))
 
     async def test_failed_reset_keeps_original_profile(self):
         await self.call("app.server", {"url": "https://jelly.example.com/"})

@@ -7,10 +7,43 @@ FocusScope {
     readonly property bool promptActive: !!dialog
     property var state: ({ apps: [], server: "", localInstalled: false })
     property string dialog: ""
+    property bool editingAddress: false
     property bool localKeyRequired: false
     property string notice: ""
     property string action: ""
     property int choice: 0
+    readonly property bool chromePrompt: localKeyRequired && visible && activeFocus &&
+        Window.active && dialog === "app" && spotify && choices[choice] === "signin" &&
+        !!selected?.installed && !request.running
+    onChromePromptChanged: if (!chromePrompt) stopApproval()
+    function stopApproval() {
+        if (approval.armed) notice = ""
+        approval.armed = false
+        approval.ready = false
+        if (approval.running) approval.running = false
+    }
+    Process {
+        id: approval
+        property bool armed: false
+        property bool pending: false
+        property bool ready: false
+        command: ["visus-spotify-approval"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line !== "ready" || !approval.armed || !view.chromePrompt) return
+                approval.ready = true
+                view.notice = "Hold OK on the G20S for 2 seconds, then release to open Chrome.   Back   Cancel"
+            }
+        }
+        onExited: (code, status) => {
+            pending = false
+            if (!armed || !view.chromePrompt) return
+            armed = false
+            if (ready && code === 0 && status === 0) view.call("app.spotifySignIn", {})
+            else view.notice = "No remote confirmation. Press OK to retry, or Back to cancel."
+            ready = false
+        }
+    }
     readonly property var selected: state.apps[list.currentIndex - 1] ?? null
     readonly property bool canReset: !!selected?.profile && state.active !== selected.id
     readonly property bool spotify: selected?.id === "spotify"
@@ -30,6 +63,7 @@ FocusScope {
         request.running = true
     }
     function cancel() {
+        editingAddress = false
         dialog = ""
         notice = ""
         choice = 0
@@ -52,6 +86,16 @@ FocusScope {
     }
     function accept(localKey = false) {
         if (request.running) return
+        if (chromePrompt && !localKey) {
+            if (!approval.pending) {
+                notice = "Release OK and wait for the G20S prompt…"
+                approval.ready = false
+                approval.pending = true
+                approval.armed = true
+                approval.running = true
+            }
+            return
+        }
         if (localKeyRequired && !localKey && ((dialog === "app" && choices[choice] === "signin") ||
                 dialog === "server" || (dialog === "reset" && choice === 1))) {
             notice = "Press F12 on the TV keyboard to confirm"
@@ -99,6 +143,10 @@ FocusScope {
     Keys.onPressed: event => {
         event.accepted = true
         if (event.key === Qt.Key_Home) { closed(true); return }
+        if (editingAddress) {
+            addressBoard.keyPress(event)
+            return
+        }
         if (event.key === Qt.Key_F12 && !event.isAutoRepeat) { accept(true); return }
         if (event.key === Qt.Key_Back || event.key === Qt.Key_Escape ||
             (event.key === Qt.Key_Backspace && dialog !== "server")) {
@@ -110,6 +158,7 @@ FocusScope {
             const next = event.key === Qt.Key_Down || event.key === Qt.Key_Right
             const prev = event.key === Qt.Key_Up || event.key === Qt.Key_Left
             if (dialog && (prev || next)) {
+                if (approval.armed) stopApproval()
                 notice = ""
                 choice = Math.max(0, Math.min(choices.length - 1, choice + (next ? 1 : -1)))
             }
@@ -160,11 +209,11 @@ FocusScope {
         anchors.fill: parent; visible: !!view.dialog; color: "#da030915"
         MouseArea { anchors.fill: parent; onClicked: view.cancel() }
         Caption {
-            x: 190; y: 270; width: 1540; font.pixelSize: Appearance.px(54); font.bold: true
+            x: 190; y: view.editingAddress ? 95 : 270; width: 1540; font.pixelSize: Appearance.px(54); font.bold: true
             text: view.dialog === "server" ? "Jellyfin server" : (view.dialog === "reset" ? "Start a fresh profile for " : "") + (view.selected?.name ?? "")
         }
         Caption {
-            x: 190; y: 370; width: 1540; height: 148; wrapMode: Text.Wrap; color: Appearance.muted
+            x: 190; y: view.editingAddress ? 185 : 370; width: 1540; height: 148; wrapMode: Text.Wrap; color: Appearance.muted
             text: view.dialog === "server" ? "Only use a trusted Jellyfin server. HTTP sends data unencrypted.\nExample: https://media.example.org  ·  Clear to choose in Jellyfin." :
                   view.dialog === "reset" ? "Your previous profile, including local sign-ins, will be archived on this TV. This will not revoke sessions on the server. Sign out in the app first to revoke access." :
                   view.spotify && view.state.active === "spotify" ?
@@ -177,12 +226,35 @@ FocusScope {
                   "Use the account menu inside the app to sign in or out." + (view.canReset ? "\nTo start over on this TV, choose Fresh profile." : "")
         }
         Panel {
-            x: 190; y: 550; width: 1540; height: 110; highlighted: true; visible: view.dialog === "server"
+            x: 190; y: 550; width: 1540; height: 110; highlighted: true; visible: view.dialog === "server" && !view.editingAddress
             TextInput {
                 id: server
                 anchors.fill: parent; anchors.margins: 28; maximumLength: 512
                 color: "white"; font.pixelSize: Appearance.px(38); clip: true; selectByMouse: true
-                onAccepted: view.accept()
+                Keys.onDownPressed: event => {
+                    if (event.isAutoRepeat || request.running) return
+                    view.notice = ""
+                    view.editingAddress = true
+                    addressBoard.query = server.text
+                    keys.forceActiveFocus()
+                }
+                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.accept() }
+                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.accept() }
+            }
+        }
+        SearchKeyboard {
+            id: addressBoard
+            addressMode: true
+            visible: view.editingAddress
+            onCancel: {
+                view.editingAddress = false
+                server.forceActiveFocus()
+            }
+            onSubmit: text => {
+                server.text = text
+                view.editingAddress = false
+                server.forceActiveFocus()
+                server.cursorPosition = server.length
             }
         }
         Row {
@@ -207,8 +279,10 @@ FocusScope {
     }
     Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
+        visible: !view.editingAddress
         text: request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
-              "F12 on the TV keyboard   Open Chrome      Back   Cancel" : view.dialog === "server" ? "Enter   Save      Escape   Cancel" :
+              "OK   Start G20S confirmation      F12   Open Chrome      Back   Cancel" : view.dialog === "server" ?
+              "↓   Keyboard      " + (view.localKeyRequired ? "Local F12" : "OK") + "   Save      Back   Cancel" :
               "↑ ↓   Navigate      Enter   Select      Back   Return      Home   Dashboard")
     }
 }

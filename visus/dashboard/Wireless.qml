@@ -22,6 +22,7 @@ FocusScope {
     property var chosen: null
     property string intent: ""
     property bool needsKey: false
+    property bool typingPassword: false
     property bool confirmingPair: false
     readonly property bool busy: join.running || pairing.running
 
@@ -53,6 +54,7 @@ FocusScope {
         return entry.paired ? "Paired" : "Pair"
     }
     function reset() {
+        typingPassword = false
         password.clear()
         needsKey = false
         prompt = ""
@@ -169,6 +171,10 @@ FocusScope {
     Keys.onPressed: event => {
         event.accepted = true
         if (event.key === Qt.Key_Home) { closed(true); return }
+        if (typingPassword) {
+            passwordBoard.keyPress(event)
+            return
+        }
         if ([Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape].includes(event.key)) {
             if (prompt) reset()
             else if (pairing.running) pairing.running = false
@@ -239,6 +245,7 @@ FocusScope {
         anchors.fill: parent; color: "#cc030915"; visible: !!view.prompt
         MouseArea { anchors.fill: parent }
         Panel {
+            visible: !view.typingPassword
             x: 220; y: 360; width: 1480; height: 360
             Caption { x: 56; y: 55; width: 1360; text: view.prompt; font.bold: true }
             TextInput {
@@ -249,13 +256,34 @@ FocusScope {
                 passwordMaskDelay: 0
                 maximumLength: 64
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                Keys.onDownPressed: event => {
+                    if (event.isAutoRepeat || view.busy) return
+                    view.typingPassword = true
+                    keys.forceActiveFocus()
+                }
                 Keys.onEscapePressed: view.reset()
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.confirm() }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.confirm() }
             }
             Caption {
                 x: 56; y: 252; color: Appearance.accent
-                text: (view.needsKey ? "Type Wi-Fi password     " : "") + "Enter   Confirm      Esc   Cancel"
+                text: (view.needsKey ? "↓   Password keyboard      " : "") + "OK   Confirm      Back   Cancel"
+            }
+        }
+        Caption {
+            visible: view.typingPassword
+            x: 330; y: 220; width: 1260; font.bold: true
+            text: "Wi-Fi password   ·   " + (view.chosen?.name ?? "")
+        }
+        SecretKeyboard {
+            id: passwordBoard
+            field: password
+            wifi: true
+            visible: view.typingPassword
+            onFinished: {
+                view.typingPassword = false
+                password.forceActiveFocus()
+                password.cursorPosition = password.length
             }
         }
     }

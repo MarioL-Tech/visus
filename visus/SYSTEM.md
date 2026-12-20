@@ -53,3 +53,61 @@ Keep a keyboard or paired phone handy in case Back is not mapped.
 For the single-TV setup, `system.display` returns the focused output, actual mode and scale plus advertised modes. `system.setDisplay` accepts `{output, mode, scale}` using those values or `{"mode":"auto"}`. The response includes a temporary `preview` identifier. Within 20 seconds send `{"preview":"…"}` to `system.confirmDisplay` or `system.cancelDisplay`. Only confirmation persists the selection to `~/.config/visus/output.json`; appearance is in `~/.config/visus/appearance.json`. A matching advertised mode on the same connector is restored on login/reconnection, otherwise the helper falls back to automatic mode. `Super+F` forces Full HD temporarily without reading the saved profile. If necessary remove the saved output profile as the TV user before restarting the session.
 
 Mode detection checks compositor state, not the physical signal. Timeout rollback needs Core and the compositor to remain alive. An interrupted Core process can leave an unconfirmed mode active until the next session. Verify actual signal, color/overscan, fractional scaling, TV reconnect and timeout/wake on the NUC. Test locally without changing outputs: `python3 -B -m unittest discover -s tests -p test_visus_systeminfo.py -v`.
+
+## Offline keyboard checks
+
+Use the repository root with Python 3, dbus-daemon, Sway, Quickshell
+and wtype on PATH. The following tests launch a temporary headless TV
+dashboard. They use synthetic inputs, dummy settings and stub commands.
+
+- `python3 -B tests/visus-prompts.py` checks the Jellyfin address editor
+  and protected prompts, including Spotify Chrome authorization.
+- `python3 -B tests/visus-settings.py` checks Home Assistant address and
+  masked token entry, cancellation and separate approval.
+- `python3 -B tests/visus-wifi.py` uses a fake wireless adapter and a
+  dummy stdin consumer to check password entry and confirmation.
+
+These checks do not establish device connectivity or physical presence.
+
+## G20S receiver check for maintainers
+
+The dashboard receives the same Return key from some physical buttons and
+from virtual input. Never authorize a sensitive action from its press count,
+repeat flag or hold duration.
+
+For an authorized hardware check, use **Settings → System → Remote test**
+in D-pad mode with the pointer off. Close account pages and prompts first.
+From a trusted administrator session on the x86-64 NUC, run the reviewed
+`python3 -I -B visus_g20s.py --check` from the Visus module directory with existing
+read access to the receiver. Do not grant the TV account input group access.
+When Ready appears, tap OK once, release, pause, then hold OK for two
+seconds and release. Use no other inputs during the 15-second check.
+
+This optional test is outside the running TV service. It requires a single
+HAOBO Technology USB receiver (4842:0001) on the PCI USB controller.
+It opens matching interfaces read-only without grabbing them. Per-descriptor
+filters select only Enter, keypad Enter, left click, OK and Select. The
+summary contains the interface, event node, candidate button, duration
+and repeat count. It writes no files and grants no permissions or approvals.
+
+## Physical Spotify Chrome confirmation
+
+On the Visus NUC the G20S sends KEY_SELECT (353) on USB interface 02.
+The TV user gets access to the request socket, never to the input group.
+The system socket at `/run/visus-spotify-approval.sock` launches a short-lived
+helper with a read-only device allowance for the udev link
+`/dev/visus-g20s-select`. No listener is exposed over the network.
+The receiver must match the USB ancestry, interface, identity and device
+permissions checked by `visus_g20s.py`. The client sends no request fields.
+
+Selecting Sign in with Chrome starts a 15-second check when phone control
+is configured. A new press and release of physical OK lasting 2–6 seconds
+is required. Repeats do not count. Loss of focus, Back or changing the
+selection cancels the request. The answer only applies to this open Chrome
+prompt. A keyboard F12 remains available. Other protected actions keep
+their existing controls. The normal Google sign-in page remains unmodified.
+
+After authorized activation, verify the receiver link and socket permissions.
+Check cancellation, a short tap and repeated phone OK before the physical hold.
+Stop when Chrome opens. Test real authentication separately with the owner.
+Do not add the TV user to input or relax device ACLs to work around a failure.

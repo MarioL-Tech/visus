@@ -1,7 +1,8 @@
 """Check TV prompt priority and dismissal with synthetic events. No system actions."""
 import asyncio
+import sys
 
-from visus_wayland import run
+from visus_wayland import DASHBOARD, run
 
 
 REPLIES = """
@@ -15,6 +16,23 @@ esac
 
 async def prompts(tv):
     event, keys, expect = tv.event, tv.keys, tv.expect
+    # Use the packaged client logic on a private fixture socket. No real
+    # service, device or Chrome process is involved.
+    helper = tv.calls.parent / "visus-spotify-approval"
+    helper.write_text(f"""#!{sys.executable} -B
+import sys
+sys.path.insert(0, {str(DASHBOARD.parent)!r})
+import visus_g20s
+visus_g20s.SOCKET = "test.sock"
+sys.exit(0 if visus_g20s.request() else 1)
+""")
+    helper.chmod(0o700)
+    attempts = asyncio.Queue()
+    async def connected(reader, writer):
+        writer.write(b"ready\n")
+        await writer.drain()
+        attempts.put_nowait((reader, writer))
+    listener = await asyncio.start_unix_server(connected, str(tv.calls.parent / "test.sock"))
     prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0)
     await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
 
@@ -52,11 +70,56 @@ async def prompts(tv):
     await keys("Return")  # Server address editor, empty field.
     await interrupted("server")
 
-    # Network controllers can send Return repeatedly. Only the reserved
-    # F12 should reach the stub here. This does not attest a USB device.
+    # Address entry is local to the dialog until the separate save step.
+    # No server request or real setting is involved.
+    await keys("Return", "Down", "Return", "Down", "Down", "Return")  # https://q
+    await keys("F12")
+    assert not tv.calls.read_text(), "A draft cannot be saved before review"
+    await interrupted("address-draft")  # Back discards this draft.
+    await keys("Down", "Return", "Down", "Down", "Right", "Return")  # https://w
+    await keys("Down", "Down", *(["Right"] * 8), "Return")  # Done
+    await keys("Return", "Return")
+    assert not tv.calls.read_text(), "Editing or OK saved a protected server"
+    await keys("F12")
+    await expect("app.server", {"url": "https://w"})
+    await keys("Escape")
+
+    # A network-equivalent Return can open the prompt, never approve it.
     await keys("Down", "Down", "Return", "Right")
-    await keys("Return", "Return", "Return")
-    assert not tv.calls.read_text(), "Return authorized the full browser"
+    # Keep one keyboard attached for the whole prompt. Removing the
+    # last keyboard on headless Sway makes the window lose active focus.
+    async def prompt(*buttons):
+        args = [arg for key in buttons for arg in ("-k", key, "-s", "180")]
+        proc = await asyncio.create_subprocess_exec("wtype", "-s", "100", *args, "-s", "900", env=tv.env)
+        reader, writer = await asyncio.wait_for(attempts.get(), 3)
+        return proc, reader, writer
+
+    proc, reader, writer = await prompt("Return", "Return", "Return", "Left")
+    assert await asyncio.wait_for(reader.read(), 3) == b""
+    writer.close()
+    assert await proc.wait() == 0
+    assert attempts.empty()
+    assert not tv.calls.read_text(), "Return or a changed action authorized the full browser"
+    await keys("Right")
+    proc, reader, writer = await prompt("Return", "Escape")
+    assert await asyncio.wait_for(reader.read(), 3) == b""
+    writer.close()
+    assert await proc.wait() == 0
+    assert not tv.calls.read_text(), "Back did not cancel approval"
+    await keys("Return", "Right")
+    proc, reader, writer = await prompt("Return")
+    writer.write(b"denied\n")
+    await writer.drain()
+    writer.close()
+    assert await proc.wait() == 0
+    assert not tv.calls.read_text(), "Failed check launched Chrome"
+    proc, reader, writer = await prompt("Return")
+    await asyncio.sleep(.2)
+    writer.write(b"spotify\n")
+    await writer.drain()
+    writer.close()
+    await expect("app.spotifySignIn", {})
+    assert await proc.wait() == 0
     await keys("F12")
     await expect("app.spotifySignIn", {})
     await keys("Escape", "Escape")
@@ -91,7 +154,18 @@ async def prompts(tv):
     await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
     await keys("Right", "Right", "Return", "Return")
     await expect("app.launch", {"id": "jellyfin"})
-    print("Protected prompts, Picks details, Back, timeout, reconnect and focus return passed")
+    # A standalone TV without phone control retains explicit OK saving.
+    await event("snapshot", preferences=prefs, remoteEnabled=False, active="")
+    await event("navigate", page="settings")
+    await keys("Down", "Right", "Return", "Return", "Down")
+    await keys("Return", "Down", "Return")  # https://1
+    await keys("Down", "Down", "Down", *(["Right"] * 9), "Return")
+    assert not tv.calls.read_text(), "Done saved the address"
+    await keys("Return")
+    await expect("app.server", {"url": "https://1"})
+    listener.close()
+    await listener.wait_closed()
+    print("Protected prompts, server keyboard, Chrome approval, Picks, Back and focus return passed")
 
 
 run(prompts, REPLIES)

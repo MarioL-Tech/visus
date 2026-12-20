@@ -81,6 +81,19 @@ what can be tested locally and what needs Mario's real-device validation.
     before or after selecting Google. No personal details needed. The
     Visus keyboard is intentionally absent on Google pages and in the
     separate full Chrome session. Keep the physical approval gate.
+- [ ] Verify Netflix sign-in on the TV. A disposable public browser
+  reached `www.netflix.com/at-en/login` and showed the `userLoginId` and
+  `password` field names. No credentials were entered. The managed player
+  now offers the in-page keyboard on these fields at the exact Netflix
+  login path or its localized equivalent. Offline Chromium tests covered
+  cookie priority, dummy input, password masking, Back, leaving and
+  returning to login, and no submission. Verify the real layout and
+  challenge handling later. Keep challenges under provider control.
+- [ ] Continue the sign-in audit after Chrome approval. Public guest
+  links led to Prime Video `/auth-redirect`, Disney+ `/identity/login`
+  and Joyn Austria `/mein-account`. Only entry links were inspected.
+  Check redirects, embedded forms and official device-code options before
+  extending keyboard support. Preserve native YouTube and Jellyfin flows.
 - [ ] Audit every Visus setting and setup flow requiring a physical keyboard.
   Make each usable with the TV remote directly or an on-screen keyboard,
   including text entry and local confirmation for pairing, networking and
@@ -88,6 +101,43 @@ what can be tested locally and what needs Mario's real-device validation.
   Preserve local-only authorization, password privacy, TLS and sensitive
   confirmations; network-generated events must not approve themselves.
   Document any external application or challenge that cannot be adapted.
+  - **20 December 2026 · Settings review.** Dashboard text entry includes
+    Jellyfin's server, the Wi-Fi password and Home Assistant's URL and
+    token. Keep masked secrets out of the web search keyboard. Local
+    confirmations remain for phone pairing/revocation, sharing, Chrome,
+    server and account changes and power prompts. Bluetooth's DisplayYesNo
+    agent can display a code for entry on the accessory. External sign-in
+    challenges and accessory input still belong to their respective devices.
+  - **Jellyfin server.** Down opens the TV address keyboard. Back discards
+    the draft and Done returns it to the editor for review. In both repos,
+    private Sway/Quickshell tests entered dummy URLs, rejected an overlay
+    during editing and checked discard and explicit save. With phone
+    control enabled, repeated OK could not save. With it disabled, a
+    separate OK was required. Only a command stub received the dummy URL.
+    Search keyboard regression tests and the local NUC build passed.
+    Real-device layout, server connection and physical approval are pending.
+  - **Home Assistant.** OK on either setup field opens an address keyboard
+    or a separate masked token editor. `tests/visus-settings.py` passed
+    in private Sway in both copies. Back cleared the dummy token, Shift
+    worked and Done returned to review. Repeated OK never authorized
+    a protected save. Simulated F12 sent the dummy data over stdin to a
+    stub, with no credentials in arguments. No Home Assistant connection,
+    token creation or real configuration change was attempted.
+  - **Wi-Fi.** Down in a new protected network's password field opens
+    the masked keyboard. `tests/visus-wifi.py` passed in both repositories
+    using a fake adapter and a stub in place of nmcli. Back cleared the
+    dummy password. Spaces and punctuation worked. Done did not join.
+    Only separate confirmation sent the dummy password over stdin.
+    No network was contacted or changed. Test hardware later with a
+    disposable network when connectivity loss is safe.
+  - **Validation.** All 69 Python tests passed in both repositories.
+    The offline NUC worktree build passed. Its five changed dashboard
+    components and the login script matched the source files byte for byte.
+    Local previews at the largest text setting exposed a clipped URL key.
+    The label now fits and pressing the scheme key twice keeps one prefix.
+    Password and token keyboards show a character count. Individual key
+    selections remain visible, so enter sensitive data privately. Local
+    hardware approval remains a separate unresolved requirement.
 
 ## 1. Finish Spotify Free and background playback
 
@@ -125,16 +175,39 @@ does not establish that Spotify Free stays playing in a real session.
   and check remote navigation, playback, ads and persistence on relaunch.
   Check the physical air mouse and keyboard on the G20S setup.
 
-**Chrome approval blocker.** With phone control configured, the private
-Sway test (`tests/visus-prompts.py`) sent three Returns to Sign in with
-Chrome. None launched it. Simulated F12 reached the stub once. Core tests
-reject network F12 and direct network sign-in. These checks cover command
-routing only. QML cannot distinguish the G20S click mapped to Return from
-injected Return. Keep F12 until a dedicated physical input path is verified.
-The next hardware check is to identify the G20S receiver interface and
-press, repeat and release events for OK in D-pad mode, with no account
-page open. Reuse that evidence for pairing. Require a fresh physical press
-bound to the visible action and cancel on focus change or timeout.
+**20 December 2026 · G20S evidence on Visus.** Mario used Remote test
+during an authorized read-only [receiver check](../visus/SYSTEM.md#g20s-receiver-check-for-maintainers).
+The first window had no complete press. The retry measured KEY_SELECT
+(353) on HAOBO 4842:0001 interface 02 for both a 168 ms tap and a
+4,454 ms hold with 124 repeats. Independent button-state sampling measured
+169 and 4,455 ms. Interface 03 did not report a candidate press. Both
+device nodes were root:input 0660 with no extra ACL. The TV user could
+not write to either path. No approval or authentication took place.
+
+**Local Chrome approval implementation.** Phone-enabled TVs now have a
+[physical confirmation path](../visus/SYSTEM.md#physical-spotify-chrome-confirmation)
+in the worktree. Selecting Sign in with Chrome starts a private, single-use
+check. The helper filters interface 02 for a new KEY_SELECT press and
+release lasting 2–6 seconds within 15 seconds. The TV account has no raw
+input grant. The socket accepts no client assertion of physical presence.
+F12 remains a fallback. No change to pairing or other protected actions.
+
+**Local evidence.** 73 Python tests passed in each repository, including
+10 synthetic receiver tests. These cover the measured sequence, stale
+events, repeats, timeout, lost input, ACLs, wrong devices and replacement.
+Private Sway used simulated keys, the socket client, a fixture socket and
+a launch stub. Repeated Return, Back, changing actions and a rejected
+response did not launch Chrome. The simulated approval and F12 each
+reached the stub. Core rejects network F12 and direct network sign-in.
+The offline NUC build, systemd unit checks and udev rule verification
+passed. The new service has not run on the NUC.
+
+- [ ] After separately authorized activation, verify the udev link, socket
+  and TV group permissions. Run the negative checks above including phone
+  OK and focus loss. Then tap OK, release, wait for the G20S prompt and
+  hold physical OK for two seconds before releasing. Verify one Chrome
+  window opens with no stray keypress. Test Google separately with Mario.
+  Keep profiles intact. Never bypass provider checks.
 
 **19 December 2026 · Local sign-in checks.** Settings opens a separate
 regular Chrome session using Spotify's existing profile path. No Visus
@@ -405,8 +478,9 @@ disconnect released focus. No live assistant or hardware was involved.
   certificate diagnostics, Wi-Fi isolation and phone trust in order.
   Hyprland routes some physical OK buttons through the same injected
   Return path as remote input. Do not use a QML hold as proof of presence.
-  Evaluate a dedicated, narrowly scoped physical receiver event from the
-  verified USB device before enabling keyboard-free approval.
+  The G20S OK signal is now known. Before using it here, verify the
+  Chrome path on hardware. Pairing needs its own prompt-bound physical
+  check. Never reuse a Chrome confirmation for issuing a pairing code.
 - [ ] Run [Remote test](../visus/SYSTEM.md#using-the-settings) with the
   G20S Pro on the NUC. Basic navigation works per Mario. Verify that
   motion no longer moves focus in D-pad mode, then test OK, repeat, Back

@@ -1,12 +1,19 @@
-// Spotify sign-in only. Edit the site's focused input in place: no copy of
+// Spotify and Netflix sign-in only. Edit the site's focused input in place: no copy of
 // the field value, no logging, no messages to Core, no automatic submission.
 (() => {
-    if (window !== top || location.origin !== "https://accounts.spotify.com") return;
-    const login = () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
-    const fields = 'input#username,input[autocomplete~=username],input[autocomplete~=email],' +
-        'input[type=email],input[type=password],' +
-        'input[autocomplete=one-time-code],input[inputmode=numeric],input[data-testid=login-username],' +
-        'input[type=tel]';
+    const netflix = location.origin === "https://www.netflix.com";
+    if (window !== top || (!netflix && location.origin !== "https://accounts.spotify.com")) return;
+    const login = netflix
+        ? () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)
+        : () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
+    // Catalog navigation must never handle arrows inside the keyboard.
+    if (netflix) window.visusLoginActive = login;
+    const fields = netflix
+        ? 'input[name=userLoginId]:is([type=text],[type=email],[type=tel]),input[name=password][type=password]'
+        : 'input#username,input[autocomplete~=username],input[autocomplete~=email],' +
+          'input[type=email],input[type=password],' +
+          'input[autocomplete=one-time-code],input[inputmode=numeric],input[data-testid=login-username],' +
+          'input[type=tel]';
     const controls = fields + ',button,a[href],input[type=submit]';
     const letters = "1234567890qwertzuiopasdfghjklöyxcvbnmüäß";
     const symbols = "1234567890!#$%&'()*+,-/:;<=>?[\\]^_`{|}~\"";
@@ -15,7 +22,7 @@
         !el.closest('[inert],[hidden],[aria-hidden=true]') && el.getClientRects().length &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
     const blocked = () => !login() ||
-        [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],#onetrust-banner-sdk')]
+        [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],#onetrust-banner-sdk,#onetrust-pc-sdk')]
             .some(visible);
 
     const firstField = () => [...document.querySelectorAll(fields)].find(visible);
@@ -102,6 +109,7 @@
         document.head.append(style);
         let last;
         function sync() {
+            if (!login() && !document.documentElement.hasAttribute("data-visus-login")) return;
             if (field && (!field.isConnected || !visible(field) || blocked())) close();
             document.documentElement.toggleAttribute("data-visus-login", login());
             if (blocked()) return;

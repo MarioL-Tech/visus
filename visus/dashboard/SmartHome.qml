@@ -9,6 +9,7 @@ FocusScope {
     property var snapshot: ({ url: "", connected: false, message: "Checking…", entities: [] })
     property string notice: ""
     property bool editing: false
+    property int keyboardField: -1
     property bool localKeyRequired: false
     property bool forgetting: false
     property int field: 0
@@ -76,6 +77,7 @@ FocusScope {
         else keys.forceActiveFocus()
     }
     function finishEditing() {
+        keyboardField = -1
         token.clear()
         editing = false
         forgetting = false
@@ -102,7 +104,12 @@ FocusScope {
     function activate(localKey = false) {
         if (client.running) { notice = "Please try again in a moment"; return }
         if (editing) {
-            if (field < 2) focusField(field + 1)
+            if (field < 2) {
+                notice = ""
+                keyboardField = field
+                keys.forceActiveFocus()
+                if (field === 0) addressBoard.query = address.text
+            }
             else if (localKeyRequired && !localKey) notice = "Press F12 on the TV keyboard to confirm"
             else if (field === 2) {
                 if (!token.text || !address.text) { notice = "Enter both address and token"; return }
@@ -122,6 +129,11 @@ FocusScope {
         event.accepted = true
         const k = event.key
         if (k === Qt.Key_Home) { closed(true); return }
+        if (keyboardField >= 0) {
+            if (keyboardField === 0) addressBoard.keyPress(event)
+            else tokenBoard.keyPress(event)
+            return
+        }
         if (editing && k === Qt.Key_F12 && !event.isAutoRepeat) { activate(true); return }
         if (k === Qt.Key_Back || k === Qt.Key_Escape || (k === Qt.Key_Backspace && !editing)) {
             if (editing) finishEditing()
@@ -201,7 +213,7 @@ FocusScope {
         Keys.onPressed: event => view.key(event)
     }
     Item {
-        visible: view.editing; x: 80; y: 246
+        visible: view.editing && view.keyboardField < 0; x: 80; y: 246
         Caption { x: 30; text: "Server URL" }
         Panel {
             y: 50; width: 1760; height: 104; scale: 1; highlighted: view.field === 0
@@ -228,8 +240,30 @@ FocusScope {
         }
     }
     Caption {
+        x: 100; y: 258; width: 1720; visible: view.keyboardField >= 0
+        text: view.keyboardField === 0 ? "Server URL" : "Long-lived access token"
+    }
+    SearchKeyboard {
+        id: addressBoard
+        addressMode: true
+        visible: view.keyboardField === 0
+        onCancel: { view.keyboardField = -1; view.focusField(0) }
+        onSubmit: text => {
+            address.text = text
+            view.keyboardField = -1
+            view.focusField(0)
+        }
+    }
+    SecretKeyboard {
+        id: tokenBoard
+        field: token
+        visible: view.keyboardField === 1
+        onFinished: { view.keyboardField = -1; view.focusField(1) }
+    }
+    Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
-        text: view.notice || (view.editing ? "↑ ↓   Field      Enter   Next / confirm      Esc   Cancel" :
+        visible: view.keyboardField < 0
+        text: view.notice || (view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
               view.device ? "↑ ↓   Action      Enter   Apply      Back   Devices" :
               "↑ ↓   Navigate      ← →   Rooms      Enter   Select      Back   Return      Home   Dashboard")
     }

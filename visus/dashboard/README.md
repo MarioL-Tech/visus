@@ -46,8 +46,12 @@ retain their original grid or list navigation.
   Use Home to exit, or Super+Escape if the client gets stuck.
   Everyone using the TV shares any login saved under the local `tv` account.
 - **Settings → Network → Wi-Fi** scans on entry. Choose a visible network and confirm
-  with Enter. Type a WPA personal password on a keyboard for a new protected
-  network. Escape cancels. New profiles are private to `tv` in NetworkManager.
+  with OK. For a new WPA personal network, press Down in the password field
+  to open the TV keyboard. Use Shift for capitals and #+= for punctuation.
+  People watching can see the selected keys. Back clears the password from
+  the TV keyboard. Done returns to the masked field. Check the network and
+  press OK separately to join. A physical keyboard still works in the field.
+  Back from the prompt cancels. New profiles are private to `tv` in NetworkManager.
   Existing saved profiles are reused, not edited or deleted. Keep a working
   system-wide profile for SSH before login. Switching networks or disabling
   Wi-Fi can disconnect SSH. Hidden or enterprise networks need admin setup.

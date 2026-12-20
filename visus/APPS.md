@@ -83,8 +83,11 @@ shared device.
 
 1. If Spotify is running, press Stop or use Home → Menu → Close Spotify.
 2. Open **Settings → Applications → Spotify → Sign in with Chrome**.
-   With phone control enabled, press F12 on the TV keyboard to authorize
-   opening a full browser. Otherwise use OK. Leave Fresh profile alone.
+   With phone control enabled, tap OK, release and wait for the G20S
+   prompt. Hold OK on the physical G20S for 2–6 seconds, then release
+   within the 15-second window. Back cancels. If the check fails, try
+   again with a fresh press. Local F12 remains available. Without phone
+   control, use OK as before. Leave Fresh profile alone.
 3. Check that the address bar shows `https://accounts.spotify.com`.
    Use Menu → Next field or Previous field for Tab or Shift+Tab. Use OK
    separately to activate **Continue with Google**. Menu → Toggle pointer
@@ -139,7 +142,7 @@ YouTube opens https://www.youtube.com/tv with a SMART-TV user agent in the YouTu
 
 ## Setup and sign-in
 
-- Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://192.168.1.10:8096`. Include the scheme. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.
+- Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://192.168.1.10:8096`. Press Down in the address field to open the TV keyboard. Choose the scheme and type the address with arrows and OK. Shift toggles capitals. Back discards the keyboard draft. Done returns to the editor for review. Saving is a separate action and keeps the existing local confirmation requirement. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.
 - Jellyfin Desktop 2.0.0 runs with `--tv --fullscreen`. This reuses the current default profile in `$XDG_DATA_HOME/jellyfin-desktop` (normally `~/.local/share/jellyfin-desktop`). The integration follows upstream `src/main.cpp` and the version 7 `jellyfin-desktop.conf`, updating only `sections.main.userWebClient`. Recheck this schema before upgrading the client. The default hardware decoding mode is mpv `auto-copy`; existing video settings are preserved.
 - Each streaming website opens in Google Chrome kiosk/app mode with a separate persistent directory in `$XDG_DATA_HOME/visus/chrome/<id>`. This isolates cookies between clients, **not** the OS user. Everyone with the TV or its paired controls may access signed-in accounts. The Chrome sandbox stays enabled. Kiosk mode hides browser controls but is not a security boundary or URL filter; provider links and login pop-ups can open other content.
 - For a real logout, use the service's account menu or revoke the device at the provider. To start over locally, close the app with Home, choose its name in Applications, then **Fresh profile → Archive and reset**. This moves the previous profile into `visus-archives` beside its old directory. Jellyfin retains its server address and other profiles. Nothing is automatically purged; archives may contain active sessions and use disk space. Never export them or commit them. An administrator can restore a profile with Visus stopped by moving the current directory aside and renaming the matching archive to the original directory name. Do not start a second unmanaged instance against the same profile.
@@ -150,7 +153,9 @@ Jellyfin Desktop uses Jellyfin Web's own TV navigation in the signed-in library.
 
 Netflix, Prime Video, Disney+, Spotify and Joyn use `core/navigation.js`. Arrows move the ice-blue outline to a visible, focusable control in that direction; OK activates it. Use left/right to leave a language selector. In a populated text box, left/right edit the text; use up/down to leave. YouTube retains its own TV controls.
 
-The Visus-only Jellyfin build loads this script in a Qt WebEngine application world. For Chrome, Core uses an anonymous debugging pipe inherited by the browser, **not** a TCP listener. It runs the packaged navigation script only on the launcher site's HTTPS origin in an isolated world. Spotify separately enables `core/spotify-login.js` only on `https://accounts.spotify.com` in the managed player. Never forward debugging commands or page content to the remote. Other provider sign-in redirects, embedded frames, non-focusable cards, custom carousels and playback controls can still need the air mouse or phone touchpad. Full-size playing videos keep their native arrow handling.
+The Visus-only Jellyfin build loads this script in a Qt WebEngine application world. For Chrome, Core uses an anonymous debugging pipe inherited by the browser, **not** a TCP listener. It runs the packaged navigation script only on the launcher site's HTTPS origin in an isolated world. The shared keyboard in `core/login.js` handles Spotify Accounts and the Netflix login form in their respective managed players. Never forward debugging commands or page content to the remote. Other provider sign-in redirects, embedded frames, non-focusable cards, custom carousels and playback controls can still need the air mouse or phone touchpad. Full-size playing videos keep their native arrow handling.
+
+**Netflix sign-in.** On the Netflix login page, finish any cookie prompt first. Use Up/Down to select the email or mobile number field, then OK to open the keyboard. Choose characters with arrows and OK. Done or Back leaves edits in the field. Move down to the password field if shown. Press OK on Continue only when ready. Anyone watching the TV can see the keys being selected. Use the provider's own controls for challenges, codes and profile PINs. The keyboard is limited to the main `www.netflix.com` login page, including localized paths such as `/at-en/login`.
 
 **Cookie prompts.** Use an arrow to enter a recognized banner, then move between the site's choices. Check the focus outline before pressing OK. Visus does not choose for you. If a banner is embedded, or the site handles its own navigation, try **Menu → Next field** or **Previous field**. Each moves browser focus once. Press OK separately on the intended choice. If focus is unclear, use **Menu → Toggle pointer**. During browser playback HDMI actions are under **Menu → TV controls…**.
 
@@ -162,7 +167,7 @@ For Jellyfin, test an existing signed-in profile as well as a fresh setup. A wor
 
 Focus a search field first, then open **Menu → Search keyboard**. Use arrows and OK to compose text, choose **Type** to insert it, then press OK separately if needed. Back cancels. Home exits the app. The keyboard times out after two minutes. Text is visible on the TV and goes to the focused control, so never use it for credentials. The local-only `handset.type` command reads JSON on stdin and checks the overlay and browser process before typing.
 
-Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), wtype and Electron available. It drives the dashboard with simulated keys in a private Wayland session and checks cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
+Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), wtype and Electron available. It drives the dashboard with simulated keys in a private Wayland session and checks cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
 
 ## Playback limitations and checks on the NUC
 
