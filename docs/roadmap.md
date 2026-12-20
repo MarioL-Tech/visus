@@ -16,14 +16,58 @@ of test fixtures and screenshots.
 ## Reported regressions
 
 - [ ] **Current priority: restore the display/on-screen keyboard.** Mario
-  reports it appears on Spotify's login page, but not after choosing
-  **Login with Google**; pressing remote OK there is treated as Enter. Fix
-  this flow first using a legitimate TV-local keyboard path without
+  reports Chrome closes immediately when opening **Sign in with Chrome**.
+  Treat this as blocking the same Spotify Google sign-in keyboard task:
+  make the dedicated Chrome window stay open first, then ensure its keyboard
+  is usable. Use a legitimate TV-local keyboard path without
   injecting page scripts into Google, changing provider checks or
   submitting on OK. Separately record (do not work on yet) that the Spotify
   search-bar keyboard also fails. Keep this one task focused: reproduce the
   Google keyboard issue, add a focused test, validate and record remaining
   device checks.
+  - **20 December 2026 · Live functional check on the running build.**
+    The maintainer ran `visusctl app.spotifySignIn "{}"` as the TV user
+    with `HOME=/home/tv`, `XDG_RUNTIME_DIR=/run/user/1001` and
+    `WAYLAND_DISPLAY=wayland-1`. Core reported `active: spotify` and
+    Hyprland showed a `google-chrome` window with PID 2780.
+    `visusctl handset.browser '{"key":"Right"}'` returned OK and
+    `overlay.status` showed a focused `Chrome keyboard`. Back via
+    `handset.press` removed the overlay and `app.status` still reported
+    Spotify active. No page content or credentials were accessed. This
+    verifies direct launch and overlay state on the Spotify homepage.
+    It did not exercise the physical Settings sequence, rendered pixels,
+    the Google step or the local startup change below.
+  - **Local startup reproduction.** In private Sway with packaged Chrome
+    150.0.7871.100, a disposable Spotify profile and an offline page,
+    Settings → Sign in with Chrome exited with signal 11 at first focus.
+    A simulated receiver stayed attached while short-lived virtual keyboards
+    delivered the Settings keys. Chrome received Wayland keyboard focus and
+    modifiers without an initial keymap. The old test attached the receiver
+    only after launch. This matches [Sway issue 8169](https://github.com/swaywm/sway/issues/8169).
+    The cause of the reported Hyprland exit has not been established.
+  - **Local change, Spotify sign-in only.** A temporary wtype keyboard
+    sets and clears the Shift modifier before starting Chrome. The local
+    trace showed a keymap before focus and no key or text from the helper.
+    The launcher allows 150 ms for setup, watches for an early Chrome exit
+    for two seconds instead of 250 ms, then releases the helper. These are
+    timing bounds, not a compositor readiness signal. No retry, profile
+    changes, debugging or change to Chrome's sandbox or Google checks.
+  - **21 December 2026 · Local validation.** Both repositories passed
+    all 47 tests in `test_visus_apps`, `test_visus_core` and
+    `test_visus_overlays`, including simulated late startup exit and helper
+    cleanup on spawn failure. Both passed `tests/visus-browser.py` with
+    the simulated seat attached across launch, Home and Settings reopen.
+    The fixture uses simulated F12 approval and waits for the compositor
+    bindings and dummy insertion instead of assuming a fixed delay. It
+    verified that Chrome remained active, Down moved focus, consumer OK
+    painted the selected key, Back dismissed it and Home closed Chrome
+    with the dummy profile marker intact. The offline NUC build passed.
+    Packaged `apps.py` matched both copies and the Core unit selected
+    the same Chrome store path as the test. No real account actions.
+  - **Remaining TV check.** After authorized activation, verify a single
+    launch through Settings with the G20S, including focus and a visible
+    keyboard after startup. Do not infer success at Google from a Core
+    overlay status. No live verification of this change yet.
   - **20 December 2026 · Google step, local keyboard fix.** Mario
     confirmed Spotify's own keyboard appears. Its page adapter stops
     at the Google boundary. For Google, stop Spotify and use **Settings →

@@ -127,6 +127,36 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.clients.navigation)
         self.assertEqual(marker.read_text(), "unchanged")
 
+    async def test_spotify_signin_keyboard_lifetime_and_startup_exit(self):
+        helper, chrome = FakeClient(), FakeClient()
+        self.spawn.side_effect = [helper, chrome]
+        launch = asyncio.create_task(self.call("app.spotifySignIn", {}))
+        async with asyncio.timeout(2):
+            while self.spawn.call_count < 2:
+                await asyncio.sleep(.01)
+        self.assertEqual(self.spawn.call_args_list[0].args,
+                         ("wtype", "-M", "shift", "-m", "shift", "-s", "5000"))
+        self.assertEqual(self.spawn.call_args_list[1].args[0], "google-chrome-stable")
+        # A first-focus crash can occur after the old 250 ms startup check.
+        await asyncio.sleep(.35)
+        self.assertIsNone(helper.returncode)
+        chrome.returncode = -11
+        chrome.done.set()
+        with self.assertRaisesRegex(ValueError, "exited during startup"):
+            await launch
+        self.assertTrue(helper.done.is_set())
+        self.assertFalse(self.clients.active)
+        self.assertFalse(self.clients.signing_in)
+        self.assertEqual(self.spawn.call_count, 2)
+
+    async def test_spotify_signin_releases_keyboard_on_spawn_failure(self):
+        helper = FakeClient()
+        self.spawn.side_effect = [helper, OSError("Chrome unavailable")]
+        with self.assertRaises(OSError):
+            await self.call("app.spotifySignIn", {})
+        self.assertTrue(helper.done.is_set())
+        self.assertFalse(self.clients.active)
+
     async def test_spotify_original_is_one_launch_with_the_same_profile(self):
         for app, flag in (("youtube", True), ("spotify", "yes"), ("spotify", 1)):
             with self.assertRaises(ValueError):

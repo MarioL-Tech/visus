@@ -107,6 +107,8 @@ elif sys.argv[1] == 'eval':
     for key in ('Up', 'Down', 'Left', 'Right', 'Escape'):
         sway('bindsym '+key+' exec key-'+key
              if enable else 'unbindsym '+key)
+    if enable:
+        open(os.path.join(os.environ['HOME'], 'keys-ready'), 'w').close()
     if not enable and os.path.exists(marker + '.pending'):
         os.unlink(marker + '.pending')
     print('ok')
@@ -179,16 +181,16 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             marker = apps.chrome / "spotify" / "fixture"
             marker.parent.mkdir(parents=True)
             marker.write_text("unchanged")
+            tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
+            await tv.wait_for(lambda: bool(core.subscribers))
+            # Model the attached receiver before both launches. Sway drops
+            # keyboard focus if the last virtual keyboard disappears.
+            seat = tv.start("wtype", "-s", "120000")
+            await asyncio.sleep(.3)
             (tv.root / "fail-first-enable").touch()
             await core.handle("app.spotifySignIn", {}, True)
             await tv.wait_for(lambda: title("first"))
-            tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
-            await tv.wait_for(lambda: bool(core.subscribers))
-            await asyncio.sleep(.65)
-            # Sway drops keyboard focus if the last virtual keyboard disappears.
-            # Attach one for this session only, after Chrome has started.
-            seat = tv.start("wtype", "-s", "120000")
-            await asyncio.sleep(.3)
+            await tv.wait_for(lambda: (tv.root / "keys-ready").exists())
             await keys("Down")
             assert title("second"), "forward focus"
             await keys("Up")
@@ -231,7 +233,7 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await keys("XF86Select")
             await keys("Down", "Down", "Down", *(["Right"] * 5))
             await keys("XF86Select")
-            assert title("typed") and not core.overlays.current, "Done must only insert"
+            await tv.wait_for(lambda: title("typed") and not core.overlays.current)
             print("Spotify provider keyboard: consumer OK, cancel, reopen and no implicit submit passed")
             await keys("Left")
             assert title("first") or title("button"), "history back"
@@ -239,31 +241,36 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await tv.wait_for(lambda: not apps.active)
             assert not core.media.spotify_pid and (apps.chrome / "spotify").is_dir()
             print("Chrome focus recovery, cancel, masked insertion, consumer OK, history and Back exit passed")
-            seat.terminate()
-            seat.wait(timeout=3)
+            # Keep the seat attached across Home and Settings. Each tap uses
+            # another short-lived virtual keyboard. Removing the last one
+            # before launch used to hide a crash on Chrome's first focus.
             await asyncio.sleep(.6)
-            # Reopen through the actual Settings dialog. Force the local
-            # confirmation path without enabling a real phone listener.
             core.remote_enabled = True
             core.emit("snapshot", private=True, remoteEnabled=True)
             core.emit("navigate", private=True, page="settings")
             await asyncio.sleep(.4)
             await keys("Down", "Right", "Return")
             await keys(*(["Down"] * 6), "Return", "Right")
+            (tv.root / "keys-ready").unlink(missing_ok=True)
             await keys("F12")
             await tv.wait_for(lambda: title("first"))
-            assert apps.signing_in and apps.active == "spotify"
-            seat = tv.start("wtype", "-s", "120000")
+            await tv.wait_for(lambda: (tv.root / "keys-ready").exists())
             await asyncio.sleep(.5)
+            assert seat.poll() is None and apps.signing_in and apps.active == "spotify", (
+                "Spotify sign-in exited after focus", apps.process and apps.process.returncode)
             await keys("Down")
             assert title("second")
+            await keys("XF86Select")
+            await tv.wait_for(keyboard_visible)
+            await keys("XF86Back")
+            assert title("second") and not core.overlays.current
             await keys("Home")
             await tv.wait_for(lambda: not apps.active)
             assert not core.media.spotify_pid and marker.read_text() == "unchanged"
             seat.terminate()
             seat.wait(timeout=3)
             await asyncio.sleep(.6)
-            print("Settings → Spotify sign-in, D-pad, Home and profile marker passed")
+            print("Settings → Spotify sign-in with existing seat, keyboard, Home and profile marker passed")
             await core.handle("app.chromeSignIn", {"id": "prime"}, True)
             await tv.wait_for(lambda: title("first"))
             seat = tv.start("wtype", "-s", "120000")

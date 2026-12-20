@@ -303,6 +303,32 @@ class Apps:
                 command.extend(["--enable-features=AcceleratedVideoDecodeLinuxGL",
                                 "--hide-crash-restore-bubble", "--kiosk", "--app=" + CLIENTS[app][1]])
         await self._stop()
+        if signin and app == "spotify":
+            # The last remote tap can leave a Wayland seat with keyboards
+            # but no active keymap. Chrome 150 can crash at first focus if
+            # modifiers arrive before the keymap. Select a temporary map
+            # with a modifier update, cleared before launch (no keys/text).
+            helper = await asyncio.create_subprocess_exec(
+                "wtype", "-M", "shift", "-m", "shift", "-s", "5000",
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            try:
+                await asyncio.sleep(.15)
+                if helper.returncode is not None:
+                    raise ValueError("Could not prepare sign-in keyboard")
+                await self._start(app, command, streams, signin, startup=2)
+            finally:
+                if helper.returncode is None:
+                    try:
+                        helper.terminate()
+                    except ProcessLookupError:
+                        pass
+                await helper.wait()
+        else:
+            await self._start(app, command, streams, signin)
+
+    async def _start(self, app, command, streams, signin, startup=0.25):
         self.process = await asyncio.create_subprocess_exec(
             *command, stdin=streams, stdout=streams,
             stderr=asyncio.subprocess.DEVNULL, umask=0o077,
@@ -312,7 +338,7 @@ class Apps:
         if streams == asyncio.subprocess.PIPE:
             self.navigation = asyncio.create_task(install_navigation(self.process, CLIENTS[app][1]))
         try:
-            await asyncio.wait_for(self.process.wait(), 0.25)
+            await asyncio.wait_for(self.process.wait(), startup)
         except TimeoutError:
             return
         raise ValueError("Client exited during startup")
