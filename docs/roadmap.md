@@ -301,6 +301,21 @@ what can be tested locally and what needs Mario's real-device validation.
     Chromium keys and clicks, dummy email, password and code fields,
     dialog checks and native Enter handling on mock Google pages.
     The local NUC build passed. No device or account test was performed.
+  - **20 December 2026 · Losing focus while typing.** On a dummy Spotify
+    Accounts page, blurring the input back to the page body left the
+    keyboard visible. The next OK closed it and focus stayed on the body.
+    The shared managed login keyboard now clears the keyboard and ring
+    when the input loses focus. One fresh OK on the body reopens it at
+    the first visible login field without inserting or submitting text.
+    A focusout event with the same input still active keeps the keyboard.
+    Both copies passed offline Electron 42.5.1 under Xvfb
+    (`tests/visus-navigation.cjs`), including both focus cases, unchanged
+    dummy text, Back and Google exclusion. Both passed
+    `test_navigation_only_attaches_to_the_provider_tab` and
+    `test_netflix_login_keyboard_scope_and_order`. The offline NUC build
+    passed and its packaged `login.js` matched both copies. This reproduces
+    a missed OK locally. The original TV symptom and Spotify/Google
+    sign-in remain unverified. No real accounts or provider requests.
   - **Verify with Mario.** In the normal Spotify player, before Continue
     with Google, highlight the empty email field, press OK and close with
     Back. Try an air-mouse click separately. Record whether the failure is

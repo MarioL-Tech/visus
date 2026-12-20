@@ -289,6 +289,19 @@ app.whenReady().then(async () => {
     await js('document.activeElement.blur()');
     await typeKeys("username", "Enter");
     assert(await board(), "OK should recover from lost focus");
+    await js('document.activeElement.dispatchEvent(new FocusEvent("focusout", {bubbles:true}))');
+    assert(await board(), "Keep the keyboard when the same input stays active");
+    // Provider validation can blur the field without focusing another
+    // element. The next OK must open a fresh board, never type a stale key.
+    await typeKeys("username", "ArrowRight");
+    await js('document.activeElement.blur()');
+    assert(await js("document.activeElement === document.body"));
+    assert(!await board(), "Blur must release the keyboard");
+    assert(!await js('document.querySelector("[data-visus-login-focus]")'));
+    await typeKeys("username", "Enter");
+    assert(await board(), "One OK reopens after losing focus while typing");
+    assert.equal(await js("document.activeElement.value"), "q@q!");
+    assert(!await js("!!window.submitted"));
     await typeKeys("username", "Escape");
     await js('document.querySelector("#username").click()');
     assert(!await board(), "A page-generated click cannot open the keyboard");

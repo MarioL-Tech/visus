@@ -143,6 +143,15 @@
             if (field && event.target !== field) close();
             mark();
         }, true);
+        // A field can blur to the page body without a subsequent focusin.
+        // Keep the keyboard across window focus changes that retain the input.
+        window.addEventListener("focusout", () => {
+            if (!field && !marked) return;
+            queueMicrotask(() => {
+                if (field && field !== document.activeElement) close();
+                mark();
+            });
+        }, true);
         // In pointer mode the G20S sends a click instead of Enter.
         window.addEventListener("click", event => {
             const input = event.target;
