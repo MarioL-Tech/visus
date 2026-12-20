@@ -23,6 +23,22 @@ dialog. Start it manually from Menu on Home. Screen timeout powers down the
 display independently; choose a longer timeout than the screensaver delay
 if you want to see both.
 
+### Screensaver wake
+
+The first press should only reveal Home. Home, Back, OK and Menu shortcuts
+ask the local dashboard to dismiss the clock before forwarding anything to
+Core. This works independently of window focus. The IPC call only dismisses
+the saver or extends its guard. It grants no confirmation or other action.
+If the dashboard fails to answer, OK is dropped to prevent a delayed launch.
+Native key events, air mouse clicks, motion and idle resume share the guard.
+Allow 450 ms of quiet before using a fresh button.
+
+A moving clock proves the dashboard is drawing. It does not prove that the
+receiver or compositor delivered input. On older builds the clock could
+remain visible over live controls. Stop sending commands if the clock stays
+on screen. Check for an AuroraSaver visibility binding loop during separately
+authorized diagnostics. Do not retry OK blindly or interrupt power.
+
 Core dispatches `system.status`, `system.network`, `system.preferences`, `system.display`, `system.setDisplay`, `system.confirmDisplay`, `system.cancelDisplay` to `systeminfo.handle(action, data)` without the `system.` prefix. The service PATH in `core.nix` includes `nmcli`, `hyprctl` and `visus-display`. No admin permissions needed.
 
 ## Using the settings
@@ -60,6 +76,10 @@ Use the repository root with Python 3, dbus-daemon, Sway, Quickshell
 and wtype on PATH. The following tests launch a temporary headless TV
 dashboard. They use synthetic inputs, dummy settings and stub commands.
 
+- `python3 -B tests/visus-saver.py` adds grim and checks a private Wayland
+  pointer, repeated and held keys, compositor wake commands and safe
+  activation after wake. `python3 -B tests/visus-music.py --idle` also
+  needs dbus-next and waits for the real one-minute saver delay.
 - `python3 -B tests/visus-prompts.py` checks the Jellyfin address editor
   and protected prompts, including Spotify Chrome authorization.
 - `python3 -B tests/visus-settings.py` checks Home Assistant address and

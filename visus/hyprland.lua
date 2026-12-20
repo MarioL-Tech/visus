@@ -19,12 +19,12 @@ hl.on("monitor.added", function()
     if started then hl.exec_cmd("visus-display auto") end
 end)
 
-hl.bind("Home", hl.dsp.exec_cmd("visusctl app.home '{}'"))
-hl.bind("XF86HomePage", hl.dsp.exec_cmd("visusctl app.home '{}'"))
+hl.bind("Home", hl.dsp.exec_cmd("visus-wake-key home"))
+hl.bind("XF86HomePage", hl.dsp.exec_cmd("visus-wake-key home"))
 -- Zero relative air-mouse motion without disabling a combined USB keyboard.
 -- In D-pad mode a remote that sends a left click for OK still activates focus.
-local clickOK = hl.bind("mouse:272", hl.dsp.exec_cmd([[visusctl handset.press '{"button":"ok"}']]))
-local clickBack = hl.bind("mouse:273", hl.dsp.exec_cmd([[visusctl handset.press '{"button":"back"}']]))
+local clickOK = hl.bind("mouse:272", hl.dsp.exec_cmd("visus-wake-key ok"))
+local clickBack = hl.bind("mouse:273", hl.dsp.exec_cmd("visus-wake-key back"))
 local pointer = false
 local function setPointer(enabled)
     pointer = enabled
@@ -46,6 +46,9 @@ hl.bind("SUPER + P", visusTogglePointer)
 -- Translate consumer keys even when a fullscreen client has keyboard focus.
 local function remote(key, button, repeatable)
     local cmd = [[visusctl handset.press '{"button":"]] .. button .. [["}']]
+    if button == "ok" or button == "back" or button == "menu" then
+        cmd = "visus-wake-key " .. button
+    end
     hl.bind(key, hl.dsp.exec_cmd(cmd), { repeating = repeatable == true })
 end
 remote("XF86OK", "ok")

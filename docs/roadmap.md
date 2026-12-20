@@ -15,6 +15,38 @@ of test fixtures and screenshots.
 
 ## Reported regressions
 
+- [ ] Mario currently reports he cannot exit the screensaver. Treat as
+  urgent: identify which G20S key/input wakes it and restore a reliable
+  local Home/Back/OK exit without activating the tile underneath. Reproduce
+  and test repeated/held inputs, automatic and manual start, and pointer
+  wake; report that local tests cannot confirm the NUC until Mario retries.
+
+  **20 December 2026 · Local reproduction and fix.** Mario confirmed
+  the clock still advances. On the pushed dashboard in private Sway, a
+  stationary virtual pointer triggered a Qt visibility binding loop in
+  AuroraSaver. Back left the clock visible. OK reached the Jellyfin launch
+  stub underneath. This matches the report, though the NUC cause is
+  unconfirmed. Stop sending input if the old clock stays up.
+
+  Pointer tracking now lives on the permanent canvas. The saver never
+  dismisses itself synchronously while becoming visible. Home, Back, OK
+  and Menu compositor shortcuts ask the dashboard to consume wake locally
+  before normal input dispatch. The guard extends until 450 ms of quiet
+  and shields the underlying surface from clicks. No new approval path.
+
+  The old code also let repeated Return activate a tile after 300 ms.
+  The revised dashboard passed 12 consecutive stationary-pointer wake
+  cycles. `tests/visus-saver.py` passed in both repositories with synthetic
+  Home, Back, arrows, held and repeated OK, direct local IPC, stationary
+  pointer, motion, clicks and a fresh activation after wake. The packaged
+  dashboard and wake helper passed the same test. The music widget test
+  passed manually and after a real one-minute idle delay with two quick
+  Return events. Initial runs timed out at the widget's pre-saver focus
+  check. Both passed on rerun. The local NUC build and Hyprland config
+  check passed. No target access or recovery was performed. After separately authorized
+  activation, verify both saver entry paths with the actual G20S on
+  Hyprland and check that wake never changes selection or launches an app.
+
 - [ ] Mario cannot accept cookie dialogs with the remote in the streaming
   apps, except Jellyfin, preventing app use. Reproduce
   with isolated fixtures and public pages. Make consent choices focusable
@@ -267,7 +299,7 @@ wallpaper. With animations off, successive Home captures matched.
 Changing the timeout on a running Quickshell 0.3 idle monitor could lose
 idle notifications in QML. Each supported saver delay now has a fixed
 monitor and only the selected one is enabled on eligible screens. The
-existing 300 ms wake guard still handles keys, pointer and idle resume.
+original 300 ms guard was superseded by the wake fix above.
 In the local one-minute test, two rapid OK events woke Home without
 opening Watch. A separate OK then opened Videos.
 

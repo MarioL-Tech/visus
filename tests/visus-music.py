@@ -94,7 +94,7 @@ async def music(tv):
         await focus(None)
         await keys("Return")
     await focus(1)
-    # The dashboard deliberately consumes the entire 300 ms wake burst.
+    # The dashboard deliberately consumes the wake burst.
     await asyncio.sleep(.4)
     assert not tv.calls.read_text(), "Wake activated the player"
     await keys("Return")

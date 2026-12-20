@@ -10,6 +10,12 @@ let
   spotifyApproval = pkgs.writeShellScriptBin "visus-spotify-approval" ''
     exec ${receiver} --request
   '';
+  wakeKey = pkgs.writeShellApplication {
+    name = "visus-wake-key";
+    runtimeInputs = [ pkgs.quickshell pkgs.coreutils ];
+    runtimeEnv.VISUS_SHELL = "${./dashboard}/shell.qml";
+    text = builtins.readFile ./wake-key.sh;
+  };
   dashboard = pkgs.writeShellApplication {
     name = "visus-dashboard";
     runtimeInputs = with pkgs; [
@@ -112,6 +118,7 @@ in
 
   environment.systemPackages = [
     dashboard
+    wakeKey
     pkgs.evtest # Identify receiver-specific USB remote buttons.
     pkgs.wireplumber
   ];

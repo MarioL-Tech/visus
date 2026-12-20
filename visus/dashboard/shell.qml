@@ -126,16 +126,22 @@ ShellRoot {
         selected = spotifyPid || dock ? 0 : homeChoice
     }
     property bool saving: false
-    // Both idle-resume and pointer wake must protect against the same
-    // wake press also reaching the dashboard selection.
+    // A held receiver button can arrive as many separate Return presses.
+    // Wait for a quiet interval, even when idle resume preceded the key.
     function wakeSaver() {
-        if (!saving) return
-        saving = false
+        if (!saving && !wakeGuard.running) return false
         wakeGuard.restart()
+        saving = false
+        return true
+    }
+    // Local compositor shortcut. No navigation, approval or text injection.
+    IpcHandler {
+        target: "screensaver"
+        function wake(): bool { return root.wakeSaver() }
     }
     property var photo: null
     readonly property bool canSave: home && !photo && !activeApp && !wireless.item && !pendingPower && !overlays.interactive
-    onCanSaveChanged: if (!canSave) saving = false
+    onCanSaveChanged: if (!canSave && saving) wakeSaver()
     function musicAction(index) {
         if (!spotifyPid) return
         if (index === 0 && music) {
@@ -245,12 +251,12 @@ ShellRoot {
             enabled: root.canSave && Appearance.saver === modelData
             timeout: modelData * 60
             onIsIdleChanged: {
-                if (isIdle && root.canSave) root.saving = true
-                else root.wakeSaver()
+                if (isIdle && enabled && root.canSave && !wakeGuard.running) root.saving = true
+                else if (root.saving && !isIdle) root.wakeSaver()
             }
         }
     }
-    Timer { id: wakeGuard; interval: 300 }
+    Timer { id: wakeGuard; interval: 450 }
     IdleMonitor {
         enabled: Appearance.timeout > 0 && !root.activeApp
         timeout: Math.max(1, Appearance.timeout * 60)
@@ -273,7 +279,7 @@ ShellRoot {
         preferredColumn = -1
         tabReturn = 0
         nowPlaying = false
-        saving = false
+        if (saving) wakeSaver()
         returnPage = row === 1 && (page === "apps" || page === "settings") ? page : "home"
         row = 1
         page = destination
@@ -503,8 +509,7 @@ ShellRoot {
             scale: Math.min(window.width / width, window.height / height)
             focus: true
             Keys.onPressed: event => {
-                if (root.saving || wakeGuard.running) {
-                    root.wakeSaver()
+                if (root.wakeSaver()) {
                     event.accepted = true
                     return
                 }
@@ -778,6 +783,22 @@ ShellRoot {
                 anchors.fill: parent; z: 12
                 stateData: root.photo
                 onDismiss: root.send("photo.close", {id:root.photo.id})
+            }
+            // Track motion on the permanent canvas. A newly visible saver
+            // MouseArea gets an initial hover even for a stationary cursor.
+            // Waking inside that visibility binding can leave the clock stuck.
+            HoverHandler {
+                readonly property point location: point.position
+                onLocationChanged: if (root.saving) Qt.callLater(root.wakeSaver)
+            }
+            // Idle resume or pointer motion can hide the clock before the
+            // actual click arrives. Shield the focused controls during wake.
+            MouseArea {
+                anchors.fill: parent; z: 11
+                visible: wakeGuard.running && root.canSave
+                acceptedButtons: Qt.AllButtons
+                onPressed: root.wakeSaver()
+                onWheel: wheel => { wheel.accepted = true }
             }
             AuroraSaver {
                 anchors.fill: parent; visible: root.saving; z: 10

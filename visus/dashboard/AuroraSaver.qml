@@ -39,8 +39,8 @@ Rectangle {
         }
     }
     MouseArea {
-        anchors.fill: parent; hoverEnabled: true
-        onPositionChanged: sky.wake()
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
         onPressed: sky.wake()
         onWheel: sky.wake()
     }
