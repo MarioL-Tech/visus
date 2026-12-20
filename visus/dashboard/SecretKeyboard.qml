@@ -8,14 +8,16 @@ Rectangle {
     signal finished()
     property int selected: 10
     property bool capitals: false
-    property bool wifi: false
+    property bool extended: false
+    property bool chrome: false
+    property bool address: false
     property bool symbols: false
     readonly property string letters: "qwertzuiopasdfghjklyxcvbnm"
     readonly property string punctuation: "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~äöüßÄÖÜ€"
     readonly property var labels: {
         const alphabet = "1234567890" + (capitals ? letters.toUpperCase() : letters) + "._~-"
-        const keys = (wifi && symbols ? punctuation : alphabet).split("")
-        if (wifi) keys.push(symbols ? "ABC" : "#+=", "Space")
+        const keys = (extended && symbols ? punctuation : alphabet).split("")
+        if (extended) keys.push(symbols ? "ABC" : "#+=", "Space")
         return keys.concat([capitals ? "abc" : "Shift", "Erase", "Clear", "Done"])
     }
     width: 1260; height: 650; radius: 25
@@ -58,11 +60,13 @@ Rectangle {
     MouseArea { anchors.fill: parent }
     Text {
         x: 46; y: 30; color: "#bed7ec"; font.pixelSize: Appearance.px(26)
-        text: "Selected keys are visible to people nearby. Done returns to review. Back clears the field."
+        text: board.chrome ? (board.address ? "Address or search   ·   Done fills Chrome’s address bar. OK opens it." :
+              "Check the site and focused field. Keys are visible. Done inserts. Back cancels.") :
+              "Selected keys are visible to people nearby. Done returns to review. Back clears the field."
     }
     Text {
-        x: 46; y: 86; color: "white"; font.pixelSize: Appearance.px(38)
-        text: board.field.length + (board.field.length === 1 ? " character" : " characters")
+        x: 46; y: 86; width: 1160; elide: Text.ElideLeft; textFormat: Text.PlainText; color: "white"; font.pixelSize: Appearance.px(38)
+        text: board.address ? board.field.text : board.field.length + (board.field.length === 1 ? " character" : " characters")
     }
     Grid {
         x: 44; y: 172; columns: 10; spacing: 10

@@ -20,6 +20,7 @@ CLIENTS = {
     "disney": ("Disney+", "https://www.disneyplus.com/"),
     "spotify": ("Spotify", "https://open.spotify.com/"),
     "joyn": ("Joyn", "https://www.joyn.at/"),
+    "browser": ("Chrome Browser", None),
 }
 
 
@@ -140,6 +141,10 @@ class Apps:
     @property
     def signing_in(self):
         return self.active == "spotify" and self._signin
+
+    @property
+    def full_browser(self):
+        return self.signing_in or self.active == "browser"
 
     def _profile(self, app):
         if app != "jellyfin":
@@ -278,12 +283,14 @@ class Apps:
             if app == "youtube":
                 command.append("--user-agent=Mozilla/5.0 (SMART-TV; Linux x86_64) "
                                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36")
-            elif not original and not signin:
+            elif not original and not signin and app != "browser":
                 streams = asyncio.subprocess.PIPE
                 command = [sys.executable, str(Path(__file__).with_name("chrome.py"))]
             command.extend(["--ozone-platform=wayland", "--user-data-dir=" + str(profile),
                             "--no-first-run", "--no-default-browser-check"])
-            if signin:
+            if app == "browser":
+                command.append(Path(__file__).with_name("browser.html").resolve().as_uri())
+            elif signin:
                 # The user checks the address bar and operates Chrome directly.
                 # Never attach DevTools, read redirects or transfer cookies.
                 command.append("https://accounts.spotify.com/en/login")
@@ -311,6 +318,8 @@ class Apps:
             app = data.get("id")
             if action in ("launch", "reset") and (not isinstance(app, str) or app not in CLIENTS):
                 raise ValueError("Unknown TV application")
+            if action == "launch" and app == "browser" and set(data) != {"id"}:
+                raise ValueError("Unexpected browser arguments")
             if action == "launch":
                 await self._launch(app, original_player(data))
             elif action == "spotifySignIn":

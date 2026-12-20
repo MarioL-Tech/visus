@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visus Browser</title>
+<style>
+* { box-sizing: border-box }
+body {
+  margin: 0; min-height: 100vh; display: grid; place-items: center;
+  font: 1.65vw/1.5 system-ui, sans-serif; color: #eef5fc;
+  background: radial-gradient(ellipse at 86% 12%, #214353 0, transparent 47%),
+              radial-gradient(ellipse at 10% 110%, #29213e 0, transparent 55%), #0d1017;
+}
+main { width: 78vw; padding: 5vh 0 }
+header { color: #87e9e2; letter-spacing: .2em; font-weight: 650; font-size: 1.2vw }
+h1 { margin: 1.2vw 0 .6vw; font-size: 4.5vw; line-height: 1.2; letter-spacing: -.045em }
+p { margin: 0; color: #b7c8dd }
+kbd { font: inherit; font-weight: 600; color: #a4f6ed }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: .8vw 4vw; margin: 4vw 0 2vw }
+div { display: flex; padding: 1.15vw 0; border-top: 1px solid #ffffff32; justify-content: space-between }
+dd { color: #bed0e6; margin: 0 }
+footer { font-size: 1.3vw; color: #a8b8cf }
+</style>
+<main>
+<header>VISUS &nbsp; / &nbsp; CHROME</header>
+<h1>Where to?</h1>
+<p>Press <kbd>Menu</kbd> and choose <kbd>Address or search</kbd>.<br>
+Choose <kbd>Done</kbd> to review the address in Chrome, then <kbd>OK</kbd> to go.</p>
+<dl>
+<div><dt>↑ &nbsp; ↓</dt><dd>Previous or next field</dd></div>
+<div><dt>OK</dt><dd>Activate selection</dd></div>
+<div><dt>→</dt><dd>Type in focused field</dd></div>
+<div><dt>Back</dt><dd>Previous page</dd></div>
+<div><dt>Menu</dt><dd>Scroll or toggle pointer</dd></div>
+<div><dt>Home</dt><dd>Close browser</dd></div>
+</dl>
+<footer>This browser profile is shared on this TV. Avoid saving passwords.</footer>
+</main>
+</html>

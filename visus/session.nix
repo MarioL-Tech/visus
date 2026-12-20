@@ -10,6 +10,9 @@ let
   spotifyApproval = pkgs.writeShellScriptBin "visus-spotify-approval" ''
     exec ${receiver} --request
   '';
+  browserInput = pkgs.writeShellScriptBin "visus-browser-input" ''
+    exec ${pkgs.python3}/bin/python3 -I -B ${./browser_input.py} "$@"
+  '';
   wakeKey = pkgs.writeShellApplication {
     name = "visus-wake-key";
     runtimeInputs = [ pkgs.quickshell pkgs.coreutils ];
@@ -25,6 +28,8 @@ let
       networkmanager
       pairDevice
       spotifyApproval
+      browserInput
+      wtype
       systemd
     ];
     text = ''

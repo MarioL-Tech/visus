@@ -72,3 +72,18 @@ remote("XF86AudioForward", "forward")
 hl.bind("SUPER + Escape", hl.dsp.window.close())
 hl.bind("SUPER + F", hl.dsp.exec_cmd("visus-display fullhd"))
 hl.bind("SUPER + Q", hl.dsp.exit())
+
+-- Only regular Chrome windows use field navigation. Release arrows and
+-- Escape while a Visus menu or keyboard owns focus. Alt+Left stays native.
+local browserKeys = {}
+for _, key in ipairs({ "Up", "Down", "Left", "Right", "Escape" }) do
+    local cmd = [[visusctl handset.browser '{"key":"]] .. key .. [["}']]
+    local binding = hl.bind(key, hl.dsp.exec_cmd(cmd))
+    binding:set_enabled(false)
+    table.insert(browserKeys, binding)
+end
+function visusBrowserKeys(enabled)
+    for _, binding in ipairs(browserKeys) do
+        binding:set_enabled(enabled)
+    end
+end

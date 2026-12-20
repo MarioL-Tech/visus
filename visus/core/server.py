@@ -56,7 +56,7 @@ class Core:
         self.power_deadline = 0
         self.last_active = ""
         self.last_spotify = 0
-        self.signin_starting = False
+        self.browser_starting = False
         self.last_ha = None
 
     def emit(self, event, private=False, **fields):
@@ -77,7 +77,7 @@ class Core:
         return DEFAULTS
 
     async def snapshot(self):
-        return {"event": "snapshot", "active": self.media.active,
+        return {"event": "snapshot", "active": self.media.active, "fullBrowser": self.media.apps.full_browser,
                 "photo": self.photos.snapshot(),
                 "spotifyPid": self.media.spotify_pid,
                 "remoteEnabled": self.remote_enabled,
@@ -96,6 +96,8 @@ class Core:
         result = self.overlays.handle(action, data)
         if result["overlay"] and result["overlay"]["id"] == self.handset.menu_id:
             result["handset"] = self.handset.buttons
+            if self.handset.buttons in (["field"], ["address"]):
+                result["target"] = self.handset.target
         if action != "status":
             self.emit("overlay", layers=result)
         return result
@@ -130,9 +132,16 @@ class Core:
             await asyncio.sleep(.5)
 
     def publish_active(self):
+        # If Chrome exits itself, discard its keyboard before the dashboard
+        # can receive OK or a new client can replace it.
+        if self.handset.buttons in (["field"], ["address"]) and (
+                not self.media.apps.full_browser or self.media.apps.process is not self.handset.menu_browser):
+            layer = self.overlays.handle("status", {})["overlay"]
+            if layer and layer["id"] == self.handset.menu_id:
+                self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
         self.last_active = self.media.active
         self.last_spotify = self.media.spotify_pid
-        self.emit("active", active=self.last_active, spotifyPid=self.last_spotify)
+        self.emit("active", active=self.last_active, spotifyPid=self.last_spotify, fullBrowser=self.media.apps.full_browser)
 
     async def playback(self, action, data):
         async with self.media.lock:
@@ -156,11 +165,11 @@ class Core:
             elif action == "app.spotifySignIn":
                 if data or self.media.active or self.media.spotify_pid or self.photos.phase:
                     raise ValueError("Stop playback before Spotify sign-in")
-                self.signin_starting = True
+                self.browser_starting = True
                 try:
                     await self.media.apps.handle(action, {})
                 finally:
-                    self.signin_starting = False
+                    self.browser_starting = False
             elif action == "app.launch":
                 app = data["id"]
                 if app in FORMATS:
@@ -168,7 +177,11 @@ class Core:
                     self.emit("navigate", private=True, page=app)
                 elif app in CLIENTS:
                     await self.media.stop_player()
-                    await self.media.apps.handle("launch", data)
+                    self.browser_starting = app == "browser"
+                    try:
+                        await self.media.apps.handle("launch", data)
+                    finally:
+                        self.browser_starting = False
                     self.media.parked = False
                 else:
                     raise ValueError()
@@ -185,21 +198,22 @@ class Core:
                 raise ValueError()
             self.publish_active()
             if action == "app.spotifySignIn":
-                self.notify("media", "Spotify sign-in   ·   Menu for Tab or pointer   ·   Home to close")
-            if action == "app.launch" and self.last_active:
+                self.overlay("show", {"type": "system", "duration": 8000, "title": "Spotify sign-in",
+                    "text": "↑ ↓ Focus · → Keyboard · OK Activate · Back Previous page · Menu Pointer · Home Close"})
+            elif action == "app.launch" and self.last_active and self.last_active != "browser":
                 hint = "Home keeps music playing" if self.last_active == "spotify" else "Home to exit"
                 self.notify("media", CLIENTS[self.last_active][0] + "   ·   " + hint)
             return {**await self.media.apps.handle("status", {}), "active": self.last_active,
                     "background": "spotify" if self.media.spotify_pid else ""}
 
     async def handle(self, name, data, local):
-        if not local and (self.signin_starting or self.media.apps.signing_in):
+        if not local and (self.browser_starting or self.media.apps.full_browser):
             # Keep paired controllers out of the full browser and its prompts.
             if name not in ("status", "app.status", "remote.state", "media.status", "volume.status", "volume.control"):
                 raise web.HTTPForbidden()
         if not local and name not in REMOTE:
             raise web.HTTPForbidden()
-        if not local and name == "app.launch" and "original" in data:
+        if not local and name == "app.launch" and ("original" in data or data.get("id") == "browser"):
             raise web.HTTPForbidden()
         group, _, action = name.partition(".")
         if group in ("photo", "video"):
@@ -248,6 +262,9 @@ class Core:
         if name == "handset.type":
             await self.handset.type_text(data)
             return {"ok": True}
+        if name == "handset.browser":
+            await self.handset.browser_key(data["key"])
+            return {"ok": True}
         if name == "handset.press":
             button = data["button"]
             if button == "menu":
@@ -264,6 +281,8 @@ class Core:
             if action == "key" and data.get("key") == "Menu":
                 self.photos.close()
                 self.handset.menu()
+                return {"ok": True}
+            if local and action == "key" and await self.handset.browser_key(data.get("key")):
                 return {"ok": True}
             await input_event(action, data)
             return {"ok": True}

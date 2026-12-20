@@ -1,4 +1,5 @@
 """Consumer-key actions and the TV's own quick menu, not a generic UI action map."""
+import asyncio
 import json
 
 from apps import CLIENTS
@@ -28,9 +29,12 @@ class Handset:
                 self.core.overlay("dismiss", {"id": self.menu_id, "revision": current["revision"]})
             return
         choices = [("Home", "home"), ("Settings", "settings")]
-        if self.core.media.apps.signing_in:
-            choices = [("Next field", "tab"), ("Previous field", "backtab"),
-                       ("Toggle pointer", "pointer"), ("Close sign-in", "home")]
+        if self.core.media.apps.full_browser:
+            choices = [] if self.core.media.apps.signing_in else [("Address or search", "address")]
+            choices += [("Type in focused field", "field"), ("Next field", "tab"), ("Previous field", "backtab"),
+                        ("Scroll down", "scrollDown"), ("Scroll up", "scrollUp"),
+                        ("Next tab", "nextTab"), ("Toggle pointer", "pointer"),
+                        ("Close sign-in" if self.core.media.apps.signing_in else "Close browser", "home")]
         elif self.core.media.active:
             web = self.core.media.active in CLIENTS and self.core.media.active not in ("youtube", "jellyfin")
             choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop"),
@@ -44,11 +48,11 @@ class Handset:
         television = [("Use Visus HDMI", "source"), ("TV input", "input"),
                       ("Wake TV", "on"), ("TV standby…", "standby")]
         browser = self.core.media.active in CLIENTS and self.core.media.active != "jellyfin"
-        page_controls = browser and not self.core.media.apps.signing_in
+        page_controls = browser and not self.core.media.apps.full_browser
         if page_controls:
             choices += [("Next field", "tab"), ("Previous field", "backtab"), ("Toggle pointer", "pointer")]
         choices += [(target + " mute", "mute"), ("Volume keys: " + target, "target")]
-        choices += [("TV controls…", "television")] if page_controls else television
+        choices += [("TV controls…", "television")] if page_controls or self.core.media.apps.full_browser else television
         if hdmi:
             choices = television
         if confirm:
@@ -78,7 +82,7 @@ class Handset:
 
     def keyboard(self):
         app = self.core.media.active
-        if self.core.media.apps.signing_in or app not in CLIENTS or app in ("youtube", "jellyfin"):
+        if self.core.media.apps.full_browser or app not in CLIENTS or app in ("youtube", "jellyfin"):
             return
         self.typing_for = self.core.media.apps.process
         result = self.core.overlays.handle("show", {
@@ -112,11 +116,59 @@ class Handset:
             self.core.notify("system", "TV request sent · " + action)
         return bool(result.get("requested"))
 
+    async def browser_key(self, key):
+        apps = self.core.media.apps
+        layer = self.core.overlay("status", {})["overlay"]
+        if not apps.full_browser or (layer and layer["focus"]):
+            return False
+        action = {"Up": "backtab", "Down": "tab", "Right": "field", "Left": "history",
+                  "Back": "history", "Escape": "history"}.get(key)
+        if not action:
+            return False
+        self.menu_browser = apps.process
+        await self.press(action)
+        return True
+
+    async def browser_action(self, action):
+        apps = self.core.media.apps
+        process = self.menu_browser
+        async with self.core.media.lock:
+            if not apps.full_browser or apps.process is not process:
+                return
+            if action == "address" and apps.signing_in:
+                return
+            # Restore Chrome focus after the menu closes. Never inspect a page.
+            await asyncio.sleep(.15)
+            layer = self.core.overlay("status", {})["overlay"]
+            if not apps.full_browser or (layer and layer["focus"]):
+                return
+            shortcuts = {
+                "history": ["-M", "alt", "-k", "Left"],
+                "nextTab": ["-M", "ctrl", "-k", "Tab"],
+                "scrollUp": ["-k", "Page_Up"],
+                "scrollDown": ["-k", "Page_Down"],
+            }
+            if action in shortcuts:
+                await run("wtype", "-s", "65", *shortcuts[action], "-s", "20")
+                return
+            window = json.loads(await run("hyprctl", "-j", "activewindow"))
+            if window.get("pid") != process.pid or not window.get("address") or not apps.full_browser:
+                raise ValueError("Chrome lost focus")
+            self.target = [str(process.pid), window["address"]]
+            result = self.core.overlays.handle("show", {
+                "type": "ui", "text": "Chrome keyboard", "focus": True, "duration": 120000,
+            })
+            self.menu_id = result["overlay"]["id"]
+            self.buttons = [action]
+            self.core.emit("overlay", private=True, layers=self.core.overlay("status", {}))
+
     async def press(self, button):
         if button == "menu":
             self.menu()
         elif button == "television":
             self.menu(hdmi=True)
+        elif button in ("field", "address", "history", "scrollUp", "scrollDown", "nextTab"):
+            await self.browser_action(button)
         elif button in ("tab", "backtab"):
             # A single explicit remote press moves native focus after the
             # menu releases it. No text, page inspection or form submission.
@@ -132,7 +184,8 @@ class Handset:
         elif button == "saver" and not self.core.media.active:
             self.core.emit("saver", private=True)
         elif button in ("ok", "back"):
-            await input_event("key", {"key": "Return" if button == "ok" else "Back"})
+            if button != "back" or not await self.browser_key("Back"):
+                await input_event("key", {"key": "Return" if button == "ok" else "Back"})
         elif button in ("home", "settings"):
             await self.core.playback("app.home", {})
             if button == "settings":

@@ -2,9 +2,42 @@
 
 Core needs `pkgs.jellyfin-desktop`, `pkgs.google-chrome` (unfree, verified `google-chrome-stable` and bundled Widevine in the pin) and `pkgs.mpv` on PATH. Use the `tv` session's normal HOME, XDG and Wayland environment. No extra wrapper flags, browser policies or Jellyfin server service required. Load `AppSettings.qml` at 1920 × 1080; it signals `closed(bool goHome)`.
 
-`Apps.handle` accepts `app.status`, `app.launch` (`id` = `jellyfin`, `youtube`, `netflix`, `prime`, `disney`, `spotify`, `joyn`), `app.home`, `app.server` (`url`: string, empty to clear) and `app.reset` (`id`, `confirm`: true). The last two **must be local-only**: Jellyfin hosts can serve native client code and resetting a profile changes authentication. Return value includes `active` (id or empty), `server`, `apps` and `localInstalled`; status does not inspect cookies or tokens. Use `await apps.close()` on exit. Local mpv playback and quick-launch customization are handled separately by the dashboard.
+`Apps.handle` accepts `app.status`, `app.launch` (`id` = `jellyfin`, `youtube`, `netflix`, `prime`, `disney`, `spotify`, `joyn`, or local-only `browser`), `app.home`, `app.server` (`url`: string, empty to clear) and `app.reset` (`id`, `confirm`: true). The last two **must be local-only**: Jellyfin hosts can serve native client code and resetting a profile changes authentication. Return value includes `active` (id or empty), `server`, `apps` and `localInstalled`; status does not inspect cookies or tokens. Use `await apps.close()` on exit. Local mpv playback and quick-launch customization are handled separately by the dashboard.
 
 Joyn opens the Austrian web player at https://www.joyn.at/ in its own Chrome profile. Use Apps → Quick launch to pin it without changing other slots.
+
+### Chrome Browser
+
+Open **Apps → Chrome Browser** or pin it in Quick launch. Chrome opens a
+local help page. Its persistent `visus/chrome/browser` profile is shared
+by people using this TV. Avoid saving passwords. It has no access to the
+Spotify profile through Visus. Use the dedicated sign-in below to sign
+into Spotify for playback.
+
+- **Menu → Address or search** opens a visible draft. Choose **Done** to
+  fill the Chrome address bar. Review it and press **OK** separately.
+  Never enter a secret in this draft.
+- **Down / Up** move forward or backward through Chrome's native tab order,
+  including links and fields. **OK** activates the focused control.
+  **Left / Back** goes to the previous page. **Home** closes the session.
+- **Right** or **Menu → Type in focused field** opens a local masked draft
+  for the selected field. **#+=** shows punctuation. **Back** discards the
+  draft. **Done** inserts it without pressing Enter. The keyboard times out
+  after two minutes. Selected keys are visible to people nearby.
+- **Menu** also provides scrolling, next tab, previous/next field and the
+  air mouse toggle. Use the pointer when a site lacks keyboard focus.
+  The phone cannot control either full Chrome session.
+
+Both regular Chrome sessions keep the address bar and use native Wayland
+input. No Visus page script or debugging connection is installed. The
+dashboard passes a draft to a short-lived local helper over stdin. It
+checks the foreground Chrome process and window before typing. This cannot
+verify the origin, active tab or field inside that window. Check them before
+opening the keyboard. Cancel if a page changes or a prompt appears.
+
+Run `python3 -B tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
+swaymsg, Quickshell, wtype and google-chrome-stable. It uses disposable
+profiles, local fixtures and a Sway adapter for the Hyprland bindings.
 
 ### Netflix, Prime Video, Disney+ and Joyn
 
@@ -89,11 +122,13 @@ shared device.
    again with a fresh press. Local F12 remains available. Without phone
    control, use OK as before. Leave Fresh profile alone.
 3. Check that the address bar shows `https://accounts.spotify.com`.
-   Use Menu → Next field or Previous field for Tab or Shift+Tab. Use OK
-   separately to activate **Continue with Google**. Menu → Toggle pointer
-   enables the air mouse. A USB keyboard can also use Tab and Shift+Tab.
-4. Only enter Google credentials on `https://accounts.google.com` with
-   a trusted physical keyboard. Use the existing linked account. Follow
+   Use Down and Up to move focus and OK to activate **Continue with Google**.
+   Menu → Toggle pointer enables the air mouse. Back goes to the previous
+   page. Home closes sign-in without leaving Spotify playing.
+4. Only enter Google credentials on `https://accounts.google.com`. Verify
+   the address and focused field. Press Right for the local masked keyboard
+   described above or use a trusted physical keyboard. Address or search is
+   exclusive to the general browser. Use the existing linked account. Follow
    Google's own prompts. Stop at any security warning or unexpected
    account creation prompt. Never use the Visus search keyboard for secrets.
 5. After Spotify confirms sign-in, press Home, then open Spotify normally.

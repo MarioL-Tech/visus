@@ -51,6 +51,11 @@ whether a power request is awaiting confirmation. Pairing management and
   During launch and sign-in the phone action API allows status reads and
   volume controls only. Use the physical remote or TV keyboard. Home closes
   the sign-in process. Normal Spotify playback still continues on Home.
+- `app.launch` with just `{"id":"browser"}` is local-only and opens
+  [Chrome Browser](APPS.md#chrome-browser) with an independent profile.
+  The same restrictions on phone actions apply. Local `handset.browser`
+  maps compositor keys only while regular Chrome is active and no Visus
+  overlay owns focus. Chrome keyboard drafts never pass through Core.
 - input.key takes key Up/Down/Left/Right/Return/Back/BackSpace/Escape/Tab/Home/Menu.
   input.text takes printable text; input.pointer takes integer dx/dy or
   click:true. These affect the focused window, not a sandboxed app.

@@ -47,6 +47,53 @@ of test fixtures and screenshots.
   activation, verify both saver entry paths with the actual G20S on
   Hyprland and check that wake never changes selection or launches an app.
 
+- [ ] Mario can launch Chrome for Spotify sign-in with the physical G20S
+  confirmation, but cannot navigate in the opened Chrome window. Make the
+  sign-in session usable with remote D-pad/OK/Back and the on-screen
+  keyboard, while preserving Google's security checks and keeping the
+  persistent Spotify profile intact. Verify locally with fixtures; real
+  Google sign-in and receiver behavior remain TV tests.
+- [ ] Mario also wants a general-purpose browser available on Visus, not
+  only Chrome launched for Spotify sign-in or hidden in streaming-app kiosk
+  windows. Provide an obvious launcher and usable remote-first browser
+  navigation (including address/search entry, Back/Home and pointer
+  fallback). Keep browser sessions and app profiles isolated as documented;
+  do not weaken Chrome sandbox or provider login protections.
+
+**20 December 2026 · Chrome controls, pending TV verification.** Mario
+confirmed that the G20S hold opens Spotify sign-in. Navigation inside
+Chrome was the next blocker. Both regular Chrome sessions now use native
+focus order (Down/Up), OK, Left/Back for history and Right for a masked
+local keyboard. Menu also offers scrolling, next tab and the pointer.
+Spotify keeps its existing profile and physical approval. No debugging
+or page scripts are added. **Apps → Chrome Browser** has a separate
+persistent profile and local start page. Menu → Address or search is
+exclusive to this launcher. Done fills the address bar. OK is separate.
+The paired phone cannot operate either full Chrome session.
+
+- **Local checks.** In both copies, `tests/visus-browser.py` ran Chrome
+  150 in private Sway with temporary profiles and simulated keys. A
+  dummy form replaced Spotify before launch. Verified focus in both
+  directions, discard, masked insertion, separate OK, history Back,
+  Home, Apps grid launch, address review and navigation to `about:blank`.
+  No real sign-in, external search or account access. Reviewed previews
+  of Apps, the start page, Menu and keyboard. All 76 Python tests passed
+  per repository, including denied phone operations, profile separation
+  and refusal to type after a process or window change. The offline NUC
+  build and Hyprland config parsing passed. Packaged Core, dashboard,
+  keyboard helper and Lua bindings matched the reviewed sources.
+  The host copy also passed private Sway tests for protected prompts,
+  Wi-Fi, Home Assistant, search entry and embedded consent controls.
+- **Limits.** The fixture translates Hyprland commands to Sway. Chrome
+  exited with signal 11 during general-browser startup in trials with a
+  long-lived synthetic wtype keyboard already attached. The passing test
+  attaches one after each launch. The cause and relevance to the G20S
+  are unknown. Verify both launches with the receiver connected, repeated
+  Home/reopen, real focus, scrolling, address/search, Back and air mouse.
+  Check the origin and field yourself before using the keyboard. Window
+  checks cannot detect a changed field or tab within the same window.
+  Google authentication remains unresolved. Stop at any provider warning.
+
 - [ ] Mario cannot accept cookie dialogs with the remote in the streaming
   apps, except Jellyfin, preventing app use. Reproduce
   with isolated fixtures and public pages. Make consent choices focusable
@@ -111,8 +158,9 @@ what can be tested locally and what needs Mario's real-device validation.
     with Google, highlight the empty email field, press OK and close with
     Back. Try an air-mouse click separately. Record whether the failure is
     before or after selecting Google. No personal details needed. The
-    Visus keyboard is intentionally absent on Google pages and in the
-    separate full Chrome session. Keep the physical approval gate.
+    managed keyboard is intentionally absent on Google pages. The separate
+    full Chrome session uses the TV-side keyboard above. Keep the physical
+    approval gate.
 - [ ] Verify Netflix sign-in on the TV. A disposable public browser
   reached `www.netflix.com/at-en/login` and showed the `userLoginId` and
   `password` field names. No credentials were entered. The managed player
@@ -198,10 +246,10 @@ does not establish that Spotify Free stays playing in a real session.
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.
 - [ ] Verify [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
-  on the NUC with the existing linked account. Mario reached the F12
-  approval prompt and could not open Chrome. Google sign-in in this flow
-  remains untested. Google previously rejected the managed browser for an
-  unknown reason. Open original was never compared successfully. Stop at
+  on the NUC with the existing linked account. Mario confirmed that
+  G20S approval opened Chrome but navigation blocked further testing.
+  Google sign-in in this flow remains unverified. Google previously
+  rejected the managed browser for an unknown reason. Open original was never compared successfully. Stop at
   any warning. Do not reset the profile.
   After Google returns to Spotify, test Home → Spotify, confirm the account
   and check remote navigation, playback, ads and persistence on relaunch.
@@ -232,9 +280,9 @@ a launch stub. Repeated Return, Back, changing actions and a rejected
 response did not launch Chrome. The simulated approval and F12 each
 reached the stub. Core rejects network F12 and direct network sign-in.
 The offline NUC build, systemd unit checks and udev rule verification
-passed. The new service has not run on the NUC.
+passed. Mario subsequently confirmed the G20S launch on the NUC.
 
-- [ ] After separately authorized activation, verify the udev link, socket
+- [ ] Verify the udev link, socket
   and TV group permissions. Run the negative checks above including phone
   OK and focus loss. Then tap OK, release, wait for the G20S prompt and
   hold physical OK for two seconds before releasing. Verify one Chrome

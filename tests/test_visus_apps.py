@@ -65,6 +65,43 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((profile / "storage.json").exists())
         self.assertEqual(next(profile.parent.glob("visus-archives/*/storage.json")).read_text(), "saved")
 
+    async def test_browser_is_independent_and_has_no_debugging_or_supplied_url(self):
+        for extra in ({"url": "https://example.org"}, {"original": True}):
+            with self.assertRaises(ValueError):
+                await self.call("app.launch", {"id": "browser", **extra})
+        self.spawn.assert_not_called()
+        await self.call("app.launch", {"id": "browser"})
+        profile = self.root / "visus/chrome/browser"
+        self.assertEqual(self.spawn.call_args.args, (
+            "google-chrome-stable", "--ozone-platform=wayland", "--user-data-dir=" + str(profile),
+            "--no-first-run", "--no-default-browser-check", source.with_name("browser.html").as_uri()))
+        self.assertIsNone(self.clients.navigation)
+        self.assertTrue(self.clients.full_browser)
+        self.assertFalse(self.clients.signing_in)
+        (profile / "fixture").write_text("browser")
+        await self.call("app.home", {})
+        await self.call("app.spotifySignIn", {})
+        self.assertTrue(self.clients.signing_in)
+        self.assertNotIn("--user-data-dir=" + str(profile), self.spawn.call_args.args)
+        self.assertEqual((profile / "fixture").read_text(), "browser")
+
+    def test_browser_input_requires_the_same_window(self):
+        module = importlib.util.spec_from_file_location("browser_input", source.parents[1] / "browser_input.py")
+        helper = importlib.util.module_from_spec(module)
+        module.loader.exec_module(helper)
+        with patch.object(helper.time, "sleep"), patch.object(helper.subprocess, "run") as send, \
+                patch.object(helper.subprocess, "check_output") as inspect:
+            good = b'{"pid":7,"address":"0x1"}'
+            inspect.side_effect = [good, b'{"pid":7,"address":"0x2"}', b'{"pid":8,"address":"0x1"}']
+            self.assertFalse(helper.insert("field", 7, "0x1", "dummy"))
+            self.assertFalse(helper.insert("field", 7, "0x1", "dummy"))
+            self.assertFalse(helper.insert("field", 7, "0x1", "line\n"))
+            send.assert_not_called()
+            inspect.side_effect = [good, good]
+            self.assertTrue(helper.insert("field", 7, "0x1", "qü"))
+            self.assertEqual(send.call_args.args[0], ["wtype", "-s", "65", "-"])
+            self.assertEqual(send.call_args.kwargs["input"], "qü".encode())
+
     async def test_spotify_signin_uses_normal_chrome_and_existing_profile(self):
         profile = self.root / "visus/chrome/spotify"
         profile.mkdir(parents=True)

@@ -8,6 +8,7 @@ Item {
     property color tint: "white"
     height: width
     readonly property var paths: ({
+        browser: "M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 M2 12 H22 M12 2 C6 7 6 17 12 22 C18 17 18 7 12 2",
         pause: "M8 5 V19 M16 5 V19",
         previous: "M5 5 V19 M19 5 L8 12 L19 19 Z",
         next: "M19 5 V19 M5 5 L16 12 L5 19 Z",

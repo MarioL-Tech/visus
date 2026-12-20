@@ -14,7 +14,9 @@ PanelWindow {
     property string volume: ""
     property string appName: ""
     property var handset: []
-    readonly property bool typing: handset[0] === "type"
+    property var target: []
+    readonly property bool chrome: handset.length === 1 && (handset[0] === "field" || handset[0] === "address")
+    readonly property bool typing: chrome || handset[0] === "type"
     readonly property bool picking: current?.type === "picks"
     readonly property bool sidebar: handset.length > 0 && !typing
     readonly property bool interactive: current?.focus ?? false
@@ -35,12 +37,14 @@ PanelWindow {
     WlrLayershell.namespace: "visus-overlay"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: interactive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    mask: Region { item: osd.picking ? picks : osd.typing ? keyboard : osd.sidebar ? drawer : osd.interactive ? panel : null }
+    mask: Region { item: osd.picking ? picks : osd.chrome ? chromeBoard : osd.typing ? keyboard : osd.sidebar ? drawer : osd.interactive ? panel : null }
 
     function sync(snapshot) {
         const next = snapshot?.overlay ?? null
         if (!next) {
             expiry.stop()
+            draft.clear()
+            target = []
             handset = []
             current = null
             rows = []
@@ -54,6 +58,8 @@ PanelWindow {
         // Status polling must not keep an overlay alive or reset navigation.
         if (next.id === current?.id && next.revision <= current.revision) return
         const same = next.id === current?.id
+        draft.clear()
+        target = snapshot.target ?? []
         handset = snapshot.handset ?? []
         const result = []
         for (const item of next.components) {
@@ -133,6 +139,21 @@ PanelWindow {
         }
     }
 
+    // The local draft never enters a Visus event, Core request or argv.
+    TextInput {
+        id: draft
+        visible: false
+        echoMode: TextInput.Password
+        maximumLength: 512
+    }
+    Process {
+        id: insert
+        onExited: (code, status) => {
+            if (code !== 0 || status !== 0)
+                osd.action("notification.show", {text: "Check Chrome focus and try again"})
+        }
+    }
+
     component Label: Text {
         textFormat: Text.PlainText
         color: "#f6f9ff"
@@ -163,7 +184,8 @@ PanelWindow {
             }
             if (osd.typing) {
                 event.accepted = true
-                keyboard.keyPress(event)
+                if (osd.chrome) chromeBoard.keyPress(event)
+                else keyboard.keyPress(event)
                 return
             }
             switch (event.key) {
@@ -200,9 +222,27 @@ PanelWindow {
                 osd.action("overlay.event", data)
             }
         }
+        SecretKeyboard {
+            id: chromeBoard
+            field: draft
+            extended: true
+            chrome: true
+            address: osd.handset[0] === "address"
+            visible: osd.chrome
+            onFinished: {
+                if (draft.length && !insert.running && osd.target.length === 2) {
+                    insert.command = ["visus-browser-input", osd.handset[0], ...osd.target]
+                    insert.stdinEnabled = true
+                    insert.running = true
+                    insert.write(draft.text)
+                    insert.stdinEnabled = false
+                }
+                osd.dismiss()
+            }
+        }
         SearchKeyboard {
             id: keyboard
-            visible: osd.typing
+            visible: osd.typing && !osd.chrome
             onCancel: osd.dismiss()
             onSubmit: text => {
                 if (writer.running) return

@@ -56,6 +56,7 @@ ShellRoot {
         { title: "Disney+", detail: "Films & series", accent: "#689aff", action: "disney" },
         { title: "Spotify", detail: "Music", accent: "#45e99a", action: "spotify" },
         { title: "Joyn", detail: "Live TV & series", accent: "#92deff", action: "joyn" },
+        { title: "Chrome Browser", detail: "Web & search", accent: "#79d7ff", action: "browser" },
         { title: "Videos", detail: "Local files", icon: "film", accent: "#67cbff", action: "Videos" },
         { title: "Music", detail: "Local files", icon: "note", accent: "#c59bff", action: "Music" }
     ]
@@ -109,6 +110,25 @@ ShellRoot {
     })[page] ?? []
     property int slot: 0
     property string activeApp: ""
+    property bool fullBrowser: false
+    Process {
+        id: browserKeys
+        readonly property bool wanted: root.online && root.fullBrowser && !overlays.interactive
+        // Reset stale compositor bindings after a dashboard reconnect.
+        property var enabledKeys: null
+        Component.onCompleted: Qt.callLater(apply)
+        function apply() {
+            if (running || enabledKeys === wanted) return
+            enabledKeys = wanted
+            command = ["hyprctl", "eval", "visusBrowserKeys(" + enabledKeys + ")"]
+            running = true
+        }
+        onWantedChanged: apply()
+        onExited: (code, status) => {
+            if ((code !== 0 || status !== 0) && wanted) root.message = "Use Menu for Chrome controls"
+            Qt.callLater(apply)
+        }
+    }
     property int spotifyPid: 0
     readonly property var music: spotifyPid ? Mpris.players.values.find(
         p => p.dbusName === "org.mpris.MediaPlayer2.chromium.instance" + spotifyPid) ?? null : null
@@ -188,6 +208,7 @@ ShellRoot {
         if (e.photo !== undefined) photo = e.photo
         if (e.shortcuts) pinned = e.shortcuts
         if (e.layers) overlays.sync(e.layers)
+        if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
         if (e.active !== undefined) activeApp = e.active
         if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid
         if (e.event === "saver") {
@@ -218,6 +239,7 @@ ShellRoot {
             }
         }
         onExited: {
+            root.fullBrowser = false
             root.online = false
             root.photo = null
             root.activeApp = ""
@@ -699,6 +721,7 @@ ShellRoot {
 
             Grid {
                 x: 88; y: 355
+                readonly property bool fourRows: root.tiles.length > 3 * columns
                 transform: Translate { id: lift }
                 onVisibleChanged: if (visible && Appearance.animations) arrive.restart()
                 NumberAnimation { id: arrive; target: lift; property: "y"; from: 42; to: 0; duration: 310; easing.type: Easing.OutQuart }
@@ -711,7 +734,7 @@ ShellRoot {
                         required property var modelData
                         required property int index
                         width: (1744 - (root.tileColumns - 1) * parent.spacing) / root.tileColumns
-                        height: root.compact ? 182 : 190
+                        height: parent.fourRows ? 148 : root.compact ? 182 : 190
                         readonly property bool launcher: ["apps", "edit", "pick"].includes(root.page)
                         surface: launcher ? "#ee1b1d26" : "#00162334"
                         base: launcher ? "#f2111219" : "#00101926"
@@ -724,14 +747,14 @@ ShellRoot {
                         highlighted: root.row === 1 && root.selected === index
                         AppIcon {
                             x: launcher ? (parent.width - width) / 2 : 72 - width / 2
-                            y: launcher ? 56 - width / 2 : (parent.height - height) / 2
-                            width: branded ? 72 : 52
+                            y: launcher ? (parent.height < 160 ? 39 : 56) - width / 2 : (parent.height - height) / 2
+                            width: branded && parent.height >= 160 ? 72 : 52
                             name: modelData.icon ?? modelData.action
                             tint: highlighted ? "white" : modelData.accent ?? Appearance.accent
                         }
                         Column {
                             x: launcher ? 18 : 138; width: parent.width - x - 18
-                            y: launcher ? 100 : (parent.height - height) / 2
+                            y: launcher ? (parent.height < 160 ? 70 : 100) : (parent.height - height) / 2
                             spacing: 3
                             Label { horizontalAlignment: launcher ? Text.AlignHCenter : Text.AlignLeft; width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 24; text: modelData.title; font.pixelSize: Appearance.px(launcher ? 29 : 33); font.weight: Font.DemiBold }
                             Label { horizontalAlignment: launcher ? Text.AlignHCenter : Text.AlignLeft; width: parent.width; text: modelData.detail; font.pixelSize: Appearance.px(23); color: Appearance.muted }

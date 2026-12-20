@@ -278,7 +278,7 @@ FocusScope {
         SecretKeyboard {
             id: passwordBoard
             field: password
-            wifi: true
+            extended: true
             visible: view.typingPassword
             onFinished: {
                 view.typingPassword = false

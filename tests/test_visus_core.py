@@ -358,6 +358,29 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.core.handle("input.key", {"key": "F12"}, False)
 
+    async def test_browser_blocks_phone_and_does_not_redirect_menu_arrows(self):
+        with self.assertRaises(web.HTTPForbidden):
+            await self.core.handle("app.launch", {"id": "browser"}, False)
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as send:
+            await self.core.handle("app.launch", {"id": "browser"}, True)
+            self.assertTrue((await self.core.snapshot())["fullBrowser"])
+            for name, data in [("input.key", {"key": "Return"}), ("input.text", {"text": "dummy"}),
+                               ("handset.browser", {"key": "Down"}), ("input.pointer", {"click": True}),
+                               ("overlay.show", {"text": "dummy"}), ("app.home", {})]:
+                with self.assertRaises(web.HTTPForbidden):
+                    await self.core.handle(name, data, False)
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            self.assertEqual(self.core.handset.buttons[0], "address")
+            await self.core.handle("handset.browser", {"key": "Down"}, True)
+            send.assert_not_awaited()
+            await self.menu_choice("Scroll down")
+            send.assert_awaited_once_with("wtype", "-s", "65", "-k", "Page_Down", "-s", "20")
+            await self.core.handle("handset.press", {"button": "back"}, True)
+            send.assert_awaited_with("wtype", "-s", "65", "-M", "alt", "-k", "Left", "-s", "20")
+            await self.core.handle("app.home", {}, True)
+            self.assertFalse((await self.core.snapshot())["fullBrowser"])
+
     async def test_spotify_signin_is_local_and_never_parked(self):
         with self.assertRaises(web.HTTPForbidden):
             await self.core.handle("app.spotifySignIn", {}, False)
@@ -373,6 +396,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             for label, args in [("Next field", []), ("Previous field", ["-M", "shift"])]:
                 await self.core.handle("handset.press", {"button": "menu"}, True)
                 self.assertNotIn("keyboard", self.core.handset.buttons)
+                self.assertNotIn("address", self.core.handset.buttons)
+                self.assertIn("field", self.core.handset.buttons)
                 self.assertIn("pointer", self.core.handset.buttons)
                 await self.menu_choice(label)
                 run.assert_awaited_with("wtype", "-s", "150", *args, "-k", "Tab", "-s", "20")
