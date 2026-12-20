@@ -119,10 +119,19 @@ class Handset:
     async def browser_key(self, key):
         apps = self.core.media.apps
         layer = self.core.overlay("status", {})["overlay"]
-        if not apps.full_browser or (layer and layer["focus"]):
+        if not apps.full_browser:
             return False
+        if layer and layer["focus"]:
+            # The compositor can still have Escape bound while the menu
+            # takes focus. Cancel only this prompt and discard any draft.
+            if key in ("Back", "Escape") and layer["id"] == self.menu_id:
+                self.core.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
+                return True
+            return False
+        # History can be empty or trap the user in redirects. Back must
+        # always reach Visus without depending on the page or focused tab.
         action = {"Up": "backtab", "Down": "tab", "Right": "field", "Left": "history",
-                  "Back": "history", "Escape": "history"}.get(key)
+                  "Back": "home", "Escape": "home"}.get(key)
         if not action:
             return False
         self.menu_browser = apps.process

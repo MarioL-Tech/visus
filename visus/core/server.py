@@ -199,7 +199,7 @@ class Core:
             self.publish_active()
             if action in ("app.spotifySignIn", "app.chromeSignIn"):
                 self.overlay("show", {"type": "system", "duration": 8000, "title": CLIENTS[self.last_active][0] + " sign-in",
-                    "text": "↑ ↓ Focus · → Keyboard · OK Activate · Back Previous page · Menu Pointer · Home Close"})
+                    "text": "↑ ↓ Focus · → Keyboard · OK Activate · ← History · Menu Controls · Back or Home Exit"})
             elif action == "app.launch" and self.last_active and self.last_active != "browser":
                 hint = "Home keeps music playing" if self.last_active == "spotify" else "Home to exit"
                 self.notify("media", CLIENTS[self.last_active][0] + "   ·   " + hint)

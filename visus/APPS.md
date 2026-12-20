@@ -19,7 +19,9 @@ into Spotify for playback.
   Never enter a secret in this draft.
 - **Down / Up** move forward or backward through Chrome's native tab order,
   including links and fields. **OK** activates the focused control.
-  **Left / Back** goes to the previous page. **Home** closes the session.
+  **Left** goes to the previous page. **Back** closes a Visus menu or
+  keyboard first. On the page, **Back** exits to Visus even with no
+  history. **Home** exits directly, including from the Visus keyboard.
 - **Right** or **Menu → Type in focused field** opens a local masked draft
   for the selected field. **#+=** shows punctuation. **Back** discards the
   draft. **Done** inserts it without pressing Enter. The keyboard times out
@@ -38,6 +40,9 @@ opening the keyboard. Cancel if a page changes or a prompt appears.
 Run `python3 -B tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
 swaymsg, Quickshell, wtype and google-chrome-stable. It uses disposable
 profiles, local fixtures and a Sway adapter for the Hyprland bindings.
+It exercises the wake helper, temporary binding failures, Back and Home
+with simulated keys. If arrows are unavailable on the TV, open Menu for
+Next field, Previous field, Toggle pointer or Close sign-in / Close browser.
 
 ### Prime Video, Disney+ and Joyn sign-in
 
@@ -139,8 +144,9 @@ shared device.
    control, use OK as before. Leave Fresh profile alone.
 3. Check that the address bar shows `https://accounts.spotify.com`.
    Use Down and Up to move focus and OK to activate **Continue with Google**.
-   Menu → Toggle pointer enables the air mouse. Back goes to the previous
-   page. Home closes sign-in without leaving Spotify playing.
+   Menu → Toggle pointer enables the air mouse. Left goes to the previous
+   page. Back from the page or Home closes sign-in and keeps the Spotify
+   profile. To return to the player, reopen Spotify from Visus.
 4. Only enter Google credentials on `https://accounts.google.com`. Verify
    the address and focused field. Press Right for the local masked keyboard
    described above or use a trusted physical keyboard. Address or search is

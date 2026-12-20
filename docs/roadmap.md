@@ -108,17 +108,52 @@ of test fixtures and screenshots.
   do not weaken Chrome sandbox or provider login protections.
 
 **20 December 2026 · Chrome controls, pending TV verification.** Mario
-confirmed that the G20S hold opens Spotify sign-in. Navigation inside
-Chrome was the next blocker. Both regular Chrome sessions now use native
-focus order (Down/Up), OK, Left/Back for history and Right for a masked
-local keyboard. Menu also offers scrolling, next tab and the pointer.
+confirmed that the G20S hold opens Spotify sign-in and later reported
+that navigation and exit failed. Full Chrome uses native focus order
+(Down/Up), OK, Left for history and Right for a masked local keyboard.
+Back cancels the Visus keyboard or menu first. Back on the page or Home
+returns to Visus. Menu also offers scrolling, next tab and the pointer.
 Spotify keeps its existing profile and physical approval. No debugging
 or page scripts are added. **Apps → Chrome Browser** has a separate
 persistent profile and local start page. Menu → Address or search is
 exclusive to this launcher. Done fills the address bar. OK is separate.
 The paired phone cannot operate either full Chrome session.
 
-- **Local checks.** In both copies, `tests/visus-browser.py` ran Chrome
+- **20 December 2026 · Exit and navigation follow-up.** Before the
+  change, simulated XF86Back on the initial page left sign-in running
+  because it only requested browser history. The old Home test called
+  Core directly. Simulating a failed compositor command also reproduced
+  loss of D-pad focus movement. The dashboard had cached the requested
+  state before it knew the outcome. Neither finding identifies the actual
+  cause on the NUC. No physical Home failure was reproduced locally.
+  - Full Chrome now exits through Core on Back from a page. Left keeps
+    history navigation. Home still closes the session even with a Visus
+    keyboard visible. The Chrome profile is preserved. The dashboard
+    checks for a successful exit and an explicit `ok` from Hyprland
+    before caching key state. It retries failures with bounded delays.
+    A private socket test showed that this hyprctl can exit zero on an
+    error reply. Menu provides native field controls and an exit option.
+  - **Local validation.** Both copies passed 16 focused Python tests and
+    `tests/visus-browser.py` with Chrome 150, private Sway, simulated
+    consumer keys and the real wake script. Dummy pages covered failed
+    enable and disable recovery, focus, OK, masked entry, Left history,
+    Back exit, reopening Spotify through Settings with simulated F12,
+    Home and a preserved dummy profile marker. Prime Video used Home
+    with the keyboard open. The separate Apps launcher used Menu,
+    address review, explicit OK and XF86HomePage. No real account access.
+    The host wake IPC test and offline NUC build passed. Packaged QML,
+    Core files, wake helper path and Lua config matched the sources.
+    Hyprland config parsing and stubbed Lua dispatch passed. The nested
+    Hyprland backend could not start locally, so actual Hyprland key
+    delivery and the physical receiver remain unverified for this fix.
+  - **Remaining TV checks after authorized activation.** Start Spotify
+    sign-in from Settings with the G20S. Without entering credentials,
+    check focus in both directions, Right, Back to discard, then Back
+    from the first page. Reopen, try Home with the keyboard open, and
+    repeat with Apps → Chrome Browser. If stuck, try Menu → Close sign-in
+    or Close browser. Record only whether the menu opens and which
+    actions respond. Do not collect URLs, page content or typed values.
+- **Earlier local checks.** In both copies, `tests/visus-browser.py` ran Chrome
   150 in private Sway with temporary profiles and simulated keys. A
   dummy form replaced Spotify before launch. Verified focus in both
   directions, discard, masked insertion, separate OK, history Back,

@@ -116,17 +116,46 @@ ShellRoot {
         readonly property bool wanted: root.online && root.fullBrowser && !overlays.interactive
         // Reset stale compositor bindings after a dashboard reconnect.
         property var enabledKeys: null
+        property bool requested: false
+        // hyprctl can exit zero even for an eval error. The Lua backend
+        // replies "ok" only after a successful evaluation.
+        stdout: StdioCollector { id: browserReply }
         Component.onCompleted: Qt.callLater(apply)
         function apply() {
             if (running || enabledKeys === wanted) return
-            enabledKeys = wanted
-            command = ["hyprctl", "eval", "visusBrowserKeys(" + enabledKeys + ")"]
+            requested = wanted
+            command = ["hyprctl", "eval", "visusBrowserKeys(" + requested + ")"]
             running = true
         }
-        onWantedChanged: apply()
+        onWantedChanged: {
+            browserRetry.stop()
+            browserRetry.interval = 200
+            apply()
+        }
         onExited: (code, status) => {
-            if ((code !== 0 || status !== 0) && wanted) root.message = "Use Menu for Chrome controls"
-            Qt.callLater(apply)
+            // A failed command can leave either Chrome or an overlay without
+            // arrows. Retry the current preference, never a stale request.
+            if (code === 0 && status === 0 && browserReply.text.trim() === "ok") {
+                enabledKeys = requested
+                browserRetry.stop()
+                browserRetry.interval = 200
+                Qt.callLater(apply)
+            } else {
+                enabledKeys = null
+                if (requested !== wanted) Qt.callLater(apply)
+                else if (browserRetry.interval <= 3200) browserRetry.restart()
+                else if (wanted) root.send("notification.show", {
+                    text: "Chrome keys unavailable · Menu for field controls · Home to exit"
+                })
+            }
+        }
+    }
+    Timer {
+        id: browserRetry
+        interval: 200
+        onTriggered: {
+            interval *= 2
+            browserKeys.apply()
         }
     }
     property int spotifyPid: 0

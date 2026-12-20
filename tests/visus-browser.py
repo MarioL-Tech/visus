@@ -33,6 +33,14 @@ async def browser(tv):
         [sys.executable, "-I", "-B", str(CORE.parent / "browser_input.py")]) + ' "$@"')
     for key in ("Up", "Down", "Left", "Right", "Escape"):
         script("key-" + key, "exec " + shlex.join(["visusctl", "handset.browser", json.dumps({"key": key})]))
+    # Run the production wake guard and local CLI, including consumer
+    # keys. Only the bindings are translated to the private compositor.
+    script("visus-wake-key", "exec " + shlex.join(
+        ["env", "VISUS_SHELL=" + str(DASHBOARD / "shell.qml"), "bash", "-eu", str(DASHBOARD.parent / "wake-key.sh")]) + ' "$@"')
+    for key, action in [("Home", "home"), ("XF86HomePage", "home"), ("XF86Select", "ok"),
+                        ("XF86Back", "back"), ("Menu", "menu")]:
+        subprocess.run(["swaymsg", "bindsym", key, "exec", "visus-wake-key", action],
+                       env=tv.env, check=True, stdout=subprocess.DEVNULL)
     # Translate only the compositor calls into Sway equivalents. All bindings
     # run inside the private seat. Read only the dummy fixture title.
     adapter = tv.root / "adapter.py"
@@ -42,9 +50,23 @@ def sway(*args):
     return json.loads(subprocess.check_output(['swaymsg', '-r', *args]))
 if sys.argv[1] == 'eval':
     enable = sys.argv[2] == 'visusBrowserKeys(true)'
+    import os
+    marker = os.path.join(os.environ['HOME'], 'fail-first-enable')
+    if enable and os.path.exists(marker):
+        os.unlink(marker)
+        sys.exit(1)
+    marker = os.path.join(os.environ['HOME'], 'fail-first-disable')
+    if not enable and os.path.exists(marker):
+        os.unlink(marker)
+        open(marker + '.pending', 'w').close()
+        print("error: simulated failure")
+        sys.exit(0)
     for key in ('Up', 'Down', 'Left', 'Right', 'Escape'):
         sway('bindsym '+key+' exec key-'+key
              if enable else 'unbindsym '+key)
+    if not enable and os.path.exists(marker + '.pending'):
+        os.unlink(marker + '.pending')
+    print('ok')
 else:
     def windows(tree):
         if tree.get('pid'):
@@ -98,6 +120,10 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await tv.keys(*buttons)
             await asyncio.sleep(.45)
         try:
+            marker = apps.chrome / "spotify" / "fixture"
+            marker.parent.mkdir(parents=True)
+            marker.write_text("unchanged")
+            (tv.root / "fail-first-enable").touch()
             await core.handle("app.spotifySignIn", {}, True)
             await tv.wait_for(lambda: title("first"))
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
@@ -112,25 +138,52 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await keys("Up")
             assert title("first"), "reverse focus"
             await keys("Down")
+            (tv.root / "fail-first-disable").touch()
             await keys("Right")
             assert core.handset.buttons == ["field"]
-            await keys("Return", "Escape")
+            assert not (tv.root / "fail-first-disable").exists()
+            assert not (tv.root / "fail-first-enable").exists()
+            await tv.wait_for(lambda: not (tv.root / "fail-first-disable.pending").exists())
+            await keys("Return", "XF86Back")
             assert title("second") and not core.overlays.current, "cancel"
             await keys("Right")
             await keys("Return", "Down", "Down", "Down", *(["Right"] * 5), "Return")
             assert title("inserted"), "masked dummy insertion"
             await keys("Down")
             assert title("button"), "focus button"
-            await keys("Return")
+            await keys("XF86Select")
             assert title("next-page"), "explicit activation"
-            await keys("Escape")
+            await keys("Left")
             assert title("first") or title("button"), "history back"
-            print("Chrome focus, cancel, masked dummy insertion, OK and Back passed")
-            await core.handle("app.home", {}, True)
-            assert not apps.active
+            await keys("XF86Back")
+            await tv.wait_for(lambda: not apps.active)
+            assert not core.media.spotify_pid and (apps.chrome / "spotify").is_dir()
+            print("Chrome focus recovery, cancel, masked insertion, consumer OK, history and Back exit passed")
             seat.terminate()
             seat.wait(timeout=3)
             await asyncio.sleep(.6)
+            # Reopen through the actual Settings dialog. Force the local
+            # confirmation path without enabling a real phone listener.
+            core.remote_enabled = True
+            core.emit("snapshot", private=True, remoteEnabled=True)
+            core.emit("navigate", private=True, page="settings")
+            await asyncio.sleep(.4)
+            await keys("Down", "Right", "Return")
+            await keys(*(["Down"] * 6), "Return", "Right")
+            await keys("F12")
+            await tv.wait_for(lambda: title("first"))
+            assert apps.signing_in and apps.active == "spotify"
+            seat = tv.start("wtype", "-s", "120000")
+            await asyncio.sleep(.5)
+            await keys("Down")
+            assert title("second")
+            await keys("Home")
+            await tv.wait_for(lambda: not apps.active)
+            assert not core.media.spotify_pid and marker.read_text() == "unchanged"
+            seat.terminate()
+            seat.wait(timeout=3)
+            await asyncio.sleep(.6)
+            print("Settings → Spotify sign-in, D-pad, Home and profile marker passed")
             await core.handle("app.chromeSignIn", {"id": "prime"}, True)
             await tv.wait_for(lambda: title("first"))
             seat = tv.start("wtype", "-s", "120000")
@@ -140,8 +193,11 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await keys("Right")
             await keys("Return", "Down", "Down", "Down", *(["Right"] * 5), "Return")
             assert title("inserted"), "Prime Video profile masked dummy insertion"
-            await core.handle("app.home", {}, True)
-            assert not apps.active and not apps.full_browser
+            await keys("Right")
+            assert core.overlays.current and core.handset.buttons == ["field"]
+            await keys("Home")
+            await tv.wait_for(lambda: not apps.active)
+            assert not core.overlays.current and not apps.full_browser
             seat.terminate()
             seat.wait(timeout=3)
             await asyncio.sleep(.6)
@@ -153,8 +209,9 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await tv.wait_for(lambda: title("Visus Browser"))
             await asyncio.sleep(.7)
             assert apps.active == "browser" and not apps.signing_in
+            assert not (apps.chrome / "browser" / "fixture").exists()
             tv.start("wtype", "-s", "120000")
-            await core.handle("handset.press", {"button": "menu"}, True)
+            await keys("Menu")
             await asyncio.sleep(.7)
             await keys("Return")
             await tv.wait_for(lambda: core.handset.buttons == ["address"])
@@ -184,8 +241,8 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             assert title("Visus Browser"), "address submitted before OK"
             await keys("Return")
             await tv.wait_for(lambda: title("about:blank"))
-            await core.handle("app.home", {}, True)
-            assert not apps.active
+            await keys("XF86HomePage")
+            await tv.wait_for(lambda: not apps.active)
             print("Apps launcher, Chrome address review, explicit OK and Home passed")
         finally:
             await core.media.home()
