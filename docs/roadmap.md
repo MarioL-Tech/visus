@@ -238,6 +238,34 @@ The paired phone cannot operate either full Chrome session.
     No live choices were made. Embedded and external prompts still use
     provider controls. This does not establish the cause of the original
     Spotify keyboard report or Google's rejection.
+  - **20 December 2026 · Preferences and remote focus.** Reproduced a
+    focus trap in a dummy page. OK stayed on the original banner's
+    Preferences button after a separate cookie dialog appeared. The
+    previous test stopped before opening the panel. Recognized modal
+    prompts now take priority. Up/Down reveals clipped choices within
+    a scrollable panel and checks visibility again before focusing.
+    Recognized hosts with an open shadow root can show the focus ring
+    on the actual control. YouTube retains native input. Jellyfin and
+    the origin restrictions are unchanged.
+  - **Offline evidence in both copies.** Electron 42.5.1 under Xvfb
+    passed `tests/visus-navigation.cjs`. In-memory Netflix, Prime Video,
+    Disney+, Joyn, Spotify player and Spotify Accounts fixtures covered
+    explicit Reject, Accept and Preferences, a panel with all controls
+    initially below view, scrolling both ways, checkbox and Save. Entry,
+    repeated OK and untrusted Enter left the checkbox untouched. An
+    open shadow fixture covered focus and all three choices. Private
+    Sway with Core and Quickshell passed `tests/visus-keyboard.py` with
+    Menu forward/back and separate OK on each dummy choice in a sandboxed
+    iframe. Python tests `test_web_menu_native_focus_never_submits` and
+    `test_navigation_only_attaches_to_the_provider_tab` passed. Offline
+    Visus NUC build passed. Packaged `core/consent.js` matched source.
+  - **Public guest checks.** In disposable Electron sessions arrows
+    reached Preferences, Reject and Accept on Netflix and Spotify. No
+    live OK, click, account or consent change. The final check saw no
+    matching visible banner on Prime Video, Joyn or YouTube TV. Disney+
+    returned `ERR_ABORTED`. Real provider preference panels, closed
+    shadow roots, embedded prompts and G20S key delivery remain unverified.
+    The local reproduction does not establish a common TV cause.
   - **Pending on Visus.** Test each app when its prompt occurs naturally.
     Check focus on both choices without resetting cookies, then use OK
     only for the desired choice. For inaccessible controls try the native

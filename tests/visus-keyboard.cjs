@@ -7,7 +7,7 @@ app.whenReady().then(async () => {
     const win = new BrowserWindow({fullscreen: true, webPreferences: {sandbox: true}});
     await win.loadURL('data:text/html,' + encodeURIComponent(`
         <input type="search" autofocus>
-        <iframe sandbox="allow-scripts" srcdoc="<button id='reject'>Reject</button><button id='accept'>Accept</button>
+        <iframe sandbox="allow-scripts" srcdoc="<button id='reject'>Reject</button><button id='accept'>Accept</button><button id='prefs'>Preferences</button>
             <script>
                 setInterval(() => { if (document.activeElement?.id) parent.postMessage('focus-' + document.activeElement.id, '*'); }, 60);
                 document.onclick = e => parent.postMessage('click-' + e.target.id, '*');
@@ -17,7 +17,7 @@ app.whenReady().then(async () => {
         const field = document.querySelector("input");
         window.frameStatus = "";
         window.onmessage = event => {
-            if (event.source === frames[0] && !window.frameStatus.startsWith("click-"))
+            if (event.source === frames[0] && window.frameStatus !== event.data.replace(/^focus-/, "click-"))
                 window.frameStatus = event.data;
         };
         field.focus();

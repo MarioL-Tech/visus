@@ -378,7 +378,7 @@ app.whenReady().then(async () => {
         await js(`document.body.innerHTML = '<button id="outside">Behind</button>';
             document.querySelector("#outside").focus();
             window.actions = [];
-            document.addEventListener("click", e => window.actions.push(e.target.id));`);
+            document.addEventListener("click", e => window.actions.push(e.composedPath()[0].id));`);
         const adapter = host === "accounts.spotify.com" ? consent + "\n" + login :
             host === "open.spotify.com" ? script + "\n" + spotify : script;
         await page.executeJavaScriptInIsolatedWorld(42, [{code:adapter}]);
@@ -400,9 +400,50 @@ app.whenReady().then(async () => {
         assert.deepEqual(await js("window.actions"), ["reject","accept"]);
         await typeKeys("prefs", "ArrowDown", "Enter");
         assert.deepEqual(await js("window.actions"), ["reject","accept","prefs"]);
+        // A preferences panel can open while the original banner remains
+        // visible. Never activate a background choice or a clipped button.
+        await js(`document.body.insertAdjacentHTML("beforeend",
+            '<section role="dialog" aria-modal="true" aria-label="Cookie preferences" ' +
+            'style="position:fixed;top:20px;left:40px;height:90px;overflow:auto;width:260px">' +
+            '<div style="height:140px"></div><input type="checkbox" id="optional"><div style="height:180px"></div>' +
+            '<button id="save">Save preferences</button></section>')`);
+        await typeKeys("optional", "Enter");
+        assert.deepEqual(await js("window.actions"), ["reject","accept","prefs"]);
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {
+            type:"keyDown", key:"Enter", code:"Enter", windowsVirtualKeyCode:13, autoRepeat:true, text:"\r"
+        });
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {
+            type:"keyUp", key:"Enter", code:"Enter", windowsVirtualKeyCode:13
+        });
+        await key("Enter", "optional");
+        assert(!await js('document.querySelector("#optional").checked'));
+        await typeKeys("optional", "Enter");
+        assert(await js('document.querySelector("#optional").checked'));
+        await typeKeys("save", "ArrowDown");
+        await typeKeys("optional", "ArrowUp");
+        await typeKeys("save", "ArrowDown", "Enter");
+        assert.deepEqual(await js("window.actions"), ["reject","accept","prefs","optional","save"]);
         page.debugger.detach();
     }
     console.log("Offline consent: focus containment, explicit Reject, Accept and Preferences passed");
+    await js(`document.body.innerHTML = '<button id="behind">Behind</button><div id="usercentrics-root"></div>';
+        document.querySelector("#behind").focus();
+        window.actions = [];
+        window.panel = document.querySelector("#usercentrics-root").attachShadow({mode:"open"});
+        panel.innerHTML = '<button id="no">Reject</button><button id="yes">Accept</button><button id="settings">Preferences</button>';
+        true`);
+    page.debugger.attach();
+    for (const [direction, choice] of [["Enter","no"],["ArrowRight","yes"],
+            ["ArrowRight","settings"],["ArrowLeft","yes"],["ArrowLeft","no"]]) {
+        await typeKeys("usercentrics-root", direction);
+        assert.equal(await js("panel.activeElement.id"), choice);
+        assert(await js('panel.activeElement.hasAttribute("data-visus-consent-focus")'));
+        assert.deepEqual(await js("window.actions"), []);
+    }
+    await typeKeys("usercentrics-root", "Enter", "ArrowRight", "Enter", "ArrowRight", "Enter");
+    assert.deepEqual(await js("window.actions"), ["no","yes","settings"]);
+    page.debugger.detach();
+    console.log("Consent preferences, scrolling and open shadow controls passed");
     // Synthetic provider pages: one fully visible card, a clipped neighbour,
     // an unrelated row below and a dynamic details dialog.
     page.session.protocol.unhandle("https");

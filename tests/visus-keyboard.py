@@ -59,14 +59,18 @@ async def keyboard(tv):
             await check("reopened")
             print("Search keyboard cancellation, UTF-8 insertion and reopening passed")
             # Move into an opaque embedded prompt, then back one field.
-            for action, choice in [("tab", "reject"), ("tab", "accept"), ("backtab", "reject")]:
+            for action, choice, activate in [
+                ("tab", "reject", False), ("tab", "accept", False), ("backtab", "reject", True),
+                ("tab", "accept", True), ("tab", "prefs", True),
+            ]:
                 await core.handle("handset.press", {"button": "menu"}, True)
                 await asyncio.sleep(.45)
                 await tv.keys(*(["Down"] * core.handset.buttons.index(action)), "Return")
                 await check("focus-" + choice)
-            await tv.keys("Return")
-            await check("click-reject")
-            print("Embedded dummy consent: Menu focus forward/back and separate OK passed")
+                if activate:
+                    await tv.keys("Return")
+                    await check("click-" + choice)
+            print("Embedded dummy consent: Menu forward/back, Reject, Accept and Preferences passed")
         finally:
             await runner.cleanup()
 

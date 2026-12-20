@@ -63,6 +63,19 @@ offers one. Home closes Chrome. Open the service normally to check the
 session. Each service reuses its own profile. Anyone using the TV may
 retain access. Avoid saving passwords or enabling sync.
 
+### Cookie prompts
+
+On recognized banners use the arrows to highlight the provider's control.
+If focus is outside the banner, OK moves into it. Check the highlighted
+choice before pressing OK to activate it. In Preferences, Up/Down can
+reveal more controls inside a scrollable panel. Visus does not choose
+or save settings for you.
+
+For YouTube, embedded dialogs and other prompts that handle their own
+keys, try **Menu → Next field** or **Previous field** to move one step,
+then OK on the desired choice. **Menu → Toggle pointer** is available
+if the site does not support keyboard focus.
+
 ### Netflix, Prime Video, Disney+ and Joyn
 
 On recognized catalog grids Visus selects one link per poster and keeps
