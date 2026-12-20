@@ -241,7 +241,7 @@ For Jellyfin, test an existing signed-in profile as well as a fresh setup. A wor
 
 Focus a search field first, then open **Menu → Search keyboard**. Use arrows and OK to compose text, choose **Type** to insert it, then press OK separately if needed. Back cancels. Home exits the app. The keyboard times out after two minutes. Text is visible on the TV and goes to the focused control, so never use it for credentials. The local-only `handset.type` command reads JSON on stdin and checks the overlay and browser process before typing.
 
-Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), wtype and Electron available. It drives the dashboard with simulated keys in a private Wayland session and checks cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
+Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), grim, wtype and Electron available. It drives the Menu and OK helper in a private Wayland session and checks the rendered Q key, cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
 
 ## Playback limitations and checks on the NUC
 

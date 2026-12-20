@@ -3,6 +3,7 @@ import asyncio
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 from unittest.mock import patch
 
@@ -30,12 +31,27 @@ async def keyboard(tv):
         core.media.apps.process = browser
         core.media.apps.current = "joyn"  # Exercise the web-player menu without contacting a provider.
 
+        async def remote(button):
+            # Exercise the helper used by the physical Menu and Select bindings.
+            proc = await asyncio.create_subprocess_exec(
+                "bash", "-eu", str(DASHBOARD.parent / "wake-key.sh"), button,
+                cwd=tv.root, env=dict(tv.env, VISUS_SHELL=str(DASHBOARD / "shell.qml")),
+                stdout=asyncio.subprocess.DEVNULL)
+            assert await proc.wait() == 0
+
+        def board_visible():
+            # Sample only the initial Q key on the private 1920x1080 output.
+            # Core can report an open keyboard even when no key is painted.
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,670 4x4", "-"], env=tv.env)
+            return ppm.endswith(bytes.fromhex("83f7d1") * 16)
+
         async def open_board():
-            await core.handle("handset.press", {"button": "menu"}, True)
+            await remote("menu")
             await asyncio.sleep(.45)
-            await tv.keys("Down", "Down", "Down", "Return")
+            await tv.keys(*(["Down"] * core.handset.buttons.index("keyboard")))
+            await remote("ok")
             await tv.wait_for(lambda: core.handset.buttons == ["type"] and core.overlays.current)
-            await asyncio.sleep(.3)
+            await tv.wait_for(board_visible)
 
         async def check(state):
             await tv.wait_for(lambda: core.overlays.current is None)

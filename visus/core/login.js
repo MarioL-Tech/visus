@@ -91,7 +91,10 @@
         `;
         panel = document.createElement("div");
         root.append(style, "OK · Type     /     Back or Done · Close keyboard", panel);
-        document.body.append(host);
+        // A transformed Spotify body makes fixed children relative to the
+        // full page. Keep the keyboard anchored to the viewport instead.
+        const mount = netflix ? document.body : document.documentElement;
+        mount.append(host);
         promptChanges.observe(document.body, {subtree:true, attributes:true,
             attributeFilter:["style","class","open","aria-modal"]});
         document.addEventListener("transitionend", checkPrompt, true);

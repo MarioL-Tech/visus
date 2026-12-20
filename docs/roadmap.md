@@ -15,6 +15,48 @@ of test fixtures and screenshots.
 
 ## Reported regressions
 
+- [ ] **Current priority: restore the display/on-screen keyboard.** Mario
+  reports it still does not appear and says it worked before. Fix only this
+  regression first. Identify the exact keyboard entry path and reproduce
+  why the overlay is not shown. Keep the software keyboard visible and
+  usable with the remote; do not broaden into browser, login, pairing,
+  cookie or navigation work. Add the smallest focused regression test,
+  run it and the NUC build, and record what still needs real-TV testing.
+  - **20 December 2026 · Display check, unresolved.** Traced Menu →
+    Search keyboard through `wake-key.sh`, Core's `Handset.keyboard()`,
+    `Overlays.qml` and `SearchKeyboard.qml`. Both copies passed
+    `tests/visus-keyboard.py` with private 1920×1080 Sway, Quickshell,
+    Core and a fullscreen offline Electron fixture. The test now invokes
+    the Menu and OK helper and samples the highlighted Q key with grim
+    on each opening. Back, insertion and reopening passed. In a separate
+    temporary copy, deliberately hiding the board failed the pixel check
+    despite Core reporting it open. The offline NUC build passed.
+    This search overlay is separate from the reported Spotify login keyboard.
+  - **20 December 2026 · Spotify login keyboard display.** The normal
+    Spotify player loads `core/login.js` on Spotify Accounts. On a dummy
+    login page with a transformed body 220% of the viewport height, OK
+    created the keyboard below the screen. The previous existence check
+    passed. The new bounds and hit test failed before the fix. Spotify
+    now mounts the keyboard outside the body so it stays anchored to the
+    viewport. No change to Netflix, Google, standalone Chrome or input
+    handling.
+  - **Local evidence.** Both copies passed `tests/visus-navigation.cjs`
+    under Electron 42.5.1 and Xvfb, including two opens, visible bounds,
+    hit testing, selected-key pixels and Escape. Both provider scope tests
+    passed in each copy. In a separate private 1920×1080 Sway probe using
+    the managed script, Core, the wake helper and offline Spotify pages,
+    simulated OK → Back → OK yielded 0 / 0 / 0 selected-key pixels before
+    and 8,714 / 0 / 8,714 after the fix on that layout. The offline NUC
+    build passed and the packaged script matched both copies.
+  - **TV report still open.** A disposable Electron check of Spotify's
+    empty public Accounts page showed no body transform and already
+    displayed the keyboard before this fix. The field click also worked
+    afterward. No credentials entered or submitted. The fixture establishes
+    a display bug, not its occurrence on Mario's TV. After authorized
+    activation, check normal Spotify → Log in → empty email field with
+    G20S OK, Back and OK again. Verify a visible selected key each time
+    it opens. The separate Chrome keyboard uses Right. No device test yet.
+
 - [x] **20 December 2026 · Physical G20S OK wake confirmed on Visus.**
   Mario saw the screensaver disappear when he tapped OK during the
   live diagnostic. The same tap produced a KEY_SELECT press and release

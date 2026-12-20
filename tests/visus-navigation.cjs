@@ -308,6 +308,32 @@ app.whenReady().then(async () => {
     await clickUsername();
     assert(await board(), "Air mouse click should open the keyboard");
     await typeKeys("username", "Escape");
+    // A transformed page body can position fixed children below the viewport.
+    // Test the painted selection, not just the presence of the keyboard host.
+    await js('document.body.style.cssText = "transform:translateZ(0);min-height:220vh"');
+    for (let attempt = 0; attempt < 2; attempt++) {
+        await typeKeys("username", "Enter");
+        assert(await board());
+        const visibleBoard = await js(`(() => {
+            const el = document.getElementById("visus-login-keyboard");
+            const r = el.getBoundingClientRect();
+            return r.top >= 0 && r.bottom <= innerHeight && r.height > innerHeight / 3 &&
+                document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+        })()`);
+        assert(visibleBoard, "Spotify keyboard must be on screen and unobscured");
+        // Compositing can lag behind layout. Sample only the offline fixture.
+        const selection = Buffer.from([0xff, 0xec, 0xbc, 0xff]); // #bcecff in BGRA
+        let painted = false;
+        for (let frame = 0; frame < 10 && !painted; frame++) {
+            await js("new Promise(r => requestAnimationFrame(() => r(true)))");
+            painted = (await page.capturePage()).toBitmap().includes(selection);
+        }
+        assert(painted, "Selected key must be painted");
+        await typeKeys("username", "Escape");
+        assert(!await board());
+    }
+    await js('document.body.removeAttribute("style")');
+    console.log("Spotify keyboard displayed, closed and reopened on a transformed page");
     await js(`document.querySelector("form").innerHTML =
         '<input type="text" autocomplete="email" id="email"><button>Continue</button>'`);
     await typeKeys("email", "Enter");
