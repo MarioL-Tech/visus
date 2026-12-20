@@ -93,7 +93,7 @@ echo "$1 $2" >> calls""",
         calls.write_text("")
 
     await test(SimpleNamespace(env=env, calls=calls, event=event, keys=keys, expect=expect,
-                               reconnect=reconnect, wait_for=wait_for, stack=stack))
+                               reconnect=reconnect, wait_for=wait_for, start=start, stack=stack))
 
 
 def run(test, replies=""):

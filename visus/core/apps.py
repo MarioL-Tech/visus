@@ -24,6 +24,11 @@ CLIENTS = {
 }
 
 
+# Start at the official homepages so providers generate their own sign-in
+# links and state. Never accept a redirect URL from the caller.
+CHROME_SIGNIN = ("prime", "disney", "joyn")
+
+
 def original_player(data):
     if "original" not in data:
         return False
@@ -140,7 +145,7 @@ class Apps:
 
     @property
     def signing_in(self):
-        return self.active == "spotify" and self._signin
+        return bool(self.active) and self._signin
 
     @property
     def full_browser(self):
@@ -293,7 +298,7 @@ class Apps:
             elif signin:
                 # The user checks the address bar and operates Chrome directly.
                 # Never attach DevTools, read redirects or transfer cookies.
-                command.append("https://accounts.spotify.com/en/login")
+                command.append("https://accounts.spotify.com/en/login" if app == "spotify" else CLIENTS[app][1])
             else:
                 command.extend(["--enable-features=AcceleratedVideoDecodeLinuxGL",
                                 "--hide-crash-restore-bubble", "--kiosk", "--app=" + CLIENTS[app][1]])
@@ -322,10 +327,14 @@ class Apps:
                 raise ValueError("Unexpected browser arguments")
             if action == "launch":
                 await self._launch(app, original_player(data))
-            elif action == "spotifySignIn":
-                if data or self.active:
+            elif action in ("spotifySignIn", "chromeSignIn"):
+                if action == "spotifySignIn" and not data:
+                    app = "spotify"
+                elif action != "chromeSignIn" or set(data) != {"id"} or app not in CHROME_SIGNIN:
+                    raise ValueError("Invalid sign-in request")
+                if self.active:
                     raise ValueError("Close the current app before signing in")
-                await self._launch("spotify", signin=True)
+                await self._launch(app, signin=True)
             elif action == "home":
                 await self._stop()
             elif action == "server":

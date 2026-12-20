@@ -26,9 +26,9 @@ into Spotify for playback.
   after two minutes. Selected keys are visible to people nearby.
 - **Menu** also provides scrolling, next tab, previous/next field and the
   air mouse toggle. Use the pointer when a site lacks keyboard focus.
-  The phone cannot control either full Chrome session.
+  The phone cannot control full Chrome sessions.
 
-Both regular Chrome sessions keep the address bar and use native Wayland
+All regular Chrome sessions keep the address bar and use native Wayland
 input. No Visus page script or debugging connection is installed. The
 dashboard passes a draft to a short-lived local helper over stdin. It
 checks the foreground Chrome process and window before typing. This cannot
@@ -38,6 +38,21 @@ opening the keyboard. Cancel if a page changes or a prompt appears.
 Run `python3 -B tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
 swaymsg, Quickshell, wtype and google-chrome-stable. It uses disposable
 profiles, local fixtures and a Sway adapter for the Hyprland bindings.
+
+### Prime Video, Disney+ and Joyn sign-in
+
+Close any active player, including background music. Choose **Settings →
+Applications → the service → Sign in with Chrome**. When phone control
+is enabled, tap OK, release and wait for the prompt. Hold physical G20S
+OK for 2–6 seconds and release. Back cancels.
+
+Choose Sign in on the official homepage. Use the Chrome controls above,
+including Right for the masked keyboard. Verify the address and focused
+field before typing. Stop at warnings or unfamiliar redirects. Follow
+provider challenges directly. Only use a TV code if the official app
+offers one. Home closes Chrome. Open the service normally to check the
+session. Each service reuses its own profile. Anyone using the TV may
+retain access. Avoid saving passwords or enabling sync.
 
 ### Netflix, Prime Video, Disney+ and Joyn
 
@@ -96,7 +111,8 @@ outline. Use Up/Down to switch fields or buttons and OK on a field to
 open the on-screen keyboard. If the page loses focus, OK on the page
 background returns to the first visible login field and opens the keyboard.
 In pointer mode, click the field. Handle any consent prompt first.
-Open original, Sign in with Chrome and Google pages have no Visus keyboard.
+Open original and Google pages have no in-page keyboard. In the separate
+Chrome sign-in session use Right for the local masked keyboard.
 Choose letters with arrows and OK. Shift toggles capitals, #+= switches
 symbols, and Erase deletes a character. Done or Back closes the keyboard
 without undoing the edits. Press Down to highlight Continue and OK to

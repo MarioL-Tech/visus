@@ -12,7 +12,7 @@
         '[role=button],[role=checkbox],[role=switch]';
     const visible = el => !el.closest('[inert],[hidden],[aria-hidden=true]') &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
-    function choices() {
+    function choices(keyboard) {
         for (const root of document.querySelectorAll(containers)) {
             if (!visible(root)) continue;
             const items = [];
@@ -20,13 +20,18 @@
                 if (!visible(el) || el.matches(':disabled,[aria-disabled=true]') || el.querySelector(controls)) continue;
                 const r = el.getBoundingClientRect();
                 const x = r.left + r.width / 2, y = r.top + r.height / 2;
-                if (r.width < 3 || r.height < 3 || !el.contains(document.elementFromPoint(x, y))) continue;
+                if (r.width < 3 || r.height < 3) continue;
+                const hit = document.elementFromPoint(x, y);
+                if (!hit || (!el.contains(hit) && hit !== keyboard)) continue;
                 items.push({el, x, y, r});
             }
             if (items.length) return items;
         }
         return [];
     }
+    // A late banner may be behind the login keyboard. Let the isolated
+    // login adapter uncover it before normal hit testing and focus movement.
+    window.visusConsentPending = keyboard => choices(keyboard).length > 0;
     // Wayland virtual keyboards can detach after each key. Keep the ring
     // while the same element remains active, even if :focus stops matching.
     let marked;

@@ -146,10 +146,14 @@ ShellRoot {
         selected = spotifyPid || dock ? 0 : homeChoice
     }
     property bool saving: false
+    // Session-local wake diagnostics only. No button identity, text or timestamps.
+    property int saverExits: 0
+    property int ipcConsumed: 0
     // A held receiver button can arrive as many separate Return presses.
     // Wait for a quiet interval, even when idle resume preceded the key.
     function wakeSaver() {
         if (!saving && !wakeGuard.running) return false
+        if (saving) saverExits++
         wakeGuard.restart()
         saving = false
         return true
@@ -157,7 +161,17 @@ ShellRoot {
     // Local compositor shortcut. No navigation, approval or text injection.
     IpcHandler {
         target: "screensaver"
-        function wake(): bool { return root.wakeSaver() }
+        function status(): string {
+            return JSON.stringify({
+                saving: root.saving, visible: saverView.visible, dashboard: window.visible,
+                guard: wakeGuard.running, exits: root.saverExits, ipcConsumed: root.ipcConsumed
+            })
+        }
+        function wake(): bool {
+            if (!root.wakeSaver()) return false
+            root.ipcConsumed++
+            return true
+        }
     }
     property var photo: null
     readonly property bool canSave: home && !photo && !activeApp && !wireless.item && !pendingPower && !overlays.interactive
@@ -824,6 +838,7 @@ ShellRoot {
                 onWheel: wheel => { wheel.accepted = true }
             }
             AuroraSaver {
+                id: saverView
                 anchors.fill: parent; visible: root.saving; z: 10
                 now: root.now; player: root.music
                 onWake: root.wakeSaver()

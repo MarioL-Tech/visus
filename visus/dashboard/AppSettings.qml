@@ -13,9 +13,11 @@ FocusScope {
     property string action: ""
     property int choice: 0
     readonly property bool chromePrompt: localKeyRequired && visible && activeFocus &&
-        Window.active && dialog === "app" && spotify && choices[choice] === "signin" &&
+        Window.active && dialog === "app" && canSignIn && choices[choice] === "signin" &&
         !!selected?.installed && !request.running
-    onChromePromptChanged: if (!chromePrompt) stopApproval()
+    readonly property bool canSignIn: spotify || ["prime", "disney", "joyn"].includes(selected?.id)
+    readonly property string signInTarget: chromePrompt ? selected.id : ""
+    onSignInTargetChanged: stopApproval()
     function stopApproval() {
         if (approval.armed) notice = ""
         approval.armed = false
@@ -39,7 +41,7 @@ FocusScope {
             pending = false
             if (!armed || !view.chromePrompt) return
             armed = false
-            if (ready && code === 0 && status === 0) view.call("app.spotifySignIn", {})
+            if (ready && code === 0 && status === 0) view.signIn()
             else view.notice = "No remote confirmation. Press OK to retry, or Back to cancel."
             ready = false
         }
@@ -50,11 +52,16 @@ FocusScope {
     readonly property var choices: {
         if (dialog === "reset") return ["cancel", "archive"]
         const items = ["open"]
-        if (spotify && state.active !== "spotify") items.push("signin", "original")
+        if (canSignIn && state.active !== selected.id) items.push("signin")
+        if (spotify && state.active !== "spotify") items.push("original")
         if (canReset) items.push("reset")
         return items
     }
 
+    function signIn() {
+        if (spotify) call("app.spotifySignIn", {})
+        else if (canSignIn) call("app.chromeSignIn", {id: selected.id})
+    }
     function call(name, payload) {
         if (request.running) return
         notice = ""
@@ -112,7 +119,7 @@ FocusScope {
         } else if (dialog === "app") {
             if (choices[choice] === "reset" && canReset) { choice = 0; dialog = "reset" }
             else if (!selected.installed) notice = "Client not installed."
-            else if (choices[choice] === "signin") call("app.spotifySignIn", {})
+            else if (choices[choice] === "signin") signIn()
             else if (choices[choice] === "original") call("app.launch", {id: "spotify", original: true})
             else call("app.launch", {id: selected.id})
         } else if (choice === 1) call("app.reset", {id: selected.id, confirm: true})
@@ -133,7 +140,7 @@ FocusScope {
                 view.cancel()
                 view.state = result
                 list.currentIndex = Math.max(0, index)
-                if (view.action === "app.launch" || view.action === "app.spotifySignIn") view.closed(true)
+                if (view.action === "app.launch" || view.action === "app.spotifySignIn" || view.action === "app.chromeSignIn") view.closed(true)
                 else if (view.action === "app.server") view.notice = "Jellyfin address saved. Open Jellyfin to connect."
                 else if (view.action === "app.reset") view.notice = "Previous profile archived. Open the app to sign in again."
             }
@@ -220,6 +227,8 @@ FocusScope {
                       "Spotify is open. Go Home, then Menu → Close Spotify. Return here for Sign in with Chrome or Open original." :
                   view.spotify && view.choices[view.choice] === "signin" ?
                       "Use Continue with Google in regular Chrome. Menu offers Next field and Toggle pointer. Type only on a trusted keyboard. Google may stay signed in on this TV. After login, press Home and reopen Spotify." :
+                  view.choices[view.choice] === "signin" ?
+                      "Choose Sign in on the official site. Check the address and focused field before typing. Up/Down moves focus. Right opens the masked keyboard. After login, press Home and reopen the app." :
                   view.spotify && view.choices[view.choice] === "original" ?
                       "Open original keeps the Spotify profile and turns off TV navigation until Stop. Use the air mouse or phone touchpad." :
                   view.spotify ? "Open app for TV controls. For Google, choose Sign in with Chrome. Keep the existing profile." :

@@ -381,6 +381,32 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.home", {}, True)
             self.assertFalse((await self.core.snapshot())["fullBrowser"])
 
+    async def test_provider_signin_is_local_and_profile_specific(self):
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client) as spawn:
+            for data in ({}, {"id": "youtube"}, {"id": "browser"}, {"id": "spotify"}, {"id": "jellyfin"},
+                         {"id": "prime", "url": "https://example.org"}, {"id": "joyn", "approved": True}):
+                with self.assertRaises(ValueError):
+                    await self.core.handle("app.chromeSignIn", data, True)
+            spawn.assert_not_called()
+            for app, host in [("prime", "www.primevideo.com"), ("disney", "www.disneyplus.com"),
+                              ("joyn", "www.joyn.at")]:
+                with self.assertRaises(web.HTTPForbidden):
+                    await self.core.handle("app.chromeSignIn", {"id": app}, False)
+                await self.core.handle("app.chromeSignIn", {"id": app}, True)
+                apps = self.core.media.apps
+                self.assertTrue(apps.signing_in and apps.full_browser)
+                self.assertIsNone(apps.navigation)
+                self.assertEqual(spawn.call_args.args, ("sh", "--ozone-platform=wayland",
+                    "--user-data-dir=" + str(apps.chrome / app), "--no-first-run",
+                    "--no-default-browser-check", "https://" + host + "/"))
+                with self.assertRaises(web.HTTPForbidden):
+                    await self.core.handle("input.key", {"key": "Tab"}, False)
+                with self.assertRaises(ValueError):
+                    await self.core.handle("app.chromeSignIn", {"id": "prime"}, True)
+                await self.core.handle("app.home", {}, True)
+                self.assertFalse(apps.full_browser)
+
     async def test_spotify_signin_is_local_and_never_parked(self):
         with self.assertRaises(web.HTTPForbidden):
             await self.core.handle("app.spotifySignIn", {}, False)

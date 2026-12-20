@@ -162,12 +162,12 @@ class Core:
                     self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
                 self.pairing.code = ""
                 self.emit("navigate", private=True, page="home")
-            elif action == "app.spotifySignIn":
-                if data or self.media.active or self.media.spotify_pid or self.photos.phase:
-                    raise ValueError("Stop playback before Spotify sign-in")
+            elif action in ("app.spotifySignIn", "app.chromeSignIn"):
+                if self.media.active or self.media.spotify_pid or self.photos.phase:
+                    raise ValueError("Stop playback before sign-in")
                 self.browser_starting = True
                 try:
-                    await self.media.apps.handle(action, {})
+                    await self.media.apps.handle(action, data)
                 finally:
                     self.browser_starting = False
             elif action == "app.launch":
@@ -197,8 +197,8 @@ class Core:
             else:
                 raise ValueError()
             self.publish_active()
-            if action == "app.spotifySignIn":
-                self.overlay("show", {"type": "system", "duration": 8000, "title": "Spotify sign-in",
+            if action in ("app.spotifySignIn", "app.chromeSignIn"):
+                self.overlay("show", {"type": "system", "duration": 8000, "title": CLIENTS[self.last_active][0] + " sign-in",
                     "text": "↑ ↓ Focus · → Keyboard · OK Activate · Back Previous page · Menu Pointer · Home Close"})
             elif action == "app.launch" and self.last_active and self.last_active != "browser":
                 hint = "Home keeps music playing" if self.last_active == "spotify" else "Home to exit"

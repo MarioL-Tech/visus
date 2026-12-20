@@ -39,6 +39,28 @@ remain visible over live controls. Stop sending commands if the clock stays
 on screen. Check for an AuroraSaver visibility binding loop during separately
 authorized diagnostics. Do not retry OK blindly or interrupt power.
 
+For builds with the diagnostic getter, use the local TV session's
+Quickshell IPC with the running dashboard path. The path is the
+`VISUS_SHELL` value in the installed wake helper. Use `qs ipc ... show`
+to check for the getter first. Older builds expose only `wake()`, which
+changes state. Never run the wake helper itself to query status.
+
+```sh
+qs ipc -p "$VISUS_SHELL" show
+qs ipc -p "$VISUS_SHELL" call screensaver status
+```
+
+The status JSON contains the requested `saving` flag, the clock item's
+`visible` flag, dashboard window visibility (`dashboard`) and `guard`.
+`exits` counts saver dismissals from any source. `ipcConsumed` counts
+consumed IPC wake calls, including repeats during the guard. Both counters
+reset with the dashboard. No keys, page content or timestamps are stored.
+A persistent mismatch between `saving` and `visible` suggests a QML
+visibility problem. A rising IPC count confirms Quickshell received and
+consumed a request. An unchanged count alone cannot identify a failed
+binding because another wake path may have dismissed the saver already.
+Core overlay status does not report this clock.
+
 Core dispatches `system.status`, `system.network`, `system.preferences`, `system.display`, `system.setDisplay`, `system.confirmDisplay`, `system.cancelDisplay` to `systeminfo.handle(action, data)` without the `system.` prefix. The service PATH in `core.nix` includes `nmcli`, `hyprctl` and `visus-display`. No admin permissions needed.
 
 ## Using the settings
@@ -76,6 +98,9 @@ Use the repository root with Python 3, dbus-daemon, Sway, Quickshell
 and wtype on PATH. The following tests launch a temporary headless TV
 dashboard. They use synthetic inputs, dummy settings and stub commands.
 
+- `python3 -B tests/visus-wake-ipc.py` uses grim and a stub Core to check
+  the status getter and wake dispatch without keyboard injection. Add
+  `--idle` to wait for the real one-minute idle delay.
 - `python3 -B tests/visus-saver.py` adds grim and checks a private Wayland
   pointer, repeated and held keys, compositor wake commands and safe
   activation after wake. `python3 -B tests/visus-music.py --idle` also
@@ -110,7 +135,11 @@ filters select only Enter, keypad Enter, left click, OK and Select. The
 summary contains the interface, event node, candidate button, duration
 and repeat count. It writes no files and grants no permissions or approvals.
 
-## Physical Spotify Chrome confirmation
+## Physical Chrome sign-in confirmation
+
+Spotify, Prime Video, Disney+ and Joyn use the same physical hold.
+The socket and success reply retain the original Spotify naming for
+compatibility. The dashboard cancels a pending check if the app changes.
 
 On the Visus NUC the G20S sends KEY_SELECT (353) on USB interface 02.
 The TV user gets access to the request socket, never to the input group.

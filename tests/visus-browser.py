@@ -75,15 +75,15 @@ document.oninput = e => document.title=e.target.value==="q" ? "inserted" : "unex
         runner = web.AppRunner(application(core, CORE.parent / "remote", True), access_log=None, shutdown_timeout=.2)
         await runner.setup()
         await web.UnixSite(runner, str(runtime / "core.sock")).start()
-        # Only the two expected fixed entry points may launch Chrome. Replace
-        # Spotify with the local form before exec. Never touch the real bus.
+        # Only the expected fixed entry points may launch Chrome. Replace
+        # sign-in URLs with the local form before exec. Never touch the real bus.
         chrome = shutil.which("google-chrome-stable")
         assert chrome
         wrapper = tv.root / "google-chrome-stable"
         wrapper.write_text(f"""#!{sys.executable} -B
 import os, sys
 args = sys.argv[1:]
-if args[-1] == "https://accounts.spotify.com/en/login":
+if args[-1] in ("https://accounts.spotify.com/en/login", "https://www.primevideo.com/"):
     args[-1] = {page.as_uri()!r}
 elif args[-1] != {(CORE / "browser.html").as_uri()!r}:
     sys.exit(1)
@@ -131,6 +131,21 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             seat.terminate()
             seat.wait(timeout=3)
             await asyncio.sleep(.6)
+            await core.handle("app.chromeSignIn", {"id": "prime"}, True)
+            await tv.wait_for(lambda: title("first"))
+            seat = tv.start("wtype", "-s", "120000")
+            await asyncio.sleep(.5)
+            await keys("Down")
+            assert title("second") and apps.active == "prime"
+            await keys("Right")
+            await keys("Return", "Down", "Down", "Down", *(["Right"] * 5), "Return")
+            assert title("inserted"), "Prime Video profile masked dummy insertion"
+            await core.handle("app.home", {}, True)
+            assert not apps.active and not apps.full_browser
+            seat.terminate()
+            seat.wait(timeout=3)
+            await asyncio.sleep(.6)
+            print("Prime Video sign-in profile, focus, masked dummy insertion and exit passed")
             # Launch through the actual Apps grid.
             await keys("Right", "Right", "Return")
             await keys("Down", "Right", "Right", "Right")

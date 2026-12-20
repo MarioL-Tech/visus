@@ -15,11 +15,13 @@ of test fixtures and screenshots.
 
 ## Reported regressions
 
-- [ ] Mario currently reports he cannot exit the screensaver. Treat as
-  urgent: identify which G20S key/input wakes it and restore a reliable
-  local Home/Back/OK exit without activating the tile underneath. Reproduce
-  and test repeated/held inputs, automatic and manual start, and pointer
-  wake; report that local tests cannot confirm the NUC until Mario retries.
+- [x] **20 December 2026 · Physical G20S OK wake confirmed on Visus.**
+  Mario saw the screensaver disappear when he tapped OK during the
+  live diagnostic. The same tap produced a KEY_SELECT press and release
+  (EV_KEY 353, about 146 ms). This confirms one successful physical wake
+  on the running wake-key build. The local status getter was not deployed.
+  The broader [wake checks](#2-simplify-home-and-finish-the-screensaver)
+  remain open.
 
   **20 December 2026 · Local reproduction and fix.** Mario confirmed
   the clock still advances. On the pushed dashboard in private Sway, a
@@ -43,9 +45,54 @@ of test fixtures and screenshots.
   passed manually and after a real one-minute idle delay with two quick
   Return events. Initial runs timed out at the widget's pre-saver focus
   check. Both passed on rerun. The local NUC build and Hyprland config
-  check passed. No target access or recovery was performed. After separately authorized
-  activation, verify both saver entry paths with the actual G20S on
-  Hyprland and check that wake never changes selection or launches an app.
+  check passed. These tests ran locally before the live follow-up.
+
+  **20 December 2026 · Live read-only follow-up, 21:46–21:47 CET.**
+  The NUC is now running the wake-key build. Hyprland's config and the
+  running dashboard's shell.qml and AuroraSaver.qml matched the reviewed
+  local files by SHA-256. Core was active. HDMI-A-1 was on and Quickshell
+  had the focused fullscreen window. Core reported a null overlay twice.
+  The clock is an item inside that window. Quickshell IPC discovery
+  responded and exposed only `screensaver.wake()`, which changes state
+  and was not called. Those queries alone could not show the clock state.
+
+  HAOBO 4842:0001 on USB 1-2 was authorized and active with runtime power
+  control set to on. On this boot `/dev/visus-g20s-select` resolved to
+  event0, keyboard interface 02, advertising KEY_SELECT (353), Enter,
+  Home, Homepage and Back. Event1 was pointer interface 03 with left and
+  right buttons. Hyprland listed the devices and the XF86Select binding.
+  The local udev rules tag the device, create a symlink and enable USB
+  wake. Only PID 1, logind and Hyprland were observed holding event0/1
+  open. An open descriptor does not establish an exclusive grab. No grab
+  was attempted and exclusive ownership has not been ruled out.
+
+  **Corrected live evidence.** The first 25-second sudo evtest saw no
+  key event. A subsequent unprivileged evtest as Mario (input group)
+  captured a complete G20S KEY_SELECT press and release, EV_KEY 353,
+  lasting about 146 ms. This confirms delivery through the receiver and
+  kernel to that reader for the tap. The earlier empty window is
+  inconclusive. Mario confirmed the visible result above. The capture
+  cannot distinguish idle resume from helper or native key handling.
+
+  **Local dispatch checks.** The NUC build's German XKB map resolves
+  evdev 353 to XKB 361 / XF86Select. With stubbed Hyprland functions,
+  the Lua config registered that symbol for `visus-wake-key ok`.
+  In private headless Sway the previously packaged helper and dashboard
+  dismissed a visible clock, suppressed the repeat and forwarded only
+  a fresh action to a stub. This exercised IPC directly, without sending
+  keys or running a real Hyprland input event.
+
+  **Local diagnostic addition, pending activation.** The dashboard now
+  exposes a [read-only saver status](../visus/SYSTEM.md#screensaver-wake)
+  over local Quickshell IPC. `tests/visus-wake-ipc.py` passed in both
+  repositories. The host copy also passed with a real one-minute idle
+  delay. The offline NUC build and packaged manual test passed. Status
+  reads did not wake the saver. The test checked rendered pixels, guard
+  expiry, exit and consumed-request counts, and stub forwarding.
+  No live keys, SSH, wake, restart or deployment were used in this step.
+  No further wake diagnostics are needed for the confirmed tap. If the
+  symptom recurs, avoid blind OK presses. The local getter could help
+  distinguish dispatch from rendering after separately approved activation.
 
 - [ ] Mario can launch Chrome for Spotify sign-in with the physical G20S
   confirmation, but cannot navigate in the opened Chrome window. Make the
@@ -119,6 +166,18 @@ The paired phone cannot operate either full Chrome session.
     banners. No public choice was activated. Prime Video, Joyn and YouTube
     yielded no matching visible banner during the check. Disney+ navigation
     aborted. Embedded frames and other origins retain native controls.
+  - **20 December 2026 · Late consent during login.** A dummy Spotify
+    Accounts banner appeared behind the open keyboard and stayed covered
+    before the fix. The managed Spotify and Netflix keyboard now yields
+    to recognized visible consent controls. Offline Electron tests covered
+    the delayed banner, a hidden banner revealed by CSS, keyboard reopening,
+    initial focus without activation and explicit Reject and Accept on
+    dummy buttons. Both copies passed (standalone rerun on a separate
+    virtual display after a concurrent Electron run stalled). All 77 Python
+    checks passed in each repo and the final local NUC build passed.
+    No live choices were made. Embedded and external prompts still use
+    provider controls. This does not establish the cause of the original
+    Spotify keyboard report or Google's rejection.
   - **Pending on Visus.** Test each app when its prompt occurs naturally.
     Check focus on both choices without resetting cookies, then use OK
     only for the desired choice. For inaccessible controls try the native
@@ -169,11 +228,35 @@ what can be tested locally and what needs Mario's real-device validation.
   cookie priority, dummy input, password masking, Back, leaving and
   returning to login, and no submission. Verify the real layout and
   challenge handling later. Keep challenges under provider control.
-- [ ] Continue the sign-in audit after Chrome approval. Public guest
-  links led to Prime Video `/auth-redirect`, Disney+ `/identity/login`
-  and Joyn Austria `/mein-account`. Only entry links were inspected.
-  Check redirects, embedded forms and official device-code options before
-  extending keyboard support. Preserve native YouTube and Jellyfin flows.
+- [x] **20 December 2026 · Public sign-in audit.** In disposable Electron
+  sessions Prime Video `/auth-redirect` reached `www.amazon.de/ap/signin`
+  with an email field. Joyn Austria `/mein-account` reached `signin.7pass.de`
+  with an email field. Disney+ localized `/identity/login` to English
+  and embedded a `login.disney.com` form. No visible input was detected
+  there during sampling. No clicks, credentials or form submissions.
+  The [Prime Video](https://www.primevideo.com/help?nodeId=GQDJBTL3CFLLKPBV),
+  [Disney+](https://help.disneyplus.com/article/disneyplus-es-mx-log-in)
+  and [Joyn Austria](https://community.joyn.at/bedienung-funktionen-37/anleitung-einloggen-am-tv-525)
+  instructions describe QR or code options in supported TV apps. No device
+  code was observed in these web sessions. Keep provider redirects, frames
+  and challenges outside the managed keyboard. Preserve native YouTube
+  and Jellyfin flows.
+- [ ] **20 December 2026 · Verify Prime Video, Disney+ and Joyn on TV.**
+  Settings → Applications → service → Sign in with Chrome opens the
+  official homepage in that service's existing profile. Choose Sign in,
+  check the address and field, use Up/Down, OK, Right for masked entry,
+  Menu for pointer, then Home and reopen. Stop at unexpected prompts.
+  No scripts, debugging, cookie transfers or custom URLs in these sessions.
+  - Both copies passed 77 Python tests, including all three launch commands,
+    profile paths, blocked phone calls and invalid requests. In private
+    Sway, Chrome used offline Spotify and Prime Video dummy forms for focus,
+    masked entry and exit. The Settings fixture checked cancellation,
+    repeated OK and simulated physical approval. After timing failures the
+    fixture keeps a keyboard attached and waits for repeated OK before
+    replying. Both copies passed on rerun. The local NUC build passed.
+  - Actual G20S use in these new flows, provider challenges, sign-in,
+    session persistence and playback remain unverified. Spotify/Google
+    remains unresolved.
 - [ ] Audit every Visus setting and setup flow requiring a physical keyboard.
   Make each usable with the TV remote directly or an on-screen keyboard,
   including text entry and local confirmation for pairing, networking and
@@ -351,9 +434,11 @@ original 300 ms guard was superseded by the wake fix above.
 In the local one-minute test, two rapid OK events woke Home without
 opening Watch. A separate OK then opened Videos.
 
-- [ ] On the NUC try Menu → Screensaver, wake with OK, then repeat after
-  automatic idle. Check that the first press never opens a tile. Compare
-  Home and Dock with motion on and off and measure GPU load at 4K.
+- [ ] The confirmed G20S OK tap did not identify how the saver started.
+  Verify manual and automatic entry separately on the NUC, including
+  Home, Back, held or repeated OK and pointer wake. Check that selection
+  stays put and no underlying tile activates. Compare Home and Dock
+  with motion on and off and measure GPU load at 4K.
 - [ ] Repeat the focus routes on the NUC. Check the last quick-menu action
   for overscan, read the Settings descriptions from the sofa and try held
   arrows with animations on and off.

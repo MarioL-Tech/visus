@@ -51,6 +51,9 @@ whether a power request is awaiting confirmation. Pairing management and
   During launch and sign-in the phone action API allows status reads and
   volume controls only. Use the physical remote or TV keyboard. Home closes
   the sign-in process. Normal Spotify playback still continues on Home.
+- `app.chromeSignIn` is local-only and accepts only `id` set to `prime`,
+  `disney` or `joyn`. The same full browser restrictions apply. It opens
+  the fixed homepage in the selected service's own profile.
 - `app.launch` with just `{"id":"browser"}` is local-only and opens
   [Chrome Browser](APPS.md#chrome-browser) with an independent profile.
   The same restrictions on phone actions apply. Local `handset.browser`

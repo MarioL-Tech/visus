@@ -21,13 +21,22 @@
     const visible = el => !el.matches(':disabled,[readonly],[type=hidden],[aria-disabled=true]') &&
         !el.closest('[inert],[hidden],[aria-hidden=true]') && el.getClientRects().length &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
-    const blocked = () => !login() ||
+    const blocked = () => !login() || window.visusConsentPending?.(host) ||
         [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],#onetrust-banner-sdk,#onetrust-pc-sdk')]
             .some(visible);
 
     const firstField = () => [...document.querySelectorAll(fields)].find(visible);
 
+    // Only monitor CSS changes while typing. Catalog pages can change
+    // thousands of classes without ever showing a login field.
+    function checkPrompt() {
+        if (field && blocked()) close();
+    }
+    const promptChanges = new MutationObserver(checkPrompt);
     function close() {
+        promptChanges.disconnect();
+        document.removeEventListener("transitionend", checkPrompt, true);
+        document.removeEventListener("animationend", checkPrompt, true);
         host?.remove();
         host = panel = field = null;
     }
@@ -83,6 +92,10 @@
         panel = document.createElement("div");
         root.append(style, "OK · Type     /     Back or Done · Close keyboard", panel);
         document.body.append(host);
+        promptChanges.observe(document.body, {subtree:true, attributes:true,
+            attributeFilter:["style","class","open","aria-modal"]});
+        document.addEventListener("transitionend", checkPrompt, true);
+        document.addEventListener("animationend", checkPrompt, true);
         draw();
         if (input.getBoundingClientRect().bottom >= host.getBoundingClientRect().top)
             input.scrollIntoView({block:"start", behavior:"instant"});

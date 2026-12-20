@@ -8,7 +8,7 @@ from visus_wayland import DASHBOARD, run
 REPLIES = """
 case "$1" in
     remote.status) echo '{"origin":"https://visus.invalid","count":1,"remaining":0}'; exit 0 ;;
-    app.status) echo '{"apps":[{"id":"jellyfin","installed":true,"name":"Jellyfin"},{"id":"spotify","installed":true,"name":"Spotify"}]}'; exit 0 ;;
+    app.status) echo '{"apps":[{"id":"jellyfin","installed":true,"name":"Jellyfin"},{"id":"spotify","installed":true,"name":"Spotify"},{"id":"prime","installed":true,"name":"Prime Video"}]}'; exit 0 ;;
     cec.status) echo '{"available":true,"power":"on"}'; exit 0 ;;
 esac
 """
@@ -16,6 +16,10 @@ esac
 
 async def prompts(tv):
     event, keys, expect = tv.event, tv.keys, tv.expect
+    # Keep a keyboard on the private seat across focus changes. Otherwise
+    # Sway can drop focus when each one-shot wtype process disconnects.
+    tv.start("wtype", "-s", "120000")
+    await asyncio.sleep(.5)
     # Use the packaged client logic on a private fixture socket. No real
     # service, device or Chrome process is involved.
     helper = tv.calls.parent / "visus-spotify-approval"
@@ -86,8 +90,6 @@ sys.exit(0 if visus_g20s.request() else 1)
 
     # A network-equivalent Return can open the prompt, never approve it.
     await keys("Down", "Down", "Return", "Right")
-    # Keep one keyboard attached for the whole prompt. Removing the
-    # last keyboard on headless Sway makes the window lose active focus.
     async def prompt(*buttons):
         args = [arg for key in buttons for arg in ("-k", key, "-s", "180")]
         proc = await asyncio.create_subprocess_exec("wtype", "-s", "100", *args, "-s", "900", env=tv.env)
@@ -122,6 +124,16 @@ sys.exit(0 if visus_g20s.request() else 1)
     assert await proc.wait() == 0
     await keys("F12")
     await expect("app.spotifySignIn", {})
+    await keys("Escape", "Down", "Return", "Right")
+    proc, reader, writer = await prompt("Return", "Return")
+    await asyncio.sleep(.5)
+    assert attempts.empty()
+    assert not tv.calls.read_text(), "OK alone approved Prime Video"
+    writer.write(b"spotify\n")  # Existing physical hold helper protocol
+    await writer.drain()
+    writer.close()
+    await expect("app.chromeSignIn", {"id": "prime"})
+    assert await proc.wait() == 0
     await keys("Escape", "Escape")
 
     await event("navigate", page="settings")
@@ -145,7 +157,7 @@ sys.exit(0 if visus_g20s.request() else 1)
     await keys("Escape")
     await expect("overlay.dismiss", ref)
     await show("expired", 500)
-    await asyncio.sleep(.5)
+    await asyncio.sleep(1)
     await keys("Right", "Right", "Return", "Return")
     await expect("app.launch", {"id": "jellyfin"})
     await event("navigate", page="home")
@@ -164,7 +176,8 @@ sys.exit(0 if visus_g20s.request() else 1)
     await keys("Return")
     await expect("app.server", {"url": "https://1"})
     listener.close()
-    await listener.wait_closed()
+    assert attempts.empty()
+    await asyncio.wait_for(listener.wait_closed(), 3)
     print("Protected prompts, server keyboard, Chrome approval, Picks, Back and focus return passed")
 
 

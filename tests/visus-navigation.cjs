@@ -239,7 +239,7 @@ app.whenReady().then(async () => {
             "https://accounts.google.com/v3/signin/identifier-extra",
             "https://accounts.spotify.com/en/profile","https://accounts.spotify.com/de/login"]) {
         await win.loadURL(url);
-        await page.executeJavaScriptInIsolatedWorld(42, [{code: login}]);
+        await page.executeJavaScriptInIsolatedWorld(42, [{code: consent + "\n" + login}]);
         const enabled = url.endsWith("/de/login");
         assert.equal(await js('document.documentElement.hasAttribute("data-visus-login")'), enabled);
         if (!enabled) {
@@ -299,7 +299,33 @@ app.whenReady().then(async () => {
         '<input type="text" autocomplete="email" id="email"><button>Continue</button>'`);
     await typeKeys("email", "Enter");
     assert(await board(), "Email autocomplete on a text field");
-    await typeKeys("email", "Escape");
+    await js(`document.body.insertAdjacentHTML("beforeend",
+        '<section id="cookie-banner" style="position:fixed;bottom:40px;left:40%">' +
+        '<button id="decline">Reject</button><button id="allow">Accept</button></section>');
+        window.chosen = [];
+        document.querySelector("#cookie-banner").onclick = e => window.chosen.push(e.target.id);
+        true`);
+    assert(!await board(), "Late consent must uncover the provider controls");
+    await typeKeys("decline", "Enter");
+    await typeKeys("allow", "ArrowRight");
+    assert.deepEqual(await js("window.chosen"), []);
+    await typeKeys("decline", "ArrowLeft", "Enter");
+    assert.deepEqual(await js("window.chosen"), ["decline"]);
+    await js('document.querySelector("#cookie-banner").remove(); document.querySelector("#email").focus()');
+    await typeKeys("email", "Enter");
+    assert(await board(), "Login keyboard can reopen after consent");
+    await js(`document.body.insertAdjacentHTML("beforeend",
+        '<section id="cookie-consent" style="display:none"><button id="agree">Accept</button></section>');
+        document.querySelector("#agree").onclick = e => window.chosen.push(e.target.id);
+        true`);
+    assert(await board(), "A hidden prompt must not interrupt typing");
+    await js('document.querySelector("#cookie-consent").style.display = "block"');
+    assert(!await board());
+    await typeKeys("agree", "Enter");
+    assert.deepEqual(await js("window.chosen"), ["decline"]);
+    await typeKeys("agree", "Enter");
+    assert.deepEqual(await js("window.chosen"), ["decline", "agree"]);
+    await js('document.querySelector("#cookie-consent").remove(); document.querySelector("#email").focus()');
     await js('document.body.insertAdjacentHTML("beforeend", "<dialog open>Consent</dialog>")');
     await typeKeys("email", "ArrowDown");
     await js('document.activeElement.blur()');
