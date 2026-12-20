@@ -1,4 +1,4 @@
-"""Disposable Chrome with local fixture pages and an isolated Sway seat."""
+"""Disposable Chrome with local fixture pages and isolated Wayland seats."""
 import asyncio
 import json
 import os
@@ -15,6 +15,7 @@ from unittest.mock import patch
 from aiohttp import web
 from visus_wayland import DASHBOARD, run
 
+HYPRLAND = sys.argv[1:] == ["--hyprland-signin"]
 CORE = DASHBOARD.parent / "core"
 sys.path.insert(0, str(CORE))
 from server import Core
@@ -154,27 +155,11 @@ async def first_input(tv, core, keys, title, marker):
             print("Settings first input passed", code, "exit", proc.returncode)
 
 
-async def browser(tv):
-    runtime = tv.root / "visus"
-    runtime.mkdir()
+def sway_bindings(tv, script):
     tv.env["SWAYSOCK"] = str(next(tv.root.glob("sway-ipc*.sock")))
 
-    def script(name, command):
-        path = tv.root / name
-        path.write_text("#!/bin/sh\n" + command + "\n")
-        path.chmod(0o700)
-
-    client = shlex.join([sys.executable, "-B", str(CORE / "client.py")]) + ' "$@"'
-    script("visusctl", 'if [ "$1" = app.status ]; then ' + client +
-           ' && touch "$HOME/apps-loaded"; exit $?; fi\nexec ' + client)
-    script("visus-browser-input", "exec " + shlex.join(
-        [sys.executable, "-I", "-B", str(CORE.parent / "browser_input.py")]) + ' "$@"')
     for key in ("Up", "Down", "Left", "Right", "Escape"):
         script("key-" + key, "exec " + shlex.join(["visusctl", "handset.browser", json.dumps({"key": key})]))
-    # Run the production wake guard and local CLI, including consumer
-    # keys. Only the bindings are translated to the private compositor.
-    script("visus-wake-key", "exec " + shlex.join(
-        ["env", "VISUS_SHELL=" + str(DASHBOARD / "shell.qml"), "bash", "-eu", str(DASHBOARD.parent / "wake-key.sh")]) + ' "$@"')
     for key, action in [("Home", "home"), ("XF86HomePage", "home"), ("XF86Select", "ok"),
                         ("XF86Back", "back"), ("Menu", "menu")]:
         subprocess.run(["swaymsg", "bindsym", key, "exec", "visus-wake-key", action],
@@ -227,6 +212,108 @@ else:
     print(json.dumps({'pid':win.get('pid'), 'address':str(win.get('id'))}))
 """)
     script("hyprctl", "exec " + shlex.join([sys.executable, str(adapter)]) + ' "$@"')
+
+
+async def start_hyprland(tv, script):
+    # Isolate all session startup hooks. Never start the host dashboard,
+    # change the display mode or import variables into a real service manager.
+    for name in ("visus-display", "visus-dashboard", "dbus-update-activation-environment",
+                 "hyprpm", "hyprland-update-screen", "xdg-mime"):
+        script(name, "exit 0")
+    (tv.root / "hyprctl").unlink()  # use the real IPC client in this private session
+    tv.env.update(XDG_CONFIG_HOME=str(tv.root), XDG_CACHE_HOME=str(tv.root),
+                  AQ_DRM_DEVICES="/dev/null", HYPRLAND_NO_SD_NOTIFY="1")
+    parent = tv.env["WAYLAND_DISPLAY"]
+    instance = tv.start("Hyprland", "-c", str(CORE.parent / "hyprland.lua"))
+    await tv.wait_for(lambda: any(tv.root.glob("hypr/*/.socket.sock")))
+    child = next(tv.root.glob("hypr/*/.socket.sock"))
+    tv.env["HYPRLAND_INSTANCE_SIGNATURE"] = child.parent.name
+    await tv.wait_for(lambda: any(p.is_socket() and p.name != parent for p in tv.root.glob("wayland-*")))
+    tv.env["WAYLAND_DISPLAY"] = next(p.name for p in tv.root.glob("wayland-*") if p.is_socket() and p.name != parent)
+    assert instance.poll() is None
+    errors = subprocess.check_output(["hyprctl", "-j", "configerrors"], env=tv.env, timeout=5)
+    assert not any(json.loads(errors)), errors
+
+
+async def signin_back(tv, core, marker):
+    """Use the packaged compositor, production Lua and real wtype keymaps."""
+    apps = core.media.apps
+    receiver, tap = attach_receiver(tv)
+    ok, down, up, left, right, back, menu, escape, home = 353, 108, 103, 105, 106, 158, 139, 1, 172
+
+    def focused(expected):
+        window = json.loads(subprocess.check_output(["hyprctl", "-j", "activewindow"], env=tv.env))
+        return (apps.signing_in and window.get("pid") == apps.process.pid
+                and window.get("title") == expected + " - Google Chrome")
+
+    with receiver:
+        await asyncio.sleep(.8)
+        for exit_key in (escape, back, home):
+            await core.handle("app.spotifySignIn", {}, True)
+            proc = apps.process
+            await tv.wait_for(lambda: focused("first"))
+            await asyncio.sleep(.5)
+            if exit_key == escape:
+                # The old binding read wtype's Tab as Escape, triggering a
+                # second Core request from a single Down on the receiver.
+                with patch.object(core, "handle", wraps=core.handle) as dispatch:
+                    await tap(down)
+                    assert focused("second"), ("Down lost Chrome", proc.returncode)
+                    await tap(up)
+                    assert focused("first")
+                    for opener, cancel in ((ok, back), (menu, escape), (right, escape), (menu, back)):
+                        await tap(opener)
+                        assert core.overlays.current and core.overlays.current["focus"]
+                        assert (core.handset.buttons == ["field"]) == (opener != menu)
+                        await tap(cancel)
+                        assert not core.overlays.current and focused("first")
+                    routes = [call.args[1]["key"] for call in dispatch.await_args_list
+                              if call.args[0] == "handset.browser"]
+                    assert routes == ["Down", "Up", "Right"], routes
+                    # Done inserts a dummy q via wtype after the panel has
+                    # released focus and the Escape binding is active again.
+                    await tap(ok)
+                    for key in (ok, down, down, down, right, right, right, right, right, ok):
+                        await tap(key, .1)
+                    await tv.wait_for(lambda: focused("inserted") and not core.overlays.current)
+                print("Hyprland Down/Up, panel dismissal and dummy insertion kept Chrome focused")
+                await tap(left)  # Alt+Left must release Alt before Escape.
+            elif exit_key == back:
+                await tap(menu)
+                await core.handset.choose(dict(id=core.handset.menu_id, revision=1, component="buttons",
+                                               value=core.handset.buttons.index("nextTab")))
+            elif exit_key == home:
+                await tap(ok)
+                assert core.overlays.current and core.handset.buttons == ["field"]
+            assert apps.signing_in and proc.returncode is None
+            await tap(exit_key)
+            await tv.wait_for(lambda: apps.process is None)
+            assert proc.returncode in (0, -15) and marker.read_text() == "unchanged"
+            print("Hyprland deliberate exit passed", exit_key, "status", proc.returncode)
+            await asyncio.sleep(.5)
+
+
+async def browser(tv):
+    runtime = tv.root / "visus"
+    runtime.mkdir()
+
+    def script(name, command):
+        path = tv.root / name
+        path.write_text("#!/bin/sh\n" + command + "\n")
+        path.chmod(0o700)
+
+    client = shlex.join([sys.executable, "-B", str(CORE / "client.py")]) + ' "$@"'
+    script("visusctl", 'if [ "$1" = app.status ]; then ' + client +
+           ' && touch "$HOME/apps-loaded"; exit $?; fi\nexec ' + client)
+    script("visus-browser-input", "exec " + shlex.join(
+        [sys.executable, "-I", "-B", str(CORE.parent / "browser_input.py")]) + ' "$@"')
+    script("visus-wake-key", "exec " + shlex.join(
+        ["env", "VISUS_SHELL=" + str(DASHBOARD / "shell.qml"), "bash", "-eu", str(DASHBOARD.parent / "wake-key.sh")]) + ' "$@"')
+    if HYPRLAND:
+        await start_hyprland(tv, script)
+    else:
+        sway_bindings(tv, script)
+
     page = tv.root / "dummy.html"
     page.write_text("""<title>start</title><form><input id="first" autofocus>
 <input id="second" type="password"><button type="button" onclick="location.href='next.html'">Next</button></form>
@@ -293,6 +380,9 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             marker.write_text("unchanged")
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
             await tv.wait_for(lambda: bool(core.subscribers))
+            if HYPRLAND:
+                await signin_back(tv, core, marker)
+                return
             if sys.argv[1:] == ["--first-input"]:
                 await first_input(tv, core, keys, title, marker)
                 return
@@ -493,4 +583,4 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await runner.cleanup()
 
 
-run(browser, replies=None)
+run(browser, replies=None, kwin=HYPRLAND)

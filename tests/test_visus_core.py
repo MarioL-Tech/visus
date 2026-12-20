@@ -382,7 +382,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.menu_choice("Scroll down")
             send.assert_awaited_once_with("wtype", "-s", "65", "-k", "Page_Down", "-s", "20")
             await self.core.handle("handset.browser", {"key": "Left"}, True)
-            send.assert_awaited_with("wtype", "-s", "65", "-M", "alt", "-k", "Left", "-s", "20")
+            send.assert_awaited_with("wtype", "-s", "65", "-M", "alt", "-k", "Left", "-m", "alt", "-s", "20")
             self.assertTrue(self.core.media.apps.full_browser)
             await self.core.handle("handset.press", {"button": "menu"}, True)
             await self.core.handle("handset.browser", {"key": "Escape"}, True)
@@ -434,14 +434,15 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                                ("app.launch", {"id": "spotify"})]:
                 with self.assertRaises(web.HTTPForbidden):
                     await self.core.handle(name, data, False)
-            for label, args in [("Next field", []), ("Previous field", ["-M", "shift"])]:
+            for label, args in [("Next field", ["-k", "Tab"]),
+                                ("Previous field", ["-M", "shift", "-k", "Tab", "-m", "shift"])]:
                 await self.core.handle("handset.press", {"button": "menu"}, True)
                 self.assertNotIn("keyboard", self.core.handset.buttons)
                 self.assertNotIn("address", self.core.handset.buttons)
                 self.assertIn("field", self.core.handset.buttons)
                 self.assertIn("pointer", self.core.handset.buttons)
                 await self.menu_choice(label)
-                run.assert_awaited_with("wtype", "-s", "150", *args, "-k", "Tab", "-s", "20")
+                run.assert_awaited_with("wtype", "-s", "150", *args, "-s", "20")
             await self.core.handle("handset.press", {"button": "back"}, True)
             self.assertIsNotNone(browser.returncode)
             self.assertEqual(self.core.media.spotify_pid, 0)
@@ -670,10 +671,11 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run:
             for app in ("netflix", "prime", "disney", "joyn", "spotify", "youtube"):
                 await self.core.handle("app.launch", {"id": app}, True)
-                for label, args in [("Next field", []), ("Previous field", ["-M", "shift"])]:
+                for label, args in [("Next field", ["-k", "Tab"]),
+                                    ("Previous field", ["-M", "shift", "-k", "Tab", "-m", "shift"])]:
                     await self.core.handle("handset.press", {"button": "menu"}, True)
                     await self.menu_choice(label)
-                    run.assert_awaited_once_with("wtype", "-s", "150", *args, "-k", "Tab", "-s", "20")
+                    run.assert_awaited_once_with("wtype", "-s", "150", *args, "-s", "20")
                     run.reset_mock()
                 await self.core.handle("handset.press", {"button": "menu"}, True)
                 await self.menu_choice("TV controls…")

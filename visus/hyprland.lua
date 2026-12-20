@@ -1,7 +1,9 @@
 -- Start with a safe EDID mode, then choose from what the TV advertises.
 hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
 hl.config({
-    input = { kb_layout = "de", follow_mouse = 0 },
+    -- wtype assigns its first symbol (including Tab) keycode 1. Looking
+    -- that up on the physical layout would fire Chrome's Escape binding.
+    input = { kb_layout = "de", follow_mouse = 0, resolve_binds_by_sym = true },
     general = { gaps_in = 0, gaps_out = 0, border_size = 0 },
     animations = { enabled = false },
     misc = { disable_hyprland_logo = true, disable_splash_rendering = true,

@@ -78,8 +78,8 @@ of test fixtures and screenshots.
     focus and modifiers and died with signal 11 **before input**. Ordinary
     launches survived delayed OK and each direction. Back and Home with
     no focused panel requested an exit. The local timing failure may differ
-    from Mario's report. Nested Hyprland could not initialize its backend
-    here, so the compositor evidence is from private Sway.
+    from Mario's report. This startup test used private Sway. The later
+    input regression test below runs the packaged Hyprland inside KWin.
   - **Local correction.** After the two-second startup check, Core tells
     the fullscreen dashboard to yield the screen. It keeps the temporary
     keyboard until the focused window has Chrome's PID and a window
@@ -112,12 +112,59 @@ of test fixtures and screenshots.
     Up, Down and Left kept Chrome open, and Down focused the second field.
     First Back and Home each requested a stop and Chrome exited with code 0.
     No implicit submit or change to the dummy profile marker.
-  - **Remaining TV check after authorized activation.** Use Settings and
-    the physical G20S approval, wait for the Chrome window, then try OK
-    once with no credentials. Check that the keyboard appears and Back
-    returns focus to Chrome. If it disappears, correlate the first button
-    with the lifecycle lines for that PID. Physical approval, the live
-    Hyprland handoff and behavior at Google remain unverified here.
+  - **21 December · TV on 71b93f1.** The maintainer verified the running
+    `apps.py` hash. PID 1359 matched focus and released the helper at
+    2,021 ms, saw its first control at 9,714 ms, logged `back-request`
+    and `stop-requested` at 9,971 ms and exited with code 0 at 10,012 ms.
+    Core requested this clean exit. The trace identifies neither the
+    first button nor the source of the Back action. It does not show
+    that Mario pressed Back or that the G20S sent duplicate events.
+  - **Input routes.** Hyprland maps XF86Select to OK. XF86Back, mouse
+    button 275 and, in D-pad mode, button 273 go through the wake guard
+    and `handset.press`. Browser Escape uses `handset.browser`. Local
+    `input.key` can also deliver Back, including via CEC. Back or Escape
+    on a page requests Home. A focused Visus keyboard or menu gets the
+    dismissal first. Prior G20S measurements confirmed KEY_SELECT 353
+    for OK. They did not measure Back.
+  - **Reproduced on the packaged compositor.** With the old Lua and
+    disposable Chrome on a private Hyprland 0.55.4 session inside virtual
+    KWin 6.6.6, a single simulated Down requested Tab. wtype 0.4 assigned
+    it virtual keycode 1, which Hyprland resolved as Escape on the German
+    layout. Core received Down at 3,595 ms and Escape 206 ms later,
+    requested a stop at 3,801 ms and observed exit 0 at 3,832 ms. No
+    physical Back or second tap was needed. This reproduces the failure
+    pattern without identifying the TV's first control. Sway's symbol
+    bindings had missed this collision.
+  - **Local fix.** The Visus seat now uses `resolve_binds_by_sym` so
+    each keyboard's own map determines shortcuts, including the temporary
+    keyboards used for Tab and text. This setting applies across the TV
+    session. The shared navigation shortcuts explicitly release Shift,
+    Alt and Ctrl before disconnecting. Without release, the next Back,
+    Escape or Home could be missed after reverse Tab, history or Next tab.
+    Exit bindings remain in place. No input suppression timer, new key
+    logging, profile change, provider instrumentation or change to approval.
+  - **Validation.** Both copies passed the new `--hyprland-signin` case
+    in `tests/visus-browser.py` with production Lua, Core, Quickshell, wtype and
+    Chrome 150.0.7871.100 on a local dummy form. The fixture uses a
+    virtual receiver and a private bus, stubs session startup hooks and
+    launches the sign-in action directly. Down and Up moved field focus.
+    Both Back and Escape dismissed the keyboard and menu without a
+    duplicate exit. Done inserted a dummy q without submitting. Escape
+    after history, Back after Next tab and Home over the keyboard each
+    exited with code 0. The profile marker survived. Both copies passed
+    all seven Sway Settings cases with `--first-input` and all 50 app,
+    Core and overlay tests. In a separate local Hyprland Settings run
+    with simulated F12 approval, the first Down reached Core 8,075 ms
+    after helper release. Focus movement, dismissal and dummy insertion
+    passed before a deliberate Escape. The offline NUC build passed.
+    Packaged Lua and handset code matched the sources and the Core unit
+    selected the same Hyprland, Chrome and wtype builds used in the test.
+  - **Remaining TV check after authorized activation.** Verify the new
+    Lua is loaded and press Down once on the empty sign-in page. Observe
+    whether focus moves and Chrome stays open. If it still exits, record
+    only the first physical control and the matching PID's lifecycle
+    lines. No credentials, raw keyboard capture or page contents needed.
+    Real G20S behavior on this change and Google acceptance remain open.
   - **20 December 2026 · Google step, local keyboard fix.** Mario
     confirmed Spotify's own keyboard appears. Its page adapter stops
     at the Google boundary. For Google, stop Spotify and use **Settings →

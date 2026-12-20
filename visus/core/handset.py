@@ -170,9 +170,11 @@ class Handset:
             layer = self.core.overlay("status", {})["overlay"]
             if not apps.full_browser or (layer and layer["focus"]):
                 return
+            # Release modifiers before the virtual keyboard disconnects.
+            # Otherwise Hyprland can miss the next unmodified Back or Home.
             shortcuts = {
-                "history": ["-M", "alt", "-k", "Left"],
-                "nextTab": ["-M", "ctrl", "-k", "Tab"],
+                "history": ["-M", "alt", "-k", "Left", "-m", "alt"],
+                "nextTab": ["-M", "ctrl", "-k", "Tab", "-m", "ctrl"],
                 "scrollUp": ["-k", "Page_Up"],
                 "scrollDown": ["-k", "Page_Down"],
             }
@@ -234,8 +236,10 @@ class Handset:
             # menu releases it. No text, page inspection or form submission.
             async with self.core.media.lock:
                 if self.core.media.apps.active and self.core.media.apps.process is self.menu_browser:
-                    modifiers = ["-M", "shift"] if button == "backtab" else []
-                    await run("wtype", "-s", "150", *modifiers, "-k", "Tab", "-s", "20")
+                    keys = ["-k", "Tab"]
+                    if button == "backtab":
+                        keys = ["-M", "shift", *keys, "-m", "shift"]
+                    await run("wtype", "-s", "150", *keys, "-s", "20")
         elif button == "pointer":
             if await run("hyprctl", "eval", "visusTogglePointer()") != "ok":
                 raise RuntimeError("Could not switch pointer mode")

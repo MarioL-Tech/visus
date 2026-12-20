@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = (ROOT / "machines/visus" if (ROOT / "machines/visus").exists() else ROOT / "visus") / "dashboard"
 
 
-async def session(root, stack, test, replies):
+async def session(root, stack, test, replies, *, kwin=False):
     env = dict(PATH=f"{root}:{os.environ['PATH']}", HOME=str(root), XDG_RUNTIME_DIR=str(root),
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", QT_QPA_PLATFORM="wayland",
                QT_QUICK_BACKEND="software", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system",
@@ -53,7 +53,12 @@ echo "$1 $2" >> calls""",
     os.mkfifo(root / "events")
     (root / "config").write_text("output * mode 1920x1080\nxwayland disable\n")
     start("dbus-daemon", "--session", "--nofork", "--address=" + env["DBUS_SESSION_BUS_ADDRESS"])
-    start("sway", "-c", str(root / "config"))
+    if kwin:
+        # A virtual parent for nested Hyprland. The packaged Sway advertises
+        # an older xdg_wm_base than Hyprland's Wayland backend requires.
+        start("kwin_wayland", "--virtual", "--width", "1920", "--height", "1080", "-s", "wayland-1")
+    else:
+        start("sway", "-c", str(root / "config"))
     await wait_for(lambda: (root / "bus").exists() and any(p.is_socket() for p in root.glob("wayland-*")))
     env["WAYLAND_DISPLAY"] = next(p.name for p in root.glob("wayland-*") if p.is_socket())
 
@@ -96,12 +101,12 @@ echo "$1 $2" >> calls""",
                                reconnect=reconnect, wait_for=wait_for, start=start, stack=stack))
 
 
-def run(test, replies=""):
+def run(test, replies="", *, kwin=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         try:
             with ExitStack() as stack:
-                asyncio.run(session(root, stack, test, replies))
+                asyncio.run(session(root, stack, test, replies, kwin=kwin))
         except Exception:
             print((root / "log").read_text()[-1600:])
             raise
