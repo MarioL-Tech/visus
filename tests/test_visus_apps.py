@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -13,6 +14,7 @@ spec.loader.exec_module(apps)
 
 
 class FakeClient:
+    pid = 123
     returncode = None
 
     def __init__(self):
@@ -135,7 +137,7 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
             while self.spawn.call_count < 2:
                 await asyncio.sleep(.01)
         self.assertEqual(self.spawn.call_args_list[0].args,
-                         ("wtype", "-M", "shift", "-m", "shift", "-s", "5000"))
+                         ("wtype", "-M", "shift", "-m", "shift", "-s", "10000"))
         self.assertEqual(self.spawn.call_args_list[1].args[0], "google-chrome-stable")
         # A first-focus crash can occur after the old 250 ms startup check.
         await asyncio.sleep(.35)
@@ -148,6 +150,20 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.clients.active)
         self.assertFalse(self.clients.signing_in)
         self.assertEqual(self.spawn.call_count, 2)
+
+    async def test_spotify_exit_diagnostics_separate_unrequested_exit_and_signal(self):
+        for code, result in [(0, "exit=0"), (1, "exit=1"), (-11, "signal=11")]:
+            with patch.object(apps.sys, "stderr", new_callable=io.StringIO) as log:
+                await self.clients._start("spotify", ["fixture"], asyncio.subprocess.DEVNULL,
+                                          True, startup=.01)
+                self.clients.process.returncode = code
+                self.clients.process.done.set()
+                self.clients.report_signin_exit()
+                await self.clients.close()
+            lines = log.getvalue().splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertRegex(lines[0], r"^spotify-signin pid=123 ms=\d+ started$")
+            self.assertRegex(lines[1], rf"^spotify-signin pid=123 ms=\d+ {result}$")
 
     async def test_spotify_signin_releases_keyboard_on_spawn_failure(self):
         helper = FakeClient()

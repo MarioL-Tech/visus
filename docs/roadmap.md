@@ -16,7 +16,8 @@ of test fixtures and screenshots.
 ## Reported regressions
 
 - [ ] **Current priority: restore the display/on-screen keyboard.** Mario
-  reports Chrome closes immediately when opening **Sign in with Chrome**.
+  reports Chrome opens in **Sign in with Chrome** and disappears on
+  the first remote press.
   Treat this as blocking the same Spotify Google sign-in keyboard task:
   make the dedicated Chrome window stay open first, then ensure its keyboard
   is usable. Use a legitimate TV-local keyboard path without
@@ -45,7 +46,7 @@ of test fixtures and screenshots.
     modifiers without an initial keymap. The old test attached the receiver
     only after launch. This matches [Sway issue 8169](https://github.com/swaywm/sway/issues/8169).
     The cause of the reported Hyprland exit has not been established.
-  - **Local change, Spotify sign-in only.** A temporary wtype keyboard
+  - **Initial change in 95e253f, Spotify sign-in only.** A temporary wtype keyboard
     sets and clears the Shift modifier before starting Chrome. The local
     trace showed a keymap before focus and no key or text from the helper.
     The launcher allows 150 ms for setup, watches for an early Chrome exit
@@ -64,10 +65,59 @@ of test fixtures and screenshots.
     with the dummy profile marker intact. The offline NUC build passed.
     Packaged `apps.py` matched both copies and the Core unit selected
     the same Chrome store path as the test. No real account actions.
-  - **Remaining TV check.** After authorized activation, verify a single
-    launch through Settings with the G20S, including focus and a visible
-    keyboard after startup. Do not infer success at Google from a Core
-    overlay status. No live verification of this change yet.
+  - **21 December · TV on 95e253f.** The maintainer verified the running
+    Core source and its 00:10:00 start. The earlier PID 2780 had stayed
+    open for minutes before signal 5 during the switch at 00:09:59.
+    For the new first-button report, the 00:14:55 check found no active
+    app, no Chrome process and no new systemd dump. Focus loss alone
+    cannot explain an absent process. The button, exit status and cause
+    remain unknown. An absent dump does not rule out a crash.
+  - **Reproduced locally on 95e253f.** In the offline Settings fixture,
+    delaying Chrome exec by 2.5 seconds let the helper disappear before
+    Chrome received its first keymap. The dummy window received Wayland
+    focus and modifiers and died with signal 11 **before input**. Ordinary
+    launches survived delayed OK and each direction. Back and Home with
+    no focused panel requested an exit. The local timing failure may differ
+    from Mario's report. Nested Hyprland could not initialize its backend
+    here, so the compositor evidence is from private Sway.
+  - **Local correction.** After the two-second startup check, Core tells
+    the fullscreen dashboard to yield the screen. It keeps the temporary
+    keyboard until the focused window has Chrome's PID and a window
+    address, waiting at most five more seconds. Unconfirmed focus still
+    releases the helper. No retry of Chrome or input replay. The local
+    Core journal uses `spotify-signin` to correlate PID, elapsed milliseconds,
+    focus, helper release, first control reaching Core, Back/Home requests,
+    Core stop requests and numeric exit status or signal. It omits input
+    values, window metadata, browser output, URLs and credentials. A
+    signal can also follow a requested stop. Exit detection outside startup
+    and stop uses the existing half-second poll.
+  - **Local validation, 21 December.** Both copies passed 50 tests across
+    `test_visus_apps`, `test_visus_core` and `test_visus_overlays`. Cases
+    covered transient compositor failure, delayed or unavailable focus,
+    a process exiting during handoff, a live process losing focus and
+    distinguishing requested stops from unrequested exits and signals.
+    The NUC build passed with the configured Nix caches and again offline.
+    Packaged `apps.py`, `server.py` and `handset.py` matched both copies.
+    The service selected the same Chrome 150.0.7871.100 as the fixture.
+    No TV access, account actions or activation.
+  - **First-button fixture.** Both copies passed all seven Settings launches
+    in `tests/visus-browser.py --first-input` with private Sway, Quickshell,
+    packaged Chrome, a disposable offline form and one continuously attached
+    virtual keyboard using `xkbcli`. After two pre-launch fixture timeouts,
+    the test waits for the app list and navigates from the same receiver.
+    F12 simulates local approval. Each first control reached Core at least
+    5.2 seconds after helper release. In the delayed OK case the helper
+    released at 4.567 s (NixOS) and 3.891 s (standalone). OK and Right
+    painted the keyboard, Back dismissed it and Chrome regained focus.
+    Up, Down and Left kept Chrome open, and Down focused the second field.
+    First Back and Home each requested a stop and Chrome exited with code 0.
+    No implicit submit or change to the dummy profile marker.
+  - **Remaining TV check after authorized activation.** Use Settings and
+    the physical G20S approval, wait for the Chrome window, then try OK
+    once with no credentials. Check that the keyboard appears and Back
+    returns focus to Chrome. If it disappears, correlate the first button
+    with the lifecycle lines for that PID. Physical approval, the live
+    Hyprland handoff and behavior at Google remain unverified here.
   - **20 December 2026 · Google step, local keyboard fix.** Mario
     confirmed Spotify's own keyboard appears. Its page adapter stops
     at the Google boundary. For Google, stop Spotify and use **Settings →

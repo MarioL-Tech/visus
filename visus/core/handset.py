@@ -145,6 +145,8 @@ class Handset:
                   "Back": "home", "Escape": "home"}.get(key)
         if not action:
             return False
+        if action == "home":
+            apps.signin_event("back-request")
         self.menu_browser = apps.process
         await self.press(action)
         return True
@@ -179,6 +181,8 @@ class Handset:
                 return
             address = await self.chrome_window(process)
             if not address or not apps.full_browser or apps.process is not process:
+                if apps.process is process and apps.active:
+                    apps.signin_event("focus-mismatch")
                 raise ValueError("Chrome lost focus")
             if action == "enter":
                 if (apps.signing_in and apps.active == "spotify" and address == enter_window

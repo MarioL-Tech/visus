@@ -1,5 +1,6 @@
 """Exercise the actual API on temporary Unix and loopback TLS sockets."""
 import asyncio
+import io
 import json
 import os
 from pathlib import Path
@@ -422,7 +423,10 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.spotifySignIn", {}, False)
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run:
+            run.side_effect = lambda *args: json.dumps({"pid": self.core.media.apps.process.pid,
+                                                       "address": "window"})
             await self.core.handle("app.spotifySignIn", {}, True)
+            run.side_effect = None
             browser = self.core.media.apps.process
             run.return_value = json.dumps({"pid": browser.pid, "address": "window"})
             for name, data in [("input.key", {"key": "Tab"}), ("input.text", {"text": "dummy"}),
@@ -449,6 +453,56 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 await self.core.handle("app.spotifySignIn", {}, True)
             self.assertEqual(self.core.media.spotify_pid, pid)
 
+    async def test_spotify_first_control_after_delayed_focus(self):
+        apps = self.core.media.apps
+        observations = []
+
+        async def focus(*args):
+            self.assertEqual(args, ("hyprctl", "-j", "activewindow"))
+            self.assertEqual(self.core.last_active, "spotify")
+            observations.append(apps._signin_helper.returncode)
+            if len(observations) == 1:
+                raise RuntimeError("compositor busy")
+            return json.dumps({"pid": -1 if len(observations) == 2 else apps.process.pid,
+                               "address": "fixture", "title": "private dummy"})
+
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("handset.run", side_effect=focus) as run, \
+                patch("sys.stderr", new_callable=io.StringIO) as log:
+            await self.core.handle("app.spotifySignIn", {}, True)
+            self.assertEqual(observations, [None, None, None])
+            self.assertIsNone(apps._signin_helper)
+            run.side_effect = None
+            run.return_value = '{"pid":-1,"title":"private dummy"}'
+            with self.assertRaisesRegex(ValueError, "lost focus"):
+                await self.core.handle("handset.press", {"button": "ok"}, True)
+            self.assertTrue(apps.signing_in)
+            await self.core.handle("handset.press", {"button": "back"}, True)
+            self.assertFalse(apps.active)
+        lines = log.getvalue().splitlines()
+        self.assertEqual([line.split()[-1] for line in lines],
+                         ["started", "startup-focus=matched", "helper-released", "first-control",
+                          "focus-mismatch", "back-request", "stop-requested", "signal=15"])
+        self.assertNotIn("private dummy", log.getvalue())
+
+    async def test_spotify_exit_during_focus_handoff(self):
+        apps = self.core.media.apps
+
+        async def lose_process(process):
+            process.terminate()
+            await process.wait()
+
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch.object(self.core.handset, "chrome_window", lose_process), \
+                patch("sys.stderr", new_callable=io.StringIO) as log:
+            with self.assertRaisesRegex(ValueError, "exited during startup"):
+                await self.core.handle("app.spotifySignIn", {}, True)
+            self.assertIsNone(apps._signin_helper)
+            self.assertFalse(self.core.last_active)
+            self.assertFalse(apps.signing_in)
+        self.assertIn("signal=15", log.getvalue())
+        self.assertNotIn("stop-requested", log.getvalue())
+
     async def test_spotify_signin_ok_never_sends_enter_to_the_page(self):
         async def press(button, local=True):
             await self.core.handle("handset.press", {"button": button}, local)
@@ -456,7 +510,10 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("handset.run", new_callable=AsyncMock) as run, \
                 patch("handset.input_event", new_callable=AsyncMock) as send:
+            run.side_effect = RuntimeError("compositor unavailable")
             await self.core.handle("app.spotifySignIn", {}, True)
+            self.assertIsNone(self.core.media.apps._signin_helper)
+            run.side_effect = None
             browser = self.core.media.apps.process
             self.assertIsNone(self.core.media.apps.navigation)
             run.return_value = json.dumps({"pid": browser.pid, "address": "first"})

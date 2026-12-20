@@ -5,9 +5,11 @@ import os
 from pathlib import Path
 import shlex
 import shutil
+import socket
 import struct
 import subprocess
 import sys
+import time
 from unittest.mock import patch
 
 from aiohttp import web
@@ -51,6 +53,107 @@ async def attach_pointer(tv):
     return writer, move, click
 
 
+def attach_receiver(tv):
+    """One private Wayland virtual keyboard across Settings and all taps."""
+    channel = socket.socket(socket.AF_UNIX)
+    channel.settimeout(2)
+    channel.connect(str(tv.root / tv.env["WAYLAND_DISPLAY"]))
+
+    def pack(*values):
+        return struct.pack("=" + "I" * len(values), *values)
+
+    def request(obj, opcode, data):
+        return pack(obj, ((8 + len(data)) << 16) | opcode) + data
+
+    channel.sendall(request(1, 1, pack(2)))  # wl_display.get_registry
+    interfaces = (b"wl_seat", b"zwp_virtual_keyboard_manager_v1")
+    globals_by_name = {}
+    while len(globals_by_name) < len(interfaces):
+        obj, header = struct.unpack("=II", channel.recv(8, socket.MSG_WAITALL))
+        body = channel.recv((header >> 16) - 8, socket.MSG_WAITALL)
+        name = body[8:-4].rstrip(b"\0")
+        if obj == 2 and name in interfaces:
+            globals_by_name[name] = body[:-4]
+    for number, name in enumerate(interfaces, 3):
+        channel.sendall(request(2, 0, globals_by_name[name] + pack(1, number)))
+    channel.sendall(request(4, 0, pack(3, 5)))  # create_virtual_keyboard
+    keymap = subprocess.check_output(["xkbcli", "compile-keymap", "--layout", "de"], env=tv.env) + b"\0"
+    with os.fdopen(os.memfd_create("test-keymap"), "wb") as fd:
+        fd.write(keymap)
+        fd.flush()
+        channel.sendmsg([request(5, 0, pack(1, len(keymap)))],
+                        [(socket.SOL_SOCKET, socket.SCM_RIGHTS, struct.pack("i", fd.fileno()))])
+
+    async def tap(code, settle=.65):
+        for state in (1, 0):
+            stamp = int(time.monotonic() * 1000) & 0xffffffff
+            channel.sendall(request(5, 1, pack(stamp, code, state)))
+            await asyncio.sleep(.13)
+        await asyncio.sleep(settle)
+
+    return channel, tap
+
+
+def keyboard_visible(tv):
+    # Only the highlighted Q key on the private 1920x1080 display.
+    ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,670 4x4", "-"], env=tv.env)
+    return ppm.endswith(bytes.fromhex("83f7d1") * 16)
+
+
+async def first_input(tv, core, keys, title, marker):
+    apps = core.media.apps
+    receiver, tap = attach_receiver(tv)
+    ok, right, down, up, left, back, home = 353, 106, 108, 103, 105, 158, 172
+    ready = tv.root / "keys-ready"
+    settings = tv.root / "apps-loaded"
+
+    def focused():
+        return json.loads(subprocess.check_output(["hyprctl", "-j", "activewindow"], env=tv.env))["pid"]
+
+    core.remote_enabled = True
+    core.emit("snapshot", private=True, remoteEnabled=True)
+    with receiver:
+        for code in (ok, right, down, up, left, back, home):
+            await tv.wait_for(lambda: focused() is not None)
+            await asyncio.sleep(.5)
+            core.emit("navigate", private=True, page="settings")
+            await asyncio.sleep(.4)
+            settings.unlink(missing_ok=True)
+            for key in (down, right, 28):  # KEY_ENTER
+                await tap(key, .1)
+            await tv.wait_for(settings.exists)
+            await asyncio.sleep(.3)
+            for key in (*([down] * 6), 28, right):
+                await tap(key, .1)
+            ready.unlink(missing_ok=True)
+            if code == ok:
+                (tv.root / "slow-start").touch()
+            await keys("F12")  # local fixture approval, not a physical hold
+            await tv.wait_for(ready.exists)
+            await tv.wait_for(lambda: apps._signin_helper is None)
+            await asyncio.sleep(5.2)
+            proc = apps.process
+            assert apps.signing_in and proc and proc.returncode is None, ("before input", code, proc and proc.returncode)
+            assert title("first") and focused() == proc.pid
+            await tap(code)
+            assert apps._first_control, ("no control reached Core", code)
+            if code in (ok, right):
+                await tv.wait_for(lambda: keyboard_visible(tv))
+                assert core.handset.buttons == ["field"] and core.overlays.current
+                await tap(back)
+                assert not core.overlays.current and title("first")
+            if code not in (back, home):
+                assert apps.signing_in and proc.returncode is None and focused() == proc.pid, (
+                    "after input", code, proc.returncode)
+                assert not title("unexpected-submit")
+                if code == down:
+                    assert title("second")
+                await tap(home)
+            await tv.wait_for(lambda: apps.process is None)
+            assert proc.returncode in (0, -15) and marker.read_text() == "unchanged"
+            print("Settings first input passed", code, "exit", proc.returncode)
+
+
 async def browser(tv):
     runtime = tv.root / "visus"
     runtime.mkdir()
@@ -61,7 +164,9 @@ async def browser(tv):
         path.write_text("#!/bin/sh\n" + command + "\n")
         path.chmod(0o700)
 
-    script("visusctl", "exec " + shlex.join([sys.executable, "-B", str(CORE / "client.py")]) + ' "$@"')
+    client = shlex.join([sys.executable, "-B", str(CORE / "client.py")]) + ' "$@"'
+    script("visusctl", 'if [ "$1" = app.status ]; then ' + client +
+           ' && touch "$HOME/apps-loaded"; exit $?; fi\nexec ' + client)
     script("visus-browser-input", "exec " + shlex.join(
         [sys.executable, "-I", "-B", str(CORE.parent / "browser_input.py")]) + ' "$@"')
     for key in ("Up", "Down", "Left", "Right", "Escape"):
@@ -168,6 +273,11 @@ elif args[-1] == {(CORE / "browser.html").as_uri()!r}:
 else:
     sys.exit(1)
 os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + {str(tv.root / "no-bus")!r}
+slow = os.path.join(os.environ["HOME"], "slow-start")
+if os.path.exists(slow):
+    import time
+    os.unlink(slow)
+    time.sleep(2.5)
 os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
                        "--host-resolver-rules=MAP * ~NOTFOUND", *args])
 """)
@@ -183,6 +293,9 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             marker.write_text("unchanged")
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
             await tv.wait_for(lambda: bool(core.subscribers))
+            if sys.argv[1:] == ["--first-input"]:
+                await first_input(tv, core, keys, title, marker)
+                return
             # Model the attached receiver before both launches. Sway drops
             # keyboard focus if the last virtual keyboard disappears.
             seat = tv.start("wtype", "-s", "120000")
@@ -217,18 +330,13 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await keys("XF86Select")
             assert not title("unexpected-submit"), "OK submitted the provider form"
             assert core.overlays.current and core.handset.buttons == ["field"]
-            # Only the highlighted Q key on the private 1920x1080 display.
-            def keyboard_visible():
-                ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,670 4x4", "-"], env=tv.env)
-                return ppm.endswith(bytes.fromhex("83f7d1") * 16)
-
-            await tv.wait_for(keyboard_visible)
+            await tv.wait_for(lambda: keyboard_visible(tv))
             old_id = core.handset.menu_id
             await keys("XF86Select")
             await keys("XF86Back")
             assert title("next-page") and not core.overlays.current, "Back must discard"
             await keys("XF86Select")
-            await tv.wait_for(keyboard_visible)
+            await tv.wait_for(lambda: keyboard_visible(tv))
             core.emit("signin-ok", private=True, id=old_id)
             await keys("XF86Select")
             await keys("Down", "Down", "Down", *(["Right"] * 5))
@@ -261,7 +369,7 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             await keys("Down")
             assert title("second")
             await keys("XF86Select")
-            await tv.wait_for(keyboard_visible)
+            await tv.wait_for(lambda: keyboard_visible(tv))
             await keys("XF86Back")
             assert title("second") and not core.overlays.current
             await keys("Home")

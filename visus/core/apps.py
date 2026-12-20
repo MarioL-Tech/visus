@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -138,6 +139,27 @@ class Apps:
         self.process = None
         self.current = ""
         self._signin = False
+        self._signin_helper = None
+        self._signin_started = None
+        self._first_control = False
+
+    def signin_event(self, event):
+        # Local journal only. Callers supply fixed lifecycle labels, never
+        # input values, command arguments, window details or browser output.
+        if self._signin_started is None:
+            return
+        if event == "first-control":
+            if self._first_control or not self.active:
+                return
+            self._first_control = True
+        elapsed = round((time.monotonic() - self._signin_started) * 1000)
+        print(f"spotify-signin pid={self.process.pid} ms={elapsed} {event}", file=sys.stderr, flush=True)
+
+    def report_signin_exit(self):
+        if self._signin_started is not None and self.process.returncode is not None:
+            code = self.process.returncode
+            self.signin_event(f"signal={-code}" if code < 0 else f"exit={code}")
+            self._signin_started = None
 
     @property
     def active(self):
@@ -248,9 +270,24 @@ class Apps:
             ],
         }
 
+    async def release_signin_keyboard(self):
+        helper = self._signin_helper
+        if helper is None:
+            return
+        if helper.returncode is None:
+            try:
+                helper.terminate()
+            except ProcessLookupError:
+                pass
+        await helper.wait()
+        self._signin_helper = None
+        self.signin_event("helper-released")
+
     async def _stop(self):
+        await self.release_signin_keyboard()
         if self.active:
             try:
+                self.signin_event("stop-requested")
                 self.process.terminate()
                 try:
                     await asyncio.wait_for(self.process.wait(), 5)
@@ -259,6 +296,7 @@ class Apps:
                     await self.process.wait()
             except ProcessLookupError:
                 await self.process.wait()
+        self.report_signin_exit()
         if self.navigation:
             self.navigation.cancel()
             await asyncio.gather(self.navigation, return_exceptions=True)
@@ -308,23 +346,22 @@ class Apps:
             # but no active keymap. Chrome 150 can crash at first focus if
             # modifiers arrive before the keymap. Select a temporary map
             # with a modifier update, cleared before launch (no keys/text).
-            helper = await asyncio.create_subprocess_exec(
-                "wtype", "-M", "shift", "-m", "shift", "-s", "5000",
+            self._signin_helper = await asyncio.create_subprocess_exec(
+                "wtype", "-M", "shift", "-m", "shift", "-s", "10000",
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )
             try:
                 await asyncio.sleep(.15)
-                if helper.returncode is not None:
+                if self._signin_helper.returncode is not None:
                     raise ValueError("Could not prepare sign-in keyboard")
                 await self._start(app, command, streams, signin, startup=2)
-            finally:
-                if helper.returncode is None:
-                    try:
-                        helper.terminate()
-                    except ProcessLookupError:
-                        pass
-                await helper.wait()
+                # Core must hide the fullscreen dashboard before Chrome can
+                # take focus. Keep the helper until that handoff completes.
+            except BaseException:
+                self.report_signin_exit()
+                await self.release_signin_keyboard()
+                raise
         else:
             await self._start(app, command, streams, signin)
 
@@ -335,6 +372,10 @@ class Apps:
         )
         self.current = app
         self._signin = signin
+        if signin and app == "spotify":
+            self._signin_started = time.monotonic()
+            self._first_control = False
+            self.signin_event("started")
         if streams == asyncio.subprocess.PIPE:
             self.navigation = asyncio.create_task(install_navigation(self.process, CLIENTS[app][1]))
         try:

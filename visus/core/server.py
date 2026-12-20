@@ -112,6 +112,7 @@ class Core:
     async def poll(self):
         while True:
             self.photos.expire()
+            self.media.apps.report_signin_exit()
             active = self.media.active
             navigation = self.media.apps.navigation
             if navigation and navigation.done() and not self.media.lock.locked():
@@ -142,6 +143,28 @@ class Core:
         self.last_active = self.media.active
         self.last_spotify = self.media.spotify_pid
         self.emit("active", active=self.last_active, spotifyPid=self.last_spotify, fullBrowser=self.media.apps.full_browser)
+
+    async def finish_spotify_startup(self):
+        apps = self.media.apps
+        # A live process does not guarantee a Wayland window. Only check
+        # for focus once the dashboard has been told to yield the screen.
+        try:
+            async with asyncio.timeout(5):
+                while apps.active:
+                    # A transient compositor IPC failure isn't a focus signal.
+                    with contextlib.suppress(OSError, RuntimeError, TimeoutError, ValueError):
+                        if await self.handset.chrome_window(apps.process):
+                            apps.signin_event("startup-focus=matched")
+                            break
+                    await asyncio.sleep(.2)
+        except TimeoutError:
+            apps.signin_event("startup-focus=unconfirmed")
+        finally:
+            await apps.release_signin_keyboard()
+        if not apps.active:
+            apps.report_signin_exit()
+            self.publish_active()
+            raise ValueError("Client exited during startup")
 
     async def playback(self, action, data):
         async with self.media.lock:
@@ -197,6 +220,8 @@ class Core:
             else:
                 raise ValueError()
             self.publish_active()
+            if action == "app.spotifySignIn":
+                await self.finish_spotify_startup()
             if action in ("app.spotifySignIn", "app.chromeSignIn"):
                 self.overlay("show", {"type": "system", "duration": 8000, "title": CLIENTS[self.last_active][0] + " sign-in",
                     "text": ("↑ ↓ Focus · OK or → Keyboard · Menu → Send Enter to activate · Home exits"
@@ -217,6 +242,10 @@ class Core:
             raise web.HTTPForbidden()
         if not local and name == "app.launch" and ("original" in data or data.get("id") == "browser"):
             raise web.HTTPForbidden()
+        if local and self.media.apps.signing_in and name in ("app.home", "handset.press", "handset.browser", "input.key"):
+            self.media.apps.signin_event("first-control")
+            if name == "app.home" or (name == "input.key" and data.get("key") == "Home"):
+                self.media.apps.signin_event("home-request")
         group, _, action = name.partition(".")
         if group in ("photo", "video"):
             if action == "open":
