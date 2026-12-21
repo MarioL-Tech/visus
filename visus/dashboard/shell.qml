@@ -646,10 +646,10 @@ ShellRoot {
                 }
                 if (root.photo) {
                     if (!event.isAutoRepeat) {
-                        if (event.key === Qt.Key_F12 && root.photo.phase === "offered")
-                            root.send("photo.approve", {id:root.photo.id})
+                        if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select, Qt.Key_F12].includes(event.key))
+                            photoViewer.confirm(event.key === Qt.Key_F12)
                         else if ([Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape, Qt.Key_Home].includes(event.key))
-                            root.send("photo.close", {id:root.photo.id})
+                            photoViewer.decline()
                     }
                     event.accepted = true
                     return
@@ -916,8 +916,12 @@ ShellRoot {
                 }
             }
             PhotoViewer {
+                id: photoViewer
                 anchors.fill: parent; z: 12
                 stateData: root.photo
+                focused: root.online && content.activeFocus && !root.activeApp && !wireless.item &&
+                         !root.pendingPower && !overlays.interactive && !root.saving
+                onAcceptOffer: identifier => root.send("photo.approve", {id:identifier})
                 onDismiss: root.send("photo.close", {id:root.photo.id})
             }
             // Track motion on the permanent canvas. A newly visible saver

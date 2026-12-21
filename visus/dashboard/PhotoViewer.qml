@@ -1,11 +1,63 @@
 import QtQuick
+import Quickshell.Io
 
 Rectangle {
     id: viewer
     required property var stateData
+    required property bool focused
     signal dismiss()
+    signal acceptOffer(string identifier)
     readonly property string phase: stateData?.phase ?? ""
     readonly property bool video: stateData?.video ?? false
+    readonly property string offer: phase === "offered" ? stateData.id : ""
+    readonly property bool canApprove: !!offer && visible && focused && Window.active
+    property bool retry: false
+    onOfferChanged: { cancelHold(); retry = false }
+    onCanApproveChanged: if (!canApprove) cancelHold()
+    function cancelHold() {
+        approval.offer = ""
+        approval.ready = false
+        if (approval.running) approval.running = false
+    }
+    function decline() {
+        cancelHold()
+        dismiss()
+    }
+    function confirm(localKey) {
+        if (!canApprove) return
+        if (localKey) {
+            cancelHold()
+            acceptOffer(offer)
+        } else if (!approval.pending) {
+            retry = false
+            approval.offer = offer
+            approval.pending = true
+            approval.running = true
+        }
+    }
+    Process {
+        id: approval
+        property string offer: ""
+        property bool pending: false
+        property bool ready: false
+        command: ["visus-share-approval"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line === "ready" && approval.offer && approval.offer === viewer.offer && viewer.canApprove)
+                    approval.ready = true
+            }
+        }
+        onExited: (code, status) => {
+            const id = offer
+            const accepted = ready && code === 0 && status === 0
+            pending = false
+            offer = ""
+            ready = false
+            if (!id || id !== viewer.offer || !viewer.canApprove) return
+            if (accepted) viewer.acceptOffer(id)
+            else viewer.retry = true
+        }
+    }
     visible: !!stateData
     color: Appearance.night
     Image {
@@ -72,7 +124,11 @@ Rectangle {
             text: viewer.video && viewer.phase === "waiting" ? "Open Apps → Send video on your paired device within 90 seconds." :
                 viewer.video && viewer.phase !== "offered" ? "Keep the sender open. OK pauses playback. Back stops it." :
                 viewer.phase === "waiting" ? "Open Apps → Send photo on your paired phone within 90 seconds." :
-                viewer.phase === "offered" ? "Press F12 on the TV keyboard within 30 seconds to accept." :
+                viewer.phase === "offered" ? (approval.ready ?
+                    "Hold OK on the physical G20S for 2–6 seconds, then release." :
+                    approval.offer ? "Release OK and wait for the hold prompt…" :
+                    viewer.retry ? "No approval. Tap OK to retry, or press F12 on the TV keyboard." :
+                    "Tap OK, then wait for the hold prompt. Or press F12 on the TV keyboard.") :
                 viewer.phase === "receiving" ? "Keep the phone open until the transfer finishes." :
                 "Press Back and try another JPEG or PNG."
         }
@@ -80,8 +136,8 @@ Rectangle {
             visible: viewer.phase !== "showing"
             color: Appearance.accent
             font.pixelSize: Appearance.px(26)
-            text: viewer.phase === "offered" ? "Back to decline" : "Back to cancel"
+            text: viewer.phase === "offered" ? "Back to decline   ·   Offer expires after 30 seconds" : "Back to cancel"
         }
     }
-    MouseArea { anchors.fill: parent; onClicked: viewer.dismiss() }
+    MouseArea { anchors.fill: parent; onClicked: viewer.decline() }
 }

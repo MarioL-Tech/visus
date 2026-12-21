@@ -1159,6 +1159,15 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Keyboard-free approval · tested offline.** For a photo or video offer,
+tap OK, wait for the TV prompt, then hold physical G20S OK for 2–6 seconds
+and release. F12 remains available. Phone OK can start the check but cannot
+complete it. The [private dashboard test](../tests/visus-share-approval.py)
+covered both media types, repeated OK, wrong-purpose replies, replacement
+offers, cancellation, retry and F12. The packaged dashboard passed at
+virtual 4K. These checks used a simulated receiver socket, not a paired
+phone or the NUC's USB receiver.
+
 The [phone remote](../visus/remote/README.md#send-one-photo-prototype)
 can send one JPEG or PNG as scaled pixels to the [photo receiver](../visus/core/photos.py).
 Tested locally over loopback HTTPS with Electron, Quickshell and headless
@@ -1176,7 +1185,7 @@ approval and Escape requested cancellation during progress.
 
 **Selected video · local prototype, 19 December 2026.** [Send video](../visus/remote/README.md#send-video-experimental)
 uses the existing paired HTTPS service. The browser sends the size, waits
-for local F12, then streams one fast-start MP4 including metadata to a
+for local approval, then streams one fast-start MP4 including metadata to a
 network-isolated player. No library copy, public listener or cloud relay.
 The first 96 KiB must contain the start of the MP4 index. Limits are
 2 GiB, two hours and a 45-second upload stall. No reliable seek or resume.
@@ -1205,7 +1214,7 @@ is enabled. Do not accept arbitrary DLNA playback URLs.
   tested. Start with a local photo or video from a paired phone.
 - [ ] Test photos over real Wi-Fi from Android and iPhone. Check portrait
   orientation, HEIC export, cancellation, phone sleep and reconnecting.
-  Evaluate a local approval option for households without a TV keyboard.
+  Verify physical G20S approval, short taps and cancellation on the NUC.
 - [ ] Verify a short selected video from each requested PC and smartphone
   after resolving pairing. Test codec failures, audio sync, long clips,
   real Wi-Fi throughput, interruption, sleep, revocation and decoder limits.

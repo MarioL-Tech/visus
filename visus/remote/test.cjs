@@ -200,7 +200,7 @@ async function run() {
   cancelStatus = 200;
   await click('#send-photo');
   await chooseRedPixel();
-  await waitFor("photoStatus.textContent.includes('Waiting for F12')");
+  await waitFor("photoStatus.textContent.includes('Waiting for TV approval') && photoStatus.textContent.includes('G20S')");
   wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
   await waitFor('!sharing.open');
@@ -217,7 +217,7 @@ async function run() {
     fileInput.files = files.files;
     fileInput.dispatchEvent(new Event('change'));
   }`);
-  await waitFor("photoStatus.textContent.includes('Waiting for F12')");
+  await waitFor("photoStatus.textContent.includes('Waiting for TV approval') && photoStatus.textContent.includes('G20S')");
   assert.equal(videoBytes, 0);
   await waitFor("closePhoto.textContent === 'Stop video'");
   assert.equal(videoBytes, 98314);

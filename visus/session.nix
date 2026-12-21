@@ -13,6 +13,9 @@ let
   phoneApproval = pkgs.writeShellScriptBin "visus-phone-approval" ''
     exec ${receiver} --request-phone
   '';
+  shareApproval = pkgs.writeShellScriptBin "visus-share-approval" ''
+    exec ${receiver} --request-share
+  '';
   approvalSocket = name: {
     wantedBy = [ "sockets.target" ];
     socketConfig = {
@@ -69,6 +72,7 @@ let
       pairDevice
       spotifyApproval
       phoneApproval
+      shareApproval
       browserInput
       wtype
       systemd
@@ -98,6 +102,8 @@ in
   systemd.services."visus-spotify-approval@" = approvalService "Chrome sign-in" "--serve";
   systemd.sockets.visus-phone-approval = approvalSocket "phone";
   systemd.services."visus-phone-approval@" = approvalService "phone pairing" "--serve-phone";
+  systemd.sockets.visus-share-approval = approvalSocket "share";
+  systemd.services."visus-share-approval@" = approvalService "photo or video offer" "--serve-share";
 
   programs.hyprland.enable = true;
   # Let greetd restart the TV session. start-hyprland would replace the TV

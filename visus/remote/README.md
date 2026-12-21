@@ -34,9 +34,12 @@ third-party scripts or remote relay are required.
 1. On Visus, open **Apps → Receive photo**. This opens a 90-second window.
 2. On the paired phone, open **Apps → Send photo → Choose photo**. Select
    one JPEG or PNG up to 20 MiB. Keep the screen awake and this page open.
-3. Check the sender IP and image dimensions on the TV. Press **F12 on the
-   TV keyboard** within 30 seconds to accept, or Back to decline. The
-   phone's OK button cannot approve the offer.
+3. Check the sender IP and image dimensions on the TV. **Tap OK** and
+   wait for the hold prompt. On the physical G20S, **hold OK for 2–6
+   seconds and release** within the 15-second check. Alternatively press
+   **F12 on the TV keyboard**. Back declines. The offer expires after
+   30 seconds, even if you retry. The phone's OK can start the check but
+   cannot approve it.
 4. Press Back on the TV or **Stop showing** on the phone to dismiss.
    If the phone cannot confirm dismissal, press Back on the TV or reconnect
    and choose **Retry stop**. Closing the warning leaves dismissal unconfirmed.
@@ -59,8 +62,10 @@ QR reader. Keep that link private. No device platform is certified yet.
    **Apps → Receive video**. On the sender, open **Apps → Send video**
    and select one fast-start MP4 within 90 seconds. Start with a short,
    non-sensitive clip. The file bytes include embedded metadata.
-2. Check the sender address and size. Press **F12 on the TV keyboard**
-   within 30 seconds or decline with Back. Only the size goes in the offer.
+2. Check the sender address and size. As for photos, tap OK, wait for
+   the prompt, then hold OK on the physical G20S for 2–6 seconds and
+   release. F12 on the TV keyboard also accepts. Back declines. Only
+   the size goes in the offer, which expires after 30 seconds.
 3. Keep the sender awake and the page open. OK on the TV pauses or resumes.
    Back, Home or **Stop video** ends sharing. If stopping is unconfirmed,
    use Back on the TV. No resume after disconnection. A pause can stall

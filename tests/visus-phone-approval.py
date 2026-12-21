@@ -22,7 +22,7 @@ sys.path.insert(0, {str(DASHBOARD.parent)!r})
 import visus_g20s
 visus_g20s.PHONE_SOCKET = "phone.sock"
 visus_g20s.SOCKET = "forbidden.sock"
-sys.exit(0 if visus_g20s.request(phone=True) else 1)
+sys.exit(0 if visus_g20s.request("phone") else 1)
 """)
     helper.chmod(0o700)
     attempts = asyncio.Queue()

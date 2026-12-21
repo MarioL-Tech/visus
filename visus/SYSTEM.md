@@ -184,8 +184,8 @@ Only scan the second QR if you intend to give this phone control.
 
 The TV runs `visus-phone-approval` on a dedicated local socket at
 `/run/visus-phone-approval.sock`. It uses the same restricted receiver
-checks as Chrome below. An advisory lock on the receiver prevents the
-two helpers from counting the same hold. Neither grabs input from
+checks as Chrome and media sharing. An advisory lock on the receiver
+prevents multiple helpers counting the same hold. None grabs input from
 Hyprland. The phone client refuses a Chrome reply. Leaving the check,
 changing selection or losing focus disarms the current request. The
 existing TV-only Core action issues the code. A phone cannot supply
@@ -194,6 +194,14 @@ approval flags. Revocation still requires local F12 twice.
 Run `python3 -B tests/visus-phone-approval.py` with the private Sway
 test dependencies to exercise the dashboard with a fixture socket.
 This does not test the actual device node, group permissions or TLS.
+
+## Physical photo and video confirmation
+
+For an incoming offer, tap OK, wait for the hold instruction and use
+the same physical hold as pairing. The separate `visus-share-approval`
+helper only accepts the sharing reply. Back declines, F12 accepts, and
+losing focus or replacing the offer cancels a pending check. Run
+`python3 -B tests/visus-share-approval.py` for the private socket test.
 
 ## Physical Chrome sign-in confirmation
 

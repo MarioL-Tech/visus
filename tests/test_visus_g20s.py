@@ -191,20 +191,21 @@ class ApprovalTest(unittest.TestCase):
     def test_socket_service_rechecks_receiver_before_reply(self):
         import socket
         node = Path("/fixture/event7")
-        for phone, replacement in ((False, node), (True, node), (True, Path("/fixture/event8"))):
+        for purpose, replacement in (("spotify", node), ("phone", node), ("share", node),
+                                     ("share", Path("/fixture/event8"))):
             client, server = socket.socketpair()
             with (client, server, patch.object(probe, "select_node", side_effect=[node, replacement]),
                   patch.object(probe.fcntl, "flock") as lock,
                   patch.object(probe.os, "open", return_value=7) as opened,
                   patch.object(probe.os, "close") as closed, patch.object(probe, "prepare") as prepare,
                   patch.object(probe, "check_access") as check, patch.object(probe, "monitor", return_value=True)):
-                probe.serve(server, phone=phone)
+                probe.serve(server, purpose=purpose)
                 lock.assert_called_once_with(7, probe.fcntl.LOCK_EX | probe.fcntl.LOCK_NB)
                 server.shutdown(socket.SHUT_WR)
                 opened.assert_called_once_with("/dev/input/event7", probe.os.O_RDONLY | probe.os.O_NONBLOCK | probe.os.O_NOFOLLOW)
                 prepare.assert_called_once_with(7, node, [353])
                 self.assertEqual(check.call_count, 2)
-                expected = b"phone\n" if phone else b"spotify\n"
+                expected = (purpose + "\n").encode()
                 self.assertEqual(client.recv(16), expected if node == replacement else b"")
                 closed.assert_called_once_with(7)
 
@@ -220,7 +221,7 @@ class ApprovalTest(unittest.TestCase):
                       patch.object(probe.os, "open", return_value=probe.os.dup(second.fileno())),
                       patch.object(probe, "monitor") as monitor):
                     with self.assertRaises(BlockingIOError):
-                        probe.serve(server, phone=True)
+                        probe.serve(server, purpose="phone")
                     monitor.assert_not_called()
                     server.shutdown(socket.SHUT_WR)
                     self.assertEqual(client.recv(16), b"")

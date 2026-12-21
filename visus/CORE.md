@@ -138,7 +138,12 @@ control. None of these future capture or microphone adapters is enabled.
 See the [phone flow](remote/README.md#send-one-photo-prototype). Local actions
 `photo.open`, `photo.approve` and `photo.close` and private `photo` events
 drive the TV viewer. The latter two actions require the current session ID.
-No new listener is used. On paired HTTPS, POST to `/api/v1/photo/` plus:
+For both photos and videos, OK arms a one-shot check on the local
+`/run/visus-share-approval.sock`, distinct from pairing and Chrome sign-in.
+The dashboard requires a fresh physical G20S hold and release while the
+same offer has focus, or local F12. Core checks the offer ID and deadline
+again. Neither approval action is exposed to the phone. No new network
+listener is used. On paired HTTPS, POST to `/api/v1/photo/` plus:
 
 - `offer`: JSON width and height only. Returns an opaque ID and chunk size.
 - `status` or `cancel`: JSON id. Sessions are bound to the offering token.

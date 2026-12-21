@@ -101,7 +101,7 @@ function openSharing(video) {
   sharing.dataset.kind = video ? 'video' : 'photo';
   $('#photo-title').textContent = video ? 'Send a video' : 'Send a photo';
   $('#share-instructions').textContent = video
-    ? 'Open Apps → Receive video on TV. Choose a fast-start MP4 up to 2 GiB. Approve with F12 on the TV keyboard.'
+    ? 'Open Apps → Receive video on TV. Choose a fast-start MP4 up to 2 GiB. Approve on the TV with the G20S or F12.'
     : photoInstructions;
   fileInput.accept = video ? 'video/mp4' : 'image/jpeg,image/png';
   photoStatus.textContent = video
@@ -155,7 +155,7 @@ fileInput.onchange = async () => {
       return;
     }
     job.id = id;
-    photoStatus.textContent = 'Waiting for F12 on the TV keyboard…';
+    photoStatus.textContent = 'Waiting for TV approval. Tap OK on the G20S, then follow the TV prompt. Or press F12 on the TV keyboard.';
     while (transfer === job) {
       await new Promise(resolve => setTimeout(resolve, 750));
       if (transfer !== job) return;

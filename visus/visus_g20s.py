@@ -137,6 +137,7 @@ def main():
 KEY_SELECT = 353
 SOCKET = "/run/visus-spotify-approval.sock"
 PHONE_SOCKET = "/run/visus-phone-approval.sock"
+SHARE_SOCKET = "/run/visus-share-approval.sock"
 HOLD_US = 2_000_000
 
 
@@ -193,7 +194,7 @@ def monitor(fd, channel):
     return False
 
 
-def serve(channel, *, phone=False):
+def serve(channel, *, purpose):
     node = select_node()
     fd = os.open("/dev/input/" + node.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
@@ -205,20 +206,21 @@ def serve(channel, *, phone=False):
         if monitor(fd, channel):
             check_access(fd, node)
             if select_node() == node:
-                channel.sendall(b"phone\n" if phone else b"spotify\n")
+                channel.sendall((purpose + "\n").encode())
     finally:
         os.close(fd)
 
 
-def request(*, phone=False):
+def request(purpose="spotify"):
+    sockets = {"spotify": SOCKET, "phone": PHONE_SOCKET, "share": SHARE_SOCKET}
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(17)
-        channel.connect(PHONE_SOCKET if phone else SOCKET)
+        channel.connect(sockets[purpose])
         with channel.makefile("rb") as stream:
             if stream.readline(16) != b"ready\n":
                 return False
             print("ready", flush=True)
-            return stream.readline(16) == (b"phone\n" if phone else b"spotify\n")
+            return stream.readline(16) == (purpose + "\n").encode()
 
 
 if __name__ == "__main__":
@@ -227,11 +229,13 @@ if __name__ == "__main__":
             raise ValueError("Unsupported architecture")
         if sys.argv[1:] == ["--check"]:
             main()
-        elif sys.argv[1:] in (["--serve"], ["--serve-phone"]):
+        elif sys.argv[1:] in (["--serve"], ["--serve-phone"], ["--serve-share"]):
             with socket.socket(fileno=0) as connection:
-                serve(connection, phone=sys.argv[1] == "--serve-phone")
-        elif sys.argv[1:] in (["--request"], ["--request-phone"]):
-            sys.exit(0 if request(phone=sys.argv[1] == "--request-phone") else 1)
+                serve(connection, purpose={"--serve": "spotify", "--serve-phone": "phone",
+                                           "--serve-share": "share"}[sys.argv[1]])
+        elif sys.argv[1:] in (["--request"], ["--request-phone"], ["--request-share"]):
+            purpose = {"--request": "spotify", "--request-phone": "phone", "--request-share": "share"}[sys.argv[1]]
+            sys.exit(0 if request(purpose) else 1)
         else:
             sys.exit(1)
     except (OSError, ValueError, KeyError, struct.error) as error:
