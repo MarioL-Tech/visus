@@ -673,9 +673,12 @@ does not establish that Spotify Free stays playing in a real session.
 - [x] On the signed-in NUC, Right from a playlist track reached Now Playing
   directly, Left restored the same row, and Back restored the original mix
   card. The music panel used about a quarter of the screen.
-- [ ] Check the narrower docked Your Library column on the NUC. Verify
-  the 22% cap leaves titles readable and more space for the playlist.
-  Offline checks cover collapsed, docked and expanded widths.
+- [x] Verified the narrower docked Your Library column on the NUC. With
+  the 22% cap, the playlist showed an album column and Right/Left still
+  returned to the same track. Offline checks cover collapsed, docked and
+  expanded widths.
+- [ ] Confirm library title readability from the sofa; the low-resolution
+  camera check verified layout and focus only.
 - [ ] Verify [Browse and Search](../visus/core/spotify.js) on a signed-in
   account. The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent
