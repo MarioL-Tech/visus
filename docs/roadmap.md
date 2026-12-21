@@ -1075,6 +1075,12 @@ reset after completion or changed modification time, WAV decoding and
 restart, and recovery after an unreadable movie. In a separate isolated
 Chrome test, natural mpv exit restored the parked player still paused.
 
+On the updated NUC, the running Core and dashboard paths and the mpv
+input file matched the tested build. Videos and Music had no supported
+files. Both showed the empty state; arrows and OK did not start a player.
+Back from Music restored its tile, then the original Dock selection.
+This verifies navigation, not local decoding or resume on the NUC.
+
 On the signed-in NUC, Visus remote inputs moved between Jellyfin libraries
 and down and up a column in Movies. OK opened the second poster's details.
 Back restored that poster, including after Home and relaunch without a
