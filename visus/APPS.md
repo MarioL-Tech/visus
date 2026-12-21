@@ -148,6 +148,11 @@ the column even across a shorter row. Left at the first item opens the
 sidebar. OK activates the original Spotify control. Player starts on
 play/pause when available and includes only previous, play/pause and next.
 
+**Your Library:** Open the Visus sidebar, select **Library** below Search,
+then press Right or OK. Up/Down moves between loaded items. OK activates
+Spotify's row action, not the artwork's play button. Back from a playlist
+returns to the selected library row if Spotify still has it loaded.
+
 On desktop playlists, **Right** on a track moves directly to the title in
 an open, recognized Now Playing panel. **Left** returns to the track.
 OK follows Spotify's own title link, which may open the album.

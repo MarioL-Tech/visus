@@ -58,11 +58,13 @@
         // Desktop uses a main landmark. The compact player instead
         // places several independent carousels directly under #main.
         const browse = '#main main, #main [role="main"], #main [data-testid="carousel-mwp"]';
+        const libraryRow = '[role=group][aria-labelledby^="listrow-title-spotify:"]';
+        const libraryAction = libraryRow + ' > [role=button][aria-labelledby^="listrow-title-spotify:"]';
         const actions = [
             ["Browse", browse, '[data-testid="card-click-handler"], a[href], button, [role=button][tabindex]'],
             ["Search", 'form[role="search"]', 'input'],
             ["Library", '#Desktop_LeftSidebar_Id, [data-testid="left-sidebar"], [data-testid="your-library-x"]',
-                'a[href], button, [role="button"][tabindex]'],
+                'a[href], button, [role="button"][tabindex], ' + libraryAction],
             ["Player", '[data-testid="now-playing-bar"]', 'button, a[href]'],
             ["Login", '#main', '[data-testid="login-button"],a[href*="accounts.spotify.com/login"]']
         ];
@@ -71,7 +73,7 @@
         let column = 0;
         const cardGroup = '[data-testid="home-card"],[data-encore-id="card"]';
         const group = el => el.closest(cardGroup) || el.closest('[data-testid="card-click-handler"]');
-        const tile = el => el.closest('[data-testid="tracklist-row"]') || group(el) || el;
+        const tile = el => el.closest('[data-testid="tracklist-row"],' + libraryRow) || group(el) || el;
         function usable(control) {
             return !control.matches(":disabled,[aria-disabled=true],input[type=hidden]") &&
                 !control.closest("[inert],[aria-hidden=true],[hidden]") &&
@@ -92,6 +94,7 @@
             const items = sectionControls(link).filter(usable);
             if (["visus-search", "visus-login"].includes(link.button.id)) return items.slice(0, 1);
             const player = link.button.id === "visus-player";
+            const library = link.button.id === "visus-library";
             const tracks = new Map();
             const cards = new Map();
             for (const item of items) {
@@ -105,6 +108,9 @@
             }
             return items.filter(el => {
                 if (player) return el.matches(transport);
+                // In list mode the title is text. Only the full-row action
+                // opens the item; artwork and trailing buttons are separate.
+                if (library && el.closest(libraryRow)) return el.matches(libraryAction);
                 // One stop per track/card, not artist, album and overflow
                 // buttons on every row. Prefer an actual play action on tracks.
                 const row = el.closest('[data-testid="tracklist-row"]');
@@ -124,7 +130,7 @@
             // Spotify's React grid redirects DOM focus to the row (and
             // sometimes the last poster). Keep a logical selection there;
             // OK still activates the original link. Text fields need focus.
-            if (group(control) && control.closest('[role="grid"]')) {
+            if (control.matches(libraryAction) || (group(control) && control.closest('[role="grid"]'))) {
                 document.activeElement?.blur();
             } else {
                 control.focus({preventScroll: true});
@@ -258,6 +264,7 @@
         const trail = [];
         let opening, restoring;
         function identity(el) {
+            if (el.matches(libraryAction)) return el.parentElement.getAttribute("aria-labelledby");
             return (el.matches(music) ? el : tile(el).querySelector(music))?.getAttribute("href");
         }
         window.navigation?.addEventListener("currententrychange", event => {
@@ -265,7 +272,9 @@
                     performance.now() - opening.time < 3000) {
                 trail.push({...opening, destination: navigation.currentEntry.key});
                 if (trail.length > 20) trail.shift();
-                restoring = {link: links[0], index: 0, column: 0, old: selected,
+                // A library row stays mounted when the center pane changes.
+                const old = opening.link.button.id === "visus-library" ? candidates(links[0])[0] : selected;
+                restoring = {link: links[0], index: 0, column: 0, old,
                     key: navigation.currentEntry.key, until: performance.now() + 3000};
                 requestAnimationFrame(restore);
                 current = links[0];

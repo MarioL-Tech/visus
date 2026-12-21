@@ -371,6 +371,46 @@ app.whenReady().then(async () => {
     await browserKey("Escape", 27, "result1");
     page.debugger.detach();
     console.log("Spotify search return, field replacement and TV focus at 720p, 1080p and 4K passed");
+    // Signed-in list mode: Spotify uses a full-row action instead of a link.
+    await js(`{
+        const nav = document.querySelector('[data-testid="left-sidebar"]');
+        nav.hidden = false;
+        nav.id = "Desktop_LeftSidebar_Id";
+        nav.innerHTML = '<button>Create</button><div role="grid">' + [1,2,3].map(i => {
+            const label = "listrow-title-spotify:playlist:" + i;
+            return '<div role="row" aria-rowindex="' + i + '"><div role="gridcell">' +
+                '<div role="group" aria-labelledby="' + label + '">' +
+                '<div role="button" tabindex="-1" aria-labelledby="' + label + ' subtitle" ' +
+                (i === 2 ? 'aria-disabled="true"' : '') + ' style="height:42px">Open</div>' +
+                '<span id="' + label + '">Playlist</span><button>More</button></div></div></div>';
+        }).join("") + '</div>';
+        window.libraryClicks = [];
+        nav.onclick = e => {
+            window.libraryClicks.push(e.target.getAttribute("aria-labelledby"));
+            history.pushState({}, "", "/playlist/3");
+            document.querySelector("main").innerHTML = '<a href="/track/3" id="inside">Track</a>';
+        };
+        true;
+    }`);
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    assert((await available()).includes("Library"));
+    await key("Escape", "visus-search");
+    await key("ArrowDown", "visus-library");
+    await key("ArrowRight", "");
+    const libraryIndex = () => js('document.querySelector("[data-visus-entry]")?.closest("[role=row]")?.ariaRowIndex');
+    assert.equal(await libraryIndex(), "1");
+    await key("ArrowDown", "");
+    assert.equal(await libraryIndex(), "3");
+    assert.deepEqual(await js("libraryClicks"), []);
+    await key("Enter", "");
+    await js('new Promise(resolve => setTimeout(resolve, 300))');
+    assert.deepEqual(await js("libraryClicks"), ["listrow-title-spotify:playlist:3 subtitle"]);
+    assert.equal(await js("document.activeElement.id"), "inside");
+    await key("Escape", "inside");
+    await js('new Promise(resolve => setTimeout(resolve, 350))');
+    assert.equal(await libraryIndex(), "3");
+    await key("ArrowLeft", "visus-library");
+    console.log("Spotify signed-in library rows, activation and Back passed");
     await js('document.querySelector("#main").remove()');
     await js('new Promise(resolve => setTimeout(resolve, 500))');
     assert.equal(await js('document.querySelector("#visus-music") === null'), true);
