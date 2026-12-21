@@ -700,10 +700,11 @@ Test with the TV web player selected as Spotify's playback device.
   first upcoming item played next in Now Playing. On returning, the
   same queue panel showed the remaining four visible covers in order.
   No skip or queue edit was used. This was a music-to-music transition.
-- [ ] Recheck Menu → Next field → Queue → OK on the updated NUC.
-  In a Chromium fixture, OK activated the old Skip selection instead
-  of Queue. Tab and Shift+Tab now release the D-pad selection. The
-  live queue check used native Space, not the updated OK handler.
+- [x] Verified Menu → Next field → Queue → OK on the updated NUC.
+  The focus outline moved from Lyrics to Queue and OK opened the
+  queue panel. Playback advanced from 87 to 93 seconds on the same
+  track. The offline fixture separately checks that moving from Skip
+  to Queue does not replay the old Skip selection.
 - [x] Observed a natural three-ad break on the NUC. Now Playing showed
   ad artwork and progress, then automatically returned to the next song
   shown in Spotify's queue before the break. Same Chrome process; no
