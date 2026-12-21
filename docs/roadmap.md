@@ -1032,6 +1032,15 @@ to the original channel without activation. Offline fixtures cover visible
 columns, explicit paging and separate channel selection. The programme
 guide, catch-up, regional playback and return from ads still need checks.
 
+On Joyn Austria's public `/suche` page, Electron guest checks used the
+TV keyboard for a four-character query. Back kept the text. Down,
+Right, Up, Down reached the first two posters, the search box and the
+first poster again without opening a title. Joyn's zero-width series
+links need the surrounding card for the outline and scroll position.
+Offline tests also cover one result, partial overlap by the sticky
+header and yielding focus to the consent dialog. Check the G20S on
+the TV separately. No real consent choice or playback was tested.
+
 - [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
   Check whether the provider exposes a usable left menu, whether Back
   reloads the document and whether the same poster remains highlighted.

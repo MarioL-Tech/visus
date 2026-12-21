@@ -288,10 +288,9 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertIn('location.origin === "https://www.netflix.com"', source)
         self.assertLess(source.index("data-visus-consent-focus"), source.index("visus-login-keyboard"))
         self.assertLess(source.index("visus-login-keyboard"), source.index("function catalogTargets"))
-        self.assertNotIn("visus-login-keyboard", await self.navigation_source("www.joyn.at"))
 
     async def test_catalog_search_keyboard_scope_and_order(self):
-        for host in ("www.primevideo.com", "www.disneyplus.com"):
+        for host in ("www.primevideo.com", "www.disneyplus.com", "www.joyn.at"):
             source = await self.navigation_source(host)
             self.assertTrue(source.startswith(f'if (location.origin === "https://{host}")'))
             self.assertLess(source.index("data-visus-consent-focus"), source.index("visus-search-keyboard"))

@@ -13,6 +13,7 @@
     const disneyTile = disneyRow + ' [data-testid^="collection-tile-"]';
     const joyn = location.origin === "https://www.joyn.at";
     const joynRow = 'section:is([data-testid="LL"],[data-testid="LS"],[data-testid="LT10"])';
+    const joynSearch = '[data-testid="SRCHPM"]';
     const dialogs = "dialog[open],[aria-modal=true]";
     const controls = [
         "a[href]", "button", "input", "select", "textarea", "[contenteditable=true]",
@@ -143,15 +144,21 @@
     if (joyn) posterLinks.push(
         joynRow + ' a[data-testid="LLP"][href^="/play/live-tv?channel_id="]',
         joynRow + ' a:is([data-testid="CSP"],[data-testid="LL--series"],[data-testid="LL--movie"])' +
+            ':is([href^="/serien/"],[href^="/filme/"])',
+        joynSearch + ' a:is([data-testid^="SRCHCRESSTD-"],[data-testid="CSP"])' +
             ':is([href^="/serien/"],[href^="/filme/"])'
     );
     const posterSelector = posterLinks.join(",");
     const wrapper = '[data-testid="card"],[data-testid="super-carousel-card"],.title-card' +
-        (disney ? "," + disneyTile : "");
+        (disney ? "," + disneyTile : "") + (joyn ? "," + joynSearch + ' [data-testid="CS"]' : "");
     const tile = el => el.closest(wrapper) || el;
+    // Joyn's search link can be 0×0 with a positioned child covering the
+    // poster. Measure the card, but hit-test and focus the real link.
+    const bounds = el => (joyn && el.matches('a[data-testid^="SRCHCRESSTD-"]') &&
+        el.closest(joynSearch) ? tile(el) : el).getBoundingClientRect();
     // Count columns on the visible page, not all off-screen copies.
     function onPage(el) {
-        const viewport = joyn ? scrollRow(el, el.closest(joynRow)) : disney ? el.closest(disneyRow) :
+        const viewport = joyn ? scrollRow(el, el.closest(joynRow + "," + joynSearch)) : disney ? el.closest(disneyRow) :
             prime ? el.closest(primeList) : el.closest(".slider .sliderContent")?.parentElement;
         if (!viewport) return true;
         const frame = viewport.getBoundingClientRect();
@@ -161,7 +168,9 @@
     }
     function catalogTargets() {
         const titles = document.querySelectorAll(posterSelector);
-        if (titles.length < 2) return null;
+        // A single Joyn search result still needs its wrapper for focus.
+        const minimum = joyn && document.querySelector(joynSearch) ? 1 : 2;
+        if (titles.length < minimum) return null;
         const targets = new Set(), posters = new Set();
         for (const title of titles) {
             const poster = tile(title);
@@ -170,7 +179,7 @@
             posters.add(poster);
             targets.add(title);
         }
-        if (targets.size < 2) return null;
+        if (targets.size < minimum) return null;
         const cards = [...targets];
         for (const el of document.querySelectorAll([
             'input', 'select', 'textarea', 'a[href="/"]', 'a[href="/browse"]',
@@ -231,12 +240,12 @@
                     (!page && !["auto", "scroll"].includes(getComputedStyle(box).overflowY))) continue;
             const top = page ? 0 : box.getBoundingClientRect().top + box.clientTop;
             const height = page ? innerHeight : box.clientHeight;
-            const r = el.getBoundingClientRect();
+            const r = bounds(el);
             if (r.top >= top && r.bottom <= top + height && hit(el, r)) continue;
             moved.push([box, box.scrollTop]);
             box.scrollTo({top: box.scrollTop + r.top + r.height / 2 - top - height / 2, behavior: "instant"});
         }
-        if (hit(el, el.getBoundingClientRect())) {
+        if (hit(el, bounds(el))) {
             el.focus({preventScroll: true});
             if (document.activeElement === el) return true;
         }
@@ -282,7 +291,7 @@
         const row = scrollRow(el, document);
         const start = row?.scrollLeft;
         if (row) {
-            const box = row.getBoundingClientRect(), r = el.getBoundingClientRect();
+            const box = row.getBoundingClientRect(), r = bounds(el);
             const delta = r.left < box.left ? r.left - box.left : Math.max(0, r.right - box.right);
             if (delta) row.scrollBy({left: delta, behavior: "instant"});
         }
@@ -301,11 +310,13 @@
     function moveShelf({cards, targets}, current, key) {
         const horizontal = key === "ArrowRight" || key === "ArrowLeft";
         // A wide search box otherwise drops into the middle of the row.
-        if (disney && key === "ArrowDown" && window.visusDisneySearch?.(current)) {
+        if (key === "ArrowDown" && window.visusCatalogSearch?.(current)) {
             const bottom = current.getBoundingClientRect().bottom;
             const first = cards.find(el => {
-                const r = el.getBoundingClientRect();
-                return r.top >= bottom && onPage(el) && hit(el, r);
+                const r = bounds(el);
+                // Joyn scrolls the top of the poster under its sticky input.
+                const y = joyn ? r.top + r.height / 2 : r.top;
+                return y >= bottom && onPage(el) && hit(el, r);
             });
             if (first) return selectCard(first, 0);
         }
@@ -334,7 +345,7 @@
             }
             return true;
         }
-        if (!cards.includes(current) || !hit(current, current.getBoundingClientRect())) return false;
+        if (!cards.includes(current) || !hit(current, bounds(current))) return false;
         railReturn = null;
         // Left/Right can scroll a shelf, changing which column
         // the poster occupies. Recompute that column on the next Up/Down.
@@ -342,6 +353,14 @@
         const step = tvStep(items, current, key, current === selected ? column : undefined, tile);
         const scrolling = ((prime || joyn) && row) || (disney && current.closest(disneyRow));
         if (step.el) return selectCard(step.el, scrolling && horizontal ? undefined : step.column);
+        if (joyn && key === "ArrowUp" && current.closest(joynSearch)) {
+            const query = [...targets].find(el => window.visusCatalogSearch?.(el));
+            if (query && focusVertical(query)) {
+                target = query;
+                draw();
+                return true;
+            }
+        }
         if (row && horizontal) {
             const button = row.querySelector(key === "ArrowRight" ? nextArrow : prevArrow);
             if (button && button.dataset.disabled !== "true" && available(button) &&
@@ -424,6 +443,9 @@
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
         const key = event.key;
         const current = document.activeElement;
+        // Joyn can open a nested shadow dialog after results arrive.
+        // Leave its native focus trap in charge, not the catalog below.
+        if (joyn && current?.matches("cmp-banner")) return;
         if (streaming) {
             // A held Back can repeat while the provider rebuilds the shelf.
             if (restoreTimer && key === "Escape" && event.repeat && current === document.body &&
@@ -479,9 +501,9 @@
         if (playerActive()) return;
 
         const vertical = catalog && !horizontal;
-        if (disney && vertical && current.matches('[aria-expanded=true]') &&
-                window.visusDisneySearch?.(current)) return;
-        let origin = current.matches(controls) ? current.getBoundingClientRect() : null;
+        if (vertical && current.matches('[aria-expanded=true]') &&
+                window.visusCatalogSearch?.(current)) return;
+        let origin = current.matches(controls) ? bounds(current) : null;
         const candidates = [];
         const modal = current.closest(dialogs) || modalOpen();
         const root = modal || document.fullscreenElement || document;

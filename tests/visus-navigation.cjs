@@ -792,8 +792,7 @@ app.whenReady().then(async () => {
         </div>`, {headers: {"Content-Type": "text/html"}}));
     for (const host of Object.keys(fixtures)) {
         await win.loadURL("https://" + host + (host === "www.disneyplus.com" ? "/en-at" : "/"));
-        const providerScript = ["www.netflix.com", "www.primevideo.com", "www.disneyplus.com"].includes(host)
-            ? [consent, login, navigationScript].join("\n") : script;
+        const providerScript = [consent, login, navigationScript].join("\n");
         await page.executeJavaScriptInIsolatedWorld(42, [{code: providerScript}]);
         await key("ArrowDown", "one");
         await key("ArrowRight", "two");
@@ -1073,6 +1072,51 @@ app.whenReady().then(async () => {
             assert(await js("!!window.channelSelected"));
             page.debugger.detach();
             console.log("Joyn live channel links, film/series rows, paging and explicit OK passed");
+            // The real search link is zero-sized, with a positioned child covering the card.
+            await js(`history.pushState({}, "", "/suche");
+                document.body.innerHTML = '<div data-testid="SRCHPM">' +
+                    '<input id="query" type="search" data-testid="SRCHINP" style="width:430px">' +
+                    '<button id="clear">Clear</button><button data-testid="LRA">Next</button>' +
+                    '<div style="display:flex;overflow-x:scroll;width:450px;margin-top:60px">' +
+                    [0,1,2,3].map(i => '<div data-testid="CS" style="position:relative;flex:none;width:150px;height:200px">' +
+                        '<a id="joy'+i+'" data-testid="SRCHCRESSTD-Series" style="display:block;width:0;height:0" href="/serien/'+i+'">' +
+                        '<span style="position:absolute;inset:0">Series</span></a></div>').join("") + '</div></div>';
+                document.querySelector("[data-testid=SRCHPM]").onclick = e => { e.preventDefault(); window.chosen = true; };
+                document.querySelector("#query").focus()`);
+            page.debugger.attach();
+            await typeKeys("query", "Enter");
+            assert(await searchBoard(), "Joyn search keyboard missing");
+            await typeKeys("query", "Enter", "ArrowRight", "Enter", "Escape");
+            assert(!await searchBoard() && await js('document.activeElement.value === "qw"'));
+            await typeKeys("joy0", "ArrowDown");
+            assert.equal(await js('document.documentElement.querySelector(":scope > div[aria-hidden=true]").style.width'), "150px");
+            for (const id of ["joy1","joy2","joy3"]) await typeKeys(id, "ArrowRight");
+            await typeKeys("query", "ArrowUp");
+            await js('document.querySelectorAll("[data-testid=CS]").forEach((el,i) => {if(i) el.remove()})');
+            // After scrolling, Joyn's sticky header covers the poster's
+            // upper edge, but the center is still below the query.
+            await js('document.querySelector("[data-testid=CS]").parentElement.style.marginTop = "-8px"');
+            await typeKeys("joy0", "ArrowDown");
+            await typeKeys("query", "ArrowUp");
+            assert(!await js("!!window.chosen"));
+            await typeKeys("query", "Enter");
+            assert(await searchBoard());
+            await js(`const cmp = document.createElement("cmp-banner");
+                document.body.append(cmp);
+                cmp.attachShadow({mode:"open"}).innerHTML = '<button>Preferences</button>';
+                cmp.shadowRoot.querySelector("button").focus()`);
+            assert(!await searchBoard());
+            await key("ArrowUp", "", false);
+            await js('document.querySelector("cmp-banner").remove(); document.querySelector("#query").focus()');
+            await typeKeys("query", "Enter");
+            assert(await searchBoard());
+            await js('history.pushState({}, "", "/login")');
+            assert(!await searchBoard());
+            await typeKeys("query", "Enter");
+            assert(!await searchBoard() && !await board());
+            await js('history.pushState({}, "", "/")');
+            page.debugger.detach();
+            console.log("Joyn search keyboard, full card focus, scrolling and query return passed");
         }
         // A non-scrolling grid must not jump to the next row at its edge.
         await js(`document.body.innerHTML = '<button id="edge">First</button>' +

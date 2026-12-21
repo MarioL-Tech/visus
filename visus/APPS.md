@@ -155,6 +155,12 @@ titles. Up/Down follows the visible column across recognized rows.
 OK on a row arrow changes pages; OK on a channel or title opens Joyn's
 own link. Moving the highlight alone does not select a channel.
 
+**Joyn search:** On Suche, focus the search box and press OK. Type
+with the arrows and OK. Back or Done closes the keyboard without
+clearing the query. Down enters the first visible series or film row.
+Use Left/Right for posters and Up from the top row to edit the query.
+When Joyn opens its consent dialog, the site handles that dialog.
+
 If OK opens a detail view by adding a history entry in the same document,
 Back can return to the same poster, including after a short loading delay.
 A new key or pointer press cancels pending restoration. Full reloads,
