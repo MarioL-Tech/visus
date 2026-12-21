@@ -23,6 +23,7 @@ pass one or more fields to `system.setDisplay` to persist them.
 | wallpaper | aurora | aurora, solid |
 | animations | true | true, false |
 | saver | 3 | 0 (off), 1, 3, 5, 10, 15 minutes |
+| saverMusic | true | true (show playing track), false (clock only) |
 | timeout | 0 | 0 (never), 5, 10, 15, 30, 60 minutes |
 
 The Current wallpaper uses the existing `aurora` preference. Solid black uses
@@ -33,6 +34,14 @@ The screensaver runs on Home, not over a foreground player or active
 dialog. Start it manually from Menu on Home. Screen timeout powers down the
 display independently; choose a longer timeout than the screensaver delay
 if you want to see both.
+
+**Settings → Display → Screensaver music** controls the clock screen,
+not playback. **Clock only** hides the Spotify logo, title and artist
+even when tracks change. The date and time remain. It does not hide
+Home, Now Playing or independent notifications after a wake or lock
+the TV. **Show playing track** shows the title and artist on separate
+lines only during active playback. With animations off the background
+stays still and the clock changes position without sliding.
 
 ### Screensaver wake
 
@@ -120,7 +129,8 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   a separate OK then activates the selected shortcut.
 - `python3 -B tests/visus-music.py` also needs dbus-next. A mock player
   withdraws and restores playback controls in Now Playing. The test
-  checks fallback artwork and that OK still opens Spotify rather
+  checks progress, paused playback, clock-only mode, phone offer
+  priority, fallback artwork and that OK still opens Spotify rather
   than skipping a track. It also checks focus when the generic ad
   label appears with Previous or Next selected, then music returns.
   Add `--idle` for the real one-minute saver delay.

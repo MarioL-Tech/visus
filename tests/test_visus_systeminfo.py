@@ -97,18 +97,22 @@ class SystemSettingsTests(unittest.TestCase):
             run.assert_not_called()
 
     def test_appearance_preferences(self):
-        self.assertEqual(system.handle("preferences", {}), {"textSize": 90, "timeout": 0, "saver": 3, "wallpaper": "aurora", "animations": True, "homeLayout": "classic"})
+        self.assertEqual(system.handle("preferences", {}), {"textSize": 90, "timeout": 0, "saver": 3,
+                         "saverMusic": True, "wallpaper": "aurora", "animations": True, "homeLayout": "classic"})
         system.handle("setDisplay", {"homeLayout": "dock"})
         with self.assertRaises(ValueError):
             system.handle("setDisplay", {"homeLayout": "unknown"})
-        system.handle("setDisplay", {"timeout": 10, "animations": False, "saver": 1})
+        system.handle("setDisplay", {"timeout": 10, "animations": False, "saver": 1, "saverMusic": False})
+        with self.assertRaises(ValueError):
+            system.handle("setDisplay", {"saverMusic": 1})
         with self.assertRaises(ValueError):
             system.handle("setDisplay", {"saver": True})
         system.handle("setDisplay", {"wallpaper": "solid", "textSize": 80})
         for change in ({"textSize": 45}, {"timeout": False}, {"wallpaper": "file:///x"}, {"animations": 1}):
             with self.assertRaises(ValueError):
                 system.handle("setDisplay", change)
-        self.assertEqual(system.preferences(), {"textSize": 80, "timeout": 10, "saver": 1, "wallpaper": "solid", "animations": False, "homeLayout": "dock"})
+        self.assertEqual(system.preferences(), {"textSize": 80, "timeout": 10, "saver": 1,
+                         "saverMusic": False, "wallpaper": "solid", "animations": False, "homeLayout": "dock"})
 
     def test_network_with_ipv6(self):
         self.run.side_effect = ["connected", "GENERAL.DEVICE:enp2\nGENERAL.TYPE:ethernet\n"

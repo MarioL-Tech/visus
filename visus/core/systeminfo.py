@@ -22,6 +22,7 @@ OPTIONS = {
     "textSize": (90, 80, 100),
     "timeout": (0, 5, 10, 15, 30, 60),
     "saver": (3, 0, 1, 5, 10, 15),
+    "saverMusic": (True, False),
     "wallpaper": ("aurora", "solid"),
     "animations": (True, False),
 }

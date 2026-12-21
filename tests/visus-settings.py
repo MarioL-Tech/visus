@@ -5,6 +5,10 @@ from visus_wayland import run
 
 REPLIES = """
 case "$1" in
+    system.display|system.setDisplay)
+        echo "$1 $2" >> calls
+        echo '{"output":"TV","resolution":"1920x1080","refreshRate":60,"scale":1,"saver":3,"saverMusic":true,"animations":false,"wallpaper":"solid"}'
+        exit 0 ;;
     ha.status)
         if [ -f configured ]; then
             echo '{"url":"https://ha.invalid","message":"Connected","entities":[{"name":"Lamp","entity_id":"light.fixture","room":"Office","favorite":true,"available":true,"state":"off","actions":["turn_on"]}]}'
@@ -70,6 +74,8 @@ async def settings(tv):
     await tv.event("navigate", page="settings")
     await tv.keys("Return")
     await tv.expect("system.display", {})
+    await tv.keys(*(["Down"] * 10), "Return")
+    await tv.expect("system.setDisplay", {"saverMusic": False})
     await tv.keys("Escape")
 
     # Back on the HDMI submenu must choose its safe first row, not

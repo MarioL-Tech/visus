@@ -318,6 +318,13 @@ playback command. If the widget disappears, focus returns to the previous
 Home tile or dock entry. When there is no matching media session, OK on
 the title reopens Spotify and the widget skips play/pause.
 
+Home shows a read-only progress bar only when the player supplies a
+position and a positive duration. It adds no remote stops or seek
+actions. The widget and Now Playing share one timer, which stops while
+paused or under the screensaver. An incoming sharing prompt keeps its
+own full-screen controls; OK does not pass through to music. To hide
+song details while idle, see [Screensaver music](SYSTEM.md).
+
 Progress and controls depend on that session's capabilities. Chrome can
 report both skip commands during an ad. Now Playing hides them for the
 observed “Advertisement” title with no artist or album. Other ad labels

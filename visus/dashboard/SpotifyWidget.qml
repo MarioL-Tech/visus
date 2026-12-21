@@ -1,8 +1,10 @@
 import QtQuick
+import Quickshell.Services.Mpris
 
 Rectangle {
     id: widget
     required property var player
+    required property real progress
     required property int selected
     signal choose(int index)
     width: 604; height: 118; radius: 22
@@ -21,7 +23,8 @@ Rectangle {
         index: 0; x: 11; width: 390
         AppIcon { x: 18; width: 56; name: "spotify"; anchors.verticalCenter: parent.verticalCenter }
         Column {
-            x: 94; width: 282; anchors.verticalCenter: parent.verticalCenter; spacing: 5
+            x: 94; width: 282; anchors.verticalCenter: parent.verticalCenter; spacing: 3
+            anchors.verticalCenterOffset: widget.progress >= 0 ? -6 : 0
             Text {
                 width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
                 color: open.chosen ? "#0d2135" : "white"; font.weight: Font.DemiBold
@@ -30,7 +33,19 @@ Rectangle {
             Text {
                 width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
                 color: open.chosen ? "#20463e" : "#b3cce4"; font.pixelSize: Appearance.px(23)
-                text: widget.player ? (widget.player.trackArtist || "Now Playing") : "Return to player"
+                text: widget.player?.playbackState === MprisPlaybackState.Paused
+                      ? "Paused" + (widget.player.trackArtist ? "  ·  " + widget.player.trackArtist : "")
+                      : widget.player?.trackArtist || (widget.player?.isPlaying ? "Now playing" : "Return to player")
+            }
+        }
+        Rectangle {
+            visible: widget.progress >= 0
+            x: 94; y: 81; width: 282; height: 4; radius: 2
+            color: open.chosen ? "#509d89" : "#40505e"
+            Rectangle {
+                width: parent.width * Math.max(0, Math.min(1, widget.progress))
+                height: parent.height; radius: 2
+                color: open.chosen ? "#0d2135" : Appearance.accent
             }
         }
     }

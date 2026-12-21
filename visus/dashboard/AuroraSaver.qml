@@ -8,9 +8,9 @@ Rectangle {
     color: "#050608"; clip: true
     readonly property int minute: now.getHours() * 60 + now.getMinutes()
     Current {
-        anchors.fill: parent; drift: true; opacity: .48
+        anchors.fill: parent; drift: true; opacity: .30
         visible: Appearance.wallpaper !== "solid"
-        step: sky.minute
+        step: Appearance.animations ? sky.minute : 0
     }
     Column {
         width: 850
@@ -29,12 +29,19 @@ Rectangle {
         Row {
             visible: !!sky.player?.isPlaying && !!sky.player?.trackTitle
             spacing: 16
-            AppIcon { name: "spotify"; width: 40 }
-            Text {
-                width: 780; height: 40; verticalAlignment: Text.AlignVCenter
-                text: [sky.player?.trackTitle, sky.player?.trackArtist].filter(Boolean).join("   ·   ")
-                textFormat: Text.PlainText; elide: Text.ElideRight
-                font.pixelSize: Appearance.px(30); color: Appearance.accent
+            AppIcon { name: "spotify"; width: 48; anchors.verticalCenter: parent.verticalCenter }
+            Column {
+                spacing: 4
+                Text {
+                    width: 780; text: sky.player?.trackTitle ?? ""
+                    textFormat: Text.PlainText; elide: Text.ElideRight
+                    font.pixelSize: Appearance.px(34); font.weight: Font.DemiBold; color: "#edf5ff"
+                }
+                Text {
+                    width: 780; text: sky.player?.trackArtist ?? ""; visible: !!text
+                    textFormat: Text.PlainText; elide: Text.ElideRight
+                    font.pixelSize: Appearance.px(28); color: Appearance.accent
+                }
             }
         }
     }

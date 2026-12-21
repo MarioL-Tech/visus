@@ -116,7 +116,8 @@ FocusScope {
             ["Screensaver", s.saver ? s.saver + " min" : "Off", "saver"],
             ["Screen timeout", s.timeout ? s.timeout + " min" : "Never", "timeout"],
             ["Wallpaper", s.wallpaper === "solid" ? "Solid black" : "Current", "wallpaper"],
-            ["Interface animations", s.animations ? "On" : "Off", "animations"]
+            ["Interface animations", s.animations ? "On" : "Off", "animations"],
+            ["Screensaver music", s.saverMusic === false ? "Clock only" : "Show playing track", "saverMusic"]
         ]
     }
     function cycle(options, value, step) {
@@ -157,6 +158,7 @@ FocusScope {
             if (key === "timeout") payload.timeout = cycle([0, 5, 10, 15, 30, 60], state.timeout, step || 1)
             if (key === "wallpaper") payload.wallpaper = state.wallpaper === "solid" ? "aurora" : "solid"
             if (key === "animations") payload.animations = !state.animations
+            if (key === "saverMusic") payload.saverMusic = state.saverMusic === false
             request("setDisplay", payload)
         }
     }

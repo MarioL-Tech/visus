@@ -914,9 +914,18 @@ opening Watch. A separate OK then opened Videos.
   standby row returned to Quick settings without activating standby.
 - [ ] Test local playback, sharing and a configured Smart Home without
   a mouse. Do not send live device commands as part of a navigation check.
-- [ ] Let the optional widget slot show Spotify, an incoming device or
-  a pinned household note. Define priority, dismissal and privacy rules.
-  Leave it empty when unused. Only show weather with a configured source.
+- [x] Home shows progress for a parked Spotify session with a known
+  duration and position, not an extra seek control. A sharing offer
+  stays full-screen and takes input priority. Private Sway tests checked
+  progress, pause, missing duration, Back from an offer and focus return.
+- [x] Display → Screensaver music offers Clock only. A simulated track
+  change did not expose a new title in that mode. With details on, the
+  active track and artist have separate lines; pause hides both. At
+  virtual 4K a long German title fit by truncation, and consecutive
+  captures with animations off matched within the same minute.
+- [ ] Consider an optional pinned household note when Spotify is absent.
+  Define who can edit and dismiss it and what may appear on a shared TV.
+  Leave the slot empty when unused. Only show weather with a configured source.
 - [ ] Check contrast over the moving wave, overscan, long German labels and
   all text sizes. Keep focus stable when a widget appears or disappears.
 - [x] In private Sway the dashboard without a supplied saver delay was

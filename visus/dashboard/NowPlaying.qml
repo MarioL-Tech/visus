@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Services.Mpris
 
 // Chrome remains the player. Only the parked browser's MPRIS data is used.
 Rectangle {
@@ -38,21 +39,8 @@ Rectangle {
         const n = Math.floor(seconds)
         return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0")
     }
-    readonly property real duration: player?.lengthSupported && player.positionSupported ? player.length : 0
-    property real elapsed: 0
-    function sample() {
-        elapsed = duration > 0 ? Math.max(0, Math.min(player.position, duration)) : 0
-    }
-    Timer {
-        running: view.visible && view.duration > 0
-        interval: 1000; repeat: true; triggeredOnStart: true
-        onTriggered: view.sample()
-    }
-    Connections {
-        target: view.player
-        function onTrackChanged() { view.sample() }
-        function onPositionChanged() { view.sample() }
-    }
+    required property real duration
+    required property real elapsed
 
     MouseArea { anchors.fill: parent }
     component Caption: Text {
@@ -92,7 +80,8 @@ Rectangle {
         x: 900; y: 238; width: 870; height: 640
         Caption {
             width: parent.width; y: 18; color: "#83f7d1"
-            text: view.player?.isPlaying ? "PLAYING" : view.player?.canPlay ? "PAUSED" : "SPOTIFY"
+            text: view.player?.isPlaying ? "PLAYING" :
+                  view.player?.playbackState === MprisPlaybackState.Paused ? "PAUSED" : "SPOTIFY"
             font.letterSpacing: 5; font.pixelSize: Appearance.px(24)
         }
         Caption {

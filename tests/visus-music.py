@@ -17,8 +17,9 @@ async def player(address, pid):
     bus = await MessageBus(bus_address=address).connect()
     props = {
         "PlaybackStatus": Variant("s", "Playing"),
-        "Position": Variant("x", 0),
-        "Metadata": Variant("a{sv}", {"xesam:title": Variant("s", f"Test track {pid} " * 12)}),
+        "Position": Variant("x", 60_000_000),
+        "Metadata": Variant("a{sv}", {"xesam:title": Variant("s", f"Test track {pid} " * 12),
+                                     "mpris:length": Variant("x", 240_000_000)}),
         **{name: Variant("b", True) for name in ("CanControl", "CanPlay", "CanPause")},
     }
 
@@ -34,8 +35,10 @@ async def player(address, pid):
     bus.add_message_handler(handle)
     await bus.request_name(f"org.mpris.MediaPlayer2.chromium.instance{pid}")
 
-    def controls(enabled, title=None, artist=None):
+    def controls(enabled, title=None, artist=None, status=None):
         changes = {k: Variant("b", enabled) for k in ("CanPlay", "CanPause", "CanGoPrevious", "CanGoNext")}
+        if status:
+            changes["PlaybackStatus"] = Variant("s", status)
         if title is not None:
             changes["Metadata"] = Variant("a{sv}", {"xesam:title": Variant("s", title)})
             if artist:
@@ -70,6 +73,22 @@ async def music(tv):
     await event("snapshot", preferences=prefs, spotifyPid=0, active="spotify")
     await event("navigate", page="home")
     await event("active", active="", spotifyPid=222)
+
+    def progress():
+        # Only the widget's read-only progress rail. No seek target.
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "1333,262 282x4", "-"], env=env)
+        return ppm.count(bytes.fromhex("83f7d1"))
+
+    await tv.wait_for(lambda: 240 < progress() < 440)
+    playing = progress()
+    await tv.wait_for(lambda: progress() > playing)
+    controls[222](True, status="Paused")
+    await asyncio.sleep(.4)
+    paused = progress()
+    await asyncio.sleep(1.4)
+    assert paused and progress() == paused, "Paused progress drifted"
+    controls[222](True, "Unknown duration", status="Playing")
+    await tv.wait_for(lambda: not progress())
     await keys("Right", "Right", "Up", "Right")
     await focus(1)
     await keys("Return")
@@ -97,11 +116,40 @@ async def music(tv):
     else:
         await event("saver")
         await focus(None)
+        def saver_details():
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-"], env=env)
+            logo = ppm.count(bytes.fromhex("1ed760")) > 100
+            title = ppm.count(bytes.fromhex("edf5ff")) > 100
+            return logo, title
+
+        await tv.wait_for(lambda: all(saver_details()))
+        await event("preferences", preferences=dict(prefs, saverMusic=False))
+        assert not any(saver_details()), "Music remained on the clock-only saver"
+        controls[111](True, "Next track", "Private fixture")
+        await asyncio.sleep(.4)
+        assert not any(saver_details()), "Track change exposed the new title"
+        await event("preferences", preferences=prefs)
+        await tv.wait_for(lambda: all(saver_details()))
+        controls[111](True, status="Paused")
+        await tv.wait_for(lambda: not any(saver_details()))
+        controls[111](True, status="Playing")
+        await tv.wait_for(lambda: all(saver_details()))
         await keys("Return")
     await focus(1)
     # The dashboard deliberately consumes the wake burst.
     await asyncio.sleep(.4)
     assert not tv.calls.read_text(), "Wake activated the player"
+    # A phone offer must own the screen and input, not a focused music
+    # button underneath. Neither OK nor a new saver request may approve it.
+    await event("photo", photo=dict(id="fixture", phase="offered", sender="Test", width=64, height=64))
+    await event("saver")
+    await focus(None)
+    await keys("Return")
+    assert not tv.calls.read_text()
+    await keys("Escape")
+    await expect("photo.close", {"id": "fixture"})
+    await event("photo", photo=None)
+    await focus(1)
     await keys("Return")
     await expect("spotify.control", {"pid": 111, "command": "playpause"})
     await keys("Left", "Return")
@@ -170,7 +218,7 @@ async def music(tv):
     await event("active", spotifyPid=0)
     await keys("Return")
     await expect("app.launch", {"id": "youtube"})
-    print("Spotify widget, restricted controls, fallback art, player changes, saver wake and reconnect passed")
+    print("Widget progress, restricted controls, fallback art, player changes, saver privacy/wake and reconnect passed")
 
 
 parser = argparse.ArgumentParser(description=__doc__)

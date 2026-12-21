@@ -14,6 +14,7 @@ QtObject {
     property bool animations: true
     property int timeout: 0
     property int saver: 3
+    property bool saverMusic: true
     property string wallpaper: "aurora"
     function apply(settings) {
         homeLayout = settings.homeLayout ?? "classic"
@@ -21,6 +22,7 @@ QtObject {
         animations = settings.animations
         timeout = settings.timeout
         saver = settings.saver ?? 3
+        saverMusic = settings.saverMusic ?? true
         wallpaper = settings.wallpaper
     }
 }

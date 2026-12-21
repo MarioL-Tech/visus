@@ -164,7 +164,30 @@ ShellRoot {
         p => p.dbusName === "org.mpris.MediaPlayer2.chromium.instance" + spotifyPid) ?? null : null
     property bool nowPlaying: false
     readonly property bool canToggleMusic: !!music?.canTogglePlaying
-    onMusicChanged: if (!music) nowPlaying = false
+    // Home and Now Playing share one clock. Do not poll under the saver.
+    readonly property real trackDuration: music?.lengthSupported && music.positionSupported &&
+        music.length > 0 && music.playbackState !== MprisPlaybackState.Stopped ? music.length : 0
+    property real elapsed: 0
+    function sampleMusic() {
+        elapsed = trackDuration > 0 && music ? Math.max(0, Math.min(music.position, trackDuration)) : 0
+    }
+    onMusicChanged: {
+        if (!music) nowPlaying = false
+        sampleMusic()
+    }
+    onTrackDurationChanged: sampleMusic()
+    Timer {
+        running: root.home && !root.saving && !root.activeApp && !root.photo && !wireless.item &&
+                 root.trackDuration > 0 && !!root.music?.isPlaying
+        interval: 1000; repeat: true; triggeredOnStart: true
+        onTriggered: root.sampleMusic()
+    }
+    Connections {
+        target: root.music
+        function onTrackChanged() { root.sampleMusic() }
+        function onPositionChanged() { root.sampleMusic() }
+        function onPlaybackStateChanged() { root.sampleMusic() }
+    }
     onCanToggleMusicChanged: {
         if (!canToggleMusic && row === 4 && selected === 1) selected = 0
     }
@@ -776,6 +799,7 @@ ShellRoot {
                 visible: root.home && root.spotifyPid !== 0
                 selected: root.row === 4 ? root.selected : -1
                 player: root.music
+                progress: root.trackDuration > 0 ? root.elapsed / root.trackDuration : -1
                 onChoose: index => root.musicAction(index)
             }
             HomeRow {
@@ -869,6 +893,8 @@ ShellRoot {
                 anchors.fill: parent; z: 8
                 visible: root.nowPlaying
                 player: root.music
+                duration: root.trackDuration
+                elapsed: root.elapsed
                 onDismissed: root.nowPlaying = false
                 onAction: command => {
                     if (command === "open") root.send("app.launch", {id: "spotify"})
@@ -899,7 +925,7 @@ ShellRoot {
             AuroraSaver {
                 id: saverView
                 anchors.fill: parent; visible: root.saving; z: 10
-                now: root.now; player: root.music
+                now: root.now; player: Appearance.saverMusic ? root.music : null
                 onWake: root.wakeSaver()
             }
             Loader {
