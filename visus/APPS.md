@@ -271,6 +271,10 @@ the track to see Now Playing. Select Open Spotify to return to the same
 browser, or Back for Home. Stop closes Spotify; starting another player
 also closes it. Close Spotify before resetting the profile.
 
+Home covers the display as a Wayland layer, not a second tiled window.
+Spotify keeps its full viewport underneath. The offline `--spotify-return`
+test checks this during startup and again after the player has settled.
+
 The dashboard matches the parked Chrome PID to its exact MPRIS bus name.
 If play/pause becomes unavailable while focused, focus moves to the track.
 Changing the background browser closes Now Playing and clears any selected

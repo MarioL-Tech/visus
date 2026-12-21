@@ -566,11 +566,15 @@ ShellRoot {
         }
     }
 
-    FloatingWindow {
+    // Home must cover a parked player without joining its tiling layout.
+    PanelWindow {
         id: window
-        title: "Visus Dashboard"
         visible: !root.activeApp
-        fullscreen: true
+        anchors { left: true; top: true; right: true; bottom: true }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "visus-home"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: overlays.interactive ? WlrKeyboardFocus.None : WlrKeyboardFocus.Exclusive
         color: Appearance.night
 
         Item {

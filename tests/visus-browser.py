@@ -119,7 +119,10 @@ async def first_input(tv, core, keys, title, marker):
     core.emit("snapshot", private=True, remoteEnabled=True)
     with receiver:
         for code in (ok, right, down, up, left, back, home):
-            await tv.wait_for(lambda: focused() is not None)
+            # Home is a layer surface, not a focused Sway tree client.
+            await tv.wait_for(lambda: json.loads(subprocess.check_output(
+                ["qs", "ipc", "-p", str(DASHBOARD / "shell.qml"), "call", "screensaver", "status"],
+                env=tv.env, timeout=3))["dashboard"])
             await asyncio.sleep(.5)
             core.emit("navigate", private=True, page="settings")
             await asyncio.sleep(.4)
@@ -359,10 +362,43 @@ async def spotify_return(tv, core):
             await asyncio.wait_for(returned.wait(), 6)
             assert clients.active == "spotify" and not clients.signing_in and clients.navigation
             print("Isolated sidebar → local approval → ordinary Chrome → managed player cookie passed")
+            await check_parked_layout(tv, core)
     finally:
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
         await runner.cleanup()
+
+
+async def check_parked_layout(tv, core):
+    """Home must not tile with Chrome, even during kiosk startup."""
+    pid = core.media.apps.process.pid
+
+    def query(command):
+        return json.loads(subprocess.check_output(["hyprctl", "-j", command], env=tv.env))
+
+    monitor, = query("monitors")
+    size = [monitor["width"], monitor["height"]]
+
+    def home():
+        layers = query("layers")[monitor["name"]]["levels"]["3"]
+        return any(w["namespace"] == "visus-home" and [w["w"], w["h"]] == size for w in layers)
+
+    def full_player():
+        mapped = [w for w in query("clients") if w["mapped"]]
+        return len(mapped) == 1 and mapped[0]["pid"] == pid and mapped[0]["size"] == size
+
+    for delay in (0, 1):
+        await asyncio.sleep(delay)
+        await core.handle("app.home", {}, True)
+        await tv.wait_for(home)
+        await tv.wait_for(full_player)
+        assert core.media.spotify_pid == pid
+        # The offline player has no media session: Up and OK on the
+        # widget must reopen the parked process, not send keys to Chrome.
+        await tv.keys("Up", "Return")
+        await tv.wait_for(lambda: not home() and query("activewindow").get("pid") == pid)
+        assert full_player()
+    print("Spotify and Home retained full geometry and restored focus")
 
 
 async def browser(tv):
