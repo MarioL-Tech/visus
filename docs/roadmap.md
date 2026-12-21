@@ -1053,7 +1053,7 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
 | [ ] YouTube | Check account pairing, queue, playback and relaunch on the NUC. Keep the native TV layout. |
-| [ ] Jellyfin | Repeat the [navigation check](../visus/APPS.md) with a known older Desktop-layout profile. Verify audible output and subtitle rendering. |
+| [ ] Jellyfin | Repeat the [navigation check](../visus/APPS.md) with a known older Desktop-layout profile. Verify subtitle rendering. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
 
@@ -1072,7 +1072,8 @@ The subtitle menu opened and Back dismissed it without changing tracks.
 PipeWire showed Jellyfin and the analog stereo sink running. HDMI stereo
 was available as a card profile but had no active sink. Preferring that
 profile produced two active Jellyfin audio links to HDMI but no audible
-sound. Rolling back restored the previous analog stereo default. Keep
+sound. Rolling back restored the previous analog stereo default. The
+viewer confirmed audible sound when replaying the same clip. Keep
 the [sink priority](../visus/SYSTEM.md) separate from card profile selection.
 
 A separate disposable Jellyfin 10.11.11 server and Desktop 2.0.0 profile
