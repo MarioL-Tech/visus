@@ -923,6 +923,12 @@ opening Watch. A separate OK then opened Videos.
   active track and artist have separate lines; pause hides both. At
   virtual 4K a long German title fit by truncation, and consecutive
   captures with animations off matched within the same minute.
+- [x] On the updated NUC, OK dismissed the idle clock without launching
+  Jellyfin. The last Display row was reachable and showed Show playing
+  track. Back dismissed the Quick settings screensaver and restored the
+  Settings tile. No media was running and no preferences were changed.
+- [ ] Check the new progress bar, paused label and saver track visibility
+  on the TV when local Spotify playback is convenient.
 - [ ] Consider an optional pinned household note when Spotify is absent.
   Define who can edit and dismiss it and what may appear on a shared TV.
   Leave the slot empty when unused. Only show weather with a configured source.
