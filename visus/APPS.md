@@ -151,8 +151,9 @@ play/pause when available and includes only previous, play/pause and next.
 On desktop playlists, **Right** on a track moves directly to the title in
 an open, recognized Now Playing panel. **Left** returns to the track.
 OK follows Spotify's own title link, which may open the album.
-The panel is capped at about a quarter of the screen on TV layouts,
-without changing Spotify's saved panel width.
+On TV layouts, Now Playing is capped at about 25% of the screen and
+the docked Your Library column at about 22%. This leaves Spotify's saved
+widths, collapsed and expanded Library views, and the Visus menu alone.
 
 **Search:** Choose Search, then press OK on the search field to open
 the on-screen keyboard. Spotify updates results as you type. Done or Back

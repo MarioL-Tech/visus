@@ -670,13 +670,13 @@ does not establish that Spotify Free stays playing in a real session.
   press Home, browse Settings, wait through a track change and an ad, then
   reopen Spotify. Confirm uninterrupted audio, the same queue and position,
   one browser process and no repeat login.
-- [ ] Check the [Spotify sidebar](../visus/core/spotify.js) on a signed-in
-  TV after updating: from a playlist track, verify Right reaches Now Playing
-  without stopping at Save or More, Left restores the row, and the panel
-  uses about a quarter of the screen. The first track-only selector failed
-  on the TV. The revised named panel and album-link cases pass in fixtures;
-  repeat the signed-in test on the NUC.
-  Also verify Browse and Search on a signed-in
+- [x] On the signed-in NUC, Right from a playlist track reached Now Playing
+  directly, Left restored the same row, and Back restored the original mix
+  card. The music panel used about a quarter of the screen.
+- [ ] Check the narrower docked Your Library column on the NUC. Verify
+  the 22% cap leaves titles readable and more space for the playlist.
+  Offline checks cover collapsed, docked and expanded widths.
+- [ ] Verify [Browse and Search](../visus/core/spotify.js) on a signed-in
   account. The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent
   first, then an arrow opens Browse and OK enters the first of multiple
@@ -701,18 +701,15 @@ does not establish that Spotify Free stays playing in a real session.
   with real Spotify Free playback, including ad transitions, unavailable
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.
-- [ ] Verify [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
-  on the NUC with the existing linked account. Google rejected the managed
-  player. Mario reported no saved login after regular Chrome sign-in.
+- [x] Verified [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
+  on the NUC. After Mario signed in, Return to Spotify closed Chrome
+  normally and the managed player stayed signed in across reboots.
   In a disposable Chrome test, SIGTERM lost a fresh persistent cookie
   despite exit 0. Normal window close preserved it. The nested Hyprland
   test covers sidebar Login → local approval → ordinary Chrome → Menu →
   Return to Spotify with a new loopback cookie and phone input blocked.
-  This does not establish Google's acceptance or account persistence.
+- [ ] Check the physical air mouse and keyboard on the G20S setup.
   Stop at any security warning. Do not reset the profile.
-  After Google returns to Spotify, test Return to Spotify, confirm the account
-  and check remote navigation, playback, ads and persistence on relaunch.
-  Check the physical air mouse and keyboard on the G20S setup.
 
 **20 December 2026 · G20S evidence on Visus.** Mario used Remote test
 during an authorized read-only [receiver check](../visus/SYSTEM.md#g20s-receiver-check-for-maintainers).

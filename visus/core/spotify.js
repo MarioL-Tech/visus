@@ -37,6 +37,11 @@
             @media (min-width: 2400px) { html[data-visus-music] #main { --tv-scale: 2; } }
             @media (min-width: 3500px) { html[data-visus-music] #main { --tv-scale: 3; } }
             html[data-visus-music] #main > [data-testid="root"] { height: 100% !important; }
+            /* An expanded Library makes the main view inert. Only cap
+               the docked column; never force a collapsed library open. */
+            html[data-visus-music] #main #Desktop_LeftSidebar_Id:has(~ #main-view:not([inert])) {
+                max-width: max(240px, calc(22vw / var(--tv-scale)));
+            }
             html[data-visus-music] #main ${panel} {
                 max-width: max(280px, calc(25vw / var(--tv-scale)));
             }

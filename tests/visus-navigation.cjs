@@ -328,6 +328,8 @@ app.whenReady().then(async () => {
     await browserKey("Escape", 27, "result1");
     await browserKey("ArrowUp", 38, "query");
     await browserKey("ArrowDown", 40, "result1");
+    await js(`document.querySelector("#main-view").insertAdjacentHTML("beforebegin",
+        '<div id="Desktop_LeftSidebar_Id" style="--left-sidebar-width:400;width:calc(var(--left-sidebar-width) * 1px)"></div>')`);
     for (const [width, height, scale] of [[1280,720,1.125],[1920,1080,1.5],[3840,2160,3]]) {
         await page.debugger.sendCommand("Emulation.setDeviceMetricsOverride",
             {width, height, deviceScaleFactor:1, mobile:false});
@@ -344,7 +346,23 @@ app.whenReady().then(async () => {
         assert.deepEqual(metrics.slice(3), ["rgb(131, 247, 209)", 1]);
         const panelWidth = await js('document.querySelector("#slot").getBoundingClientRect().width');
         assert(panelWidth >= width * .23 && panelWidth <= width * .27, String(panelWidth));
+        const library = await js(`(() => {
+            const left = document.querySelector("#Desktop_LeftSidebar_Id");
+            const view = document.querySelector("#main-view");
+            const size = () => left.getBoundingClientRect().width;
+            const docked = size();
+            left.style.setProperty("--left-sidebar-width", "72");
+            const collapsed = size();
+            left.style.setProperty("--left-sidebar-width", "400");
+            view.inert = true;
+            const expanded = size();
+            view.inert = false;
+            return [docked, collapsed, expanded];
+        })()`);
+        assert(Math.abs(library[0] - width * .22) < 1, JSON.stringify(library));
+        assert.deepEqual(library.slice(1), [72 * scale, 400 * scale]);
     }
+    await js('document.querySelector("#Desktop_LeftSidebar_Id").remove()');
     await page.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
     // The same album may appear twice, e.g. in Top results and Albums.
     await js('document.querySelector("#result0").href = "/playlist/1"');
