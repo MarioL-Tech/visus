@@ -907,10 +907,13 @@ opening Watch. A separate OK then opened Videos.
   waited for a separate OK before issuing a stub command. Settings
   restored Audio after Back but not Power. The TV controls submenu
   returned to Quick settings without sending an HDMI command.
-- [ ] Check the quick menu on the NUC, including the last row, returning
-  to the Dock and the selected Settings category. Test local playback,
-  sharing and Smart Home without a mouse. Do not send live device commands
-  as part of a navigation check.
+- [x] On the NUC, Quick settings → Smart Home opened the unconfigured
+  view. All rooms → Favorites → Back restored the original Dock tile.
+  Settings remembered Audio and returned to Display after leaving from
+  Power. Both menus' last rows were visible. Back from the highlighted
+  standby row returned to Quick settings without activating standby.
+- [ ] Test local playback, sharing and a configured Smart Home without
+  a mouse. Do not send live device commands as part of a navigation check.
 - [ ] Let the optional widget slot show Spotify, an incoming device or
   a pinned household note. Define priority, dismissal and privacy rules.
   Leave it empty when unused. Only show weather with a configured source.
