@@ -243,6 +243,60 @@ app.whenReady().then(async () => {
     await browserKey("ArrowLeft", 37, "visus-browse");
     page.debugger.detach();
     console.log("Spotify TV shelves, column memory, sidebar and route restoration passed");
+    // A search result can open a playlist and rebuild its shelf on Back.
+    // A replacement search field must still be reachable above that shelf.
+    await js(`document.querySelector("main").outerHTML = '<main></main>';
+        const results = '<section style="display:flex;gap:12px">' +
+            ['album','playlist'].map((kind,i) =>
+              '<div data-encore-id="card" style="width:160px;padding:8px">' +
+              '<img alt="" style="display:block;width:144px;height:144px;background:teal">' +
+              '<a style="margin:0;padding:0;font-size:16px" id="result'+i+'" href="/'+kind+'/'+i+'">'+kind+'</a></div>'
+            ).join('') + '</section>';
+        const resultArea = document.querySelector("main");
+        resultArea.innerHTML = results;
+        resultArea.onclick = e => {
+            e.preventDefault();
+            if (e.target.id !== "result1") return;
+            history.pushState({}, "", "/playlist/1");
+            resultArea.innerHTML = '<div data-testid="tracklist-row"><a id="track" href="/track/1">Track</a>' +
+                '<a href="/artist/1">Artist</a></div>';
+        };
+        window.addEventListener("popstate", () => { resultArea.innerHTML = results; }, {once:true}); true`);
+    assert.equal(await enter("Search"), "query");
+    page.debugger.attach();
+    await browserKey("Enter", 13, "query");
+    assert(await searchBoard());
+    await browserKey("Escape", 27, "query");
+    await js('document.querySelector("#query").replaceWith(document.querySelector("#query").cloneNode())');
+    await browserKey("ArrowDown", 40, "result0");
+    await browserKey("ArrowRight", 39, "result1");
+    await browserKey("Enter", 13, "track");
+    await browserKey("Escape", 27, "result1");
+    await browserKey("ArrowUp", 38, "query");
+    await browserKey("ArrowDown", 40, "result1");
+    for (const [width, height, scale] of [[1280,720,1.125],[1920,1080,1.5],[3840,2160,3]]) {
+        await page.debugger.sendCommand("Emulation.setDeviceMetricsOverride",
+            {width, height, deviceScaleFactor:1, mobile:false});
+        await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        const metrics = await js(`(() => {
+            const card = document.querySelector("[data-visus-entry]");
+            const link = card.querySelector("a");
+            return [innerWidth, card.querySelector("img").getBoundingClientRect().width,
+                    link.getBoundingClientRect().height, getComputedStyle(card).outlineColor,
+                    document.querySelectorAll("[data-visus-entry]").length];
+        })()`);
+        assert.equal(metrics[0], width);
+        assert(metrics[1] >= 144 * scale && metrics[2] >= 16 * scale, JSON.stringify(metrics));
+        assert.deepEqual(metrics.slice(3), ["rgb(131, 247, 209)", 1]);
+    }
+    await page.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
+    // The same album may appear twice, e.g. in Top results and Albums.
+    await js('document.querySelector("#result0").href = "/playlist/1"');
+    await browserKey("Enter", 13, "track");
+    await js('window.addEventListener("popstate", () => { resultArea.innerHTML = results.replace("/album/0", "/playlist/1"); }, {once:true})');
+    await browserKey("Escape", 27, "result1");
+    page.debugger.detach();
+    console.log("Spotify search return, field replacement and TV focus at 720p, 1080p and 4K passed");
     await js('document.querySelector("#main").remove()');
     await js('new Promise(resolve => setTimeout(resolve, 500))');
     assert.equal(await js('document.querySelector("#visus-music") === null'), true);

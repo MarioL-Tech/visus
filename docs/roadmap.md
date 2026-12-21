@@ -680,8 +680,13 @@ does not establish that Spotify Free stays playing in a real session.
   consent banner excluded from the test verified opening an artist and
   returning to the same highlighted card. Verify Spotify's real sidebar,
   search suggestions and changing playlists with the TV remote.
-- [ ] Make home mixes, saved albums, playlists and search results readable
-  at TV distance. Verify [Now Playing](../visus/dashboard/NowPlaying.qml)
+- [ ] Check home mixes, saved albums, playlists and search results from
+  the sofa. The player now scales artwork and titles together and marks
+  the selected tile with a mint outline. Offline Electron checks cover
+  artwork and title dimensions at 720p, 1080p and 4K, a replaced search
+  field, Back to the same playlist among duplicate links, and Up to edit
+  the query. Verify live layout, clipping and readability on the NUC.
+- [ ] Verify [Now Playing](../visus/dashboard/NowPlaying.qml)
   with real Spotify Free playback, including ad transitions, unavailable
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.

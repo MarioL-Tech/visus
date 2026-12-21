@@ -19,15 +19,20 @@
             #visus-music button[aria-current], #visus-music button:hover { color: #082136; background: #dff3ff; outline: none; }
             #visus-music button[hidden] { display: none !important; }
             html[data-visus-music] #main [data-visus-entry] {
-                outline: max(3px,.22vw) solid #9de4ff !important; outline-offset: -3px;
-                background-color: #9de4ff18; border-radius: .6vw; scroll-margin: 2vh 1vw;
+                outline: 4px solid #83f7d1 !important; outline-offset: -4px !important;
+                box-shadow: inset 0 0 0 6px #051a19, 0 0 0 2px #051a19 !important;
+                background-color: #83f7d11f; border-radius: 10px; scroll-margin: 2vh 1vw;
             }
             #visus-music span { margin: 3vh 1.3vw 0; font-size: .72em; line-height: 1.65;
                 white-space: pre-line; font-weight: 400; color: #c4deed; }
             html[data-visus-music] #main { --tv-scale: 1; zoom: var(--tv-scale);
                 height: calc(100vh / var(--tv-scale)) !important; }
-            @media (min-width: 1750px) { html[data-visus-music] #main { --tv-scale: 1.25; } }
-            @media (min-width: 3000px) { html[data-visus-music] #main { --tv-scale: 2; } }
+            /* Scale the provider's layout as a unit. Resizing individual
+               artwork breaks Spotify's virtualized shelves and track rows. */
+            @media (min-width: 1280px) { html[data-visus-music] #main { --tv-scale: 1.125; } }
+            @media (min-width: 1750px) { html[data-visus-music] #main { --tv-scale: 1.5; } }
+            @media (min-width: 2400px) { html[data-visus-music] #main { --tv-scale: 2; } }
+            @media (min-width: 3500px) { html[data-visus-music] #main { --tv-scale: 3; } }
             html[data-visus-music] #main > [data-testid="root"] { height: 100% !important; }
             @media (max-width: 1050px) { #visus-music span { display: none; } }
         `;
@@ -177,7 +182,13 @@
             }
             if (!current) return sidebar();
             const items = candidates(current);
-            if (current.button.id === "visus-search") items.push(...candidates(links[0]));
+            if (current.button.id === "visus-search") {
+                // React can replace the field after live search. Treat the
+                // replacement as the origin of the next arrow, not a result.
+                if (selected?.matches("input") && !selected.isConnected && focused === document.body && items.length)
+                    focused = items[0];
+                items.push(...candidates(links[0]));
+            }
             if (!items.length) return sidebar();
             const next = step(items, items.includes(selected) ? selected : focused, key, column, tile);
             if (next.sidebar) return sidebar(current);
@@ -219,9 +230,12 @@
                 return;
             }
             const items = candidates(link);
-            const match = href ? items.find(el => identity(el) === href) : items[index];
+            // Prefer the original position when multiple shelves link to
+            // the same album. Fall back to the URL if the order changed.
+            const match = !href || (items[index] && identity(items[index]) === href)
+                ? items[index] : items.find(el => identity(el) === href);
             if (!restoring.old?.isConnected && match && enter(match)) {
-                current = link;
+                current = restoring.section ?? link;
                 column = restoring.column;
                 restoring = null;
             } else setTimeout(restore, 100);
@@ -263,7 +277,9 @@
                 const index = candidates(link).indexOf(focused);
                 if (index < 0) return;
                 if (link === links[0] || link.button.id === "visus-library") {
-                    opening = {key: window.navigation?.currentEntry?.key, link, index, column,
+                    // Results live in main, but Back must restore Search
+                    // navigation so Up can return to the search field.
+                    opening = {key: window.navigation?.currentEntry?.key, link, section: current, index, column,
                         href: identity(focused), time: performance.now()};
                 }
                 if (focused !== document.activeElement || !focused.matches("button,a[href]")) {

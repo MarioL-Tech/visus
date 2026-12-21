@@ -125,6 +125,10 @@ play/pause when available and includes only previous, play/pause and next.
 the on-screen keyboard. Spotify updates results as you type. Done or Back
 closes the keyboard without clearing the query. Press Down to highlight
 a result, then use the arrows and OK to select it.
+Back from a playlist or album returns to the selected result. From the
+top row, Up returns to the search field. A mint outline marks the selected
+card or track. Visus enlarges the player layout, including artwork and
+titles, at TV resolutions without replacing Spotify's own controls.
 
 Back returns to the selected card after a supported page change within
 Spotify, or opens the sidebar. This history is in memory only. Full page
