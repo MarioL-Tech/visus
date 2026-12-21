@@ -1052,7 +1052,7 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Prime Video | Separate included titles from rentals and purchases. Test detail pages, season selectors and X-Ray. Never automate a purchase. |
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
-| [ ] YouTube | Guest playback and relaunch checked on the NUC. Verify the seek hint after updating. Account pairing and queue remain untested. |
+| [ ] YouTube | Guest playback, relaunch and seek hints checked on the NUC. Account pairing and queue remain untested. |
 | [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the NUC. A historical profile upgrade remains untested. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
@@ -1118,6 +1118,13 @@ paused clock and Forward paused a playing video twice. From Play, Up
 focused YouTube's timeline, Right opened previews and OK resumed at the
 new position. Use [the native timeline](../visus/APPS.md) rather than
 trying to automate an OK press.
+
+After updating the NUC, Quick settings no longer listed the two jumps.
+Forward and rewind displayed the timeline hint without interrupting
+playback or moving a paused position of 27.291 s. Up → Right opened
+previews; OK resumed at the new position (38.014 s, then 39.023 s).
+The phone's media.control request returned the hint when invoked through
+the local API. This did not test a paired phone or physical receiver.
 
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
