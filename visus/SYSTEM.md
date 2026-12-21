@@ -11,6 +11,17 @@ HDMI source, input, wake and standby. It starts on **Back to menu**.
 Back from that submenu returns to Quick settings; standby still needs
 separate confirmation. Mute and the volume-key target stay in Quick settings.
 
+On the NUC, WirePlumber prefers HDMI stereo with analog input on the
+shared PCI sound card. If that profile is missing or reported unavailable,
+normal profile selection applies (usually analog). A saved, available
+manual profile takes precedence. The HDMI sink priority alone cannot
+switch a card out of analog mode.
+
+After updating, run `wpctl status -n` in the TV session with the TV on.
+Look for the default sink marked `*` with `hdmi` in its name. Start at
+low volume and check sound at the TV; a running stream alone isn't proof
+that the speakers are audible.
+
 `SystemSettings.qml` takes a `category` of `display`, `network` or `system`.
 The dashboard applies the following preferences from the Core snapshot and
 subsequent updates. Read them with `system.preferences` or `system.display`;
