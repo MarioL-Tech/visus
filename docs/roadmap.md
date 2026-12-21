@@ -1070,14 +1070,10 @@ In a second NUC check, paused forward and rewind moved MPRIS from
 5.713 s to 15.713 s and back to 5.712 s. Resume advanced playback.
 The subtitle menu opened and Back dismissed it without changing tracks.
 PipeWire showed Jellyfin and the analog stereo sink running. HDMI stereo
-was available as a card profile but had no active sink. The old
-HDMI priority rule only ranked existing sinks. The [HDMI preference](../visus/SYSTEM.md)
-now applies at card profile selection too. WirePlumber 0.5.14's profile
-hooks passed simulated available, unavailable, missing and saved-profile
-checks. After the NUC update, the active profile matched the HDMI stereo
-preference with analog input, the default sink was HDMI stereo and
-`hdmi-output-0` was available and selected. Audible output still needs
-a listening check.
+was available as a card profile but had no active sink. Preferring that
+profile produced two active Jellyfin audio links to HDMI but no audible
+sound. Rolling back restored the previous analog stereo default. Keep
+the [sink priority](../visus/SYSTEM.md) separate from card profile selection.
 
 A separate disposable Jellyfin 10.11.11 server and Desktop 2.0.0 profile
 also passed sign-in, library navigation and relaunch. Headless rendering
