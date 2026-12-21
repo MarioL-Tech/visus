@@ -106,6 +106,12 @@ An amber outline means Prime marked the card “Unentitled”. Check the
 offer on the detail page: sign-in, a trial or payment may be needed.
 Blue is the default focus color, not a guarantee of included playback.
 
+**Disney+:** In recognized collection rows, Left/Right moves between
+brand hubs or titles. Up/Down follows the visible column after a row
+scrolls. Press OK to open the highlighted link. A brand link elsewhere
+on the page, such as in the footer, is not treated as a collection tile.
+Left/Right in a numeric PIN field stays under Disney's control.
+
 If OK opens a detail view by adding a history entry in the same document,
 Back can return to the same poster, including after a short loading delay.
 A new key or pointer press cancels pending restoration. Full reloads,

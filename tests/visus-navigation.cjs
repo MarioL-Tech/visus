@@ -600,7 +600,7 @@ app.whenReady().then(async () => {
           <button id="close">Close</button><button id="more">More</button>
         </div>`, {headers: {"Content-Type": "text/html"}}));
     for (const host of Object.keys(fixtures)) {
-        await win.loadURL("https://" + host + "/");
+        await win.loadURL("https://" + host + (host === "www.disneyplus.com" ? "/en-at" : "/"));
         const providerScript = host === "www.netflix.com" ? [consent, login, navigationScript].join("\n") : script;
         await page.executeJavaScriptInIsolatedWorld(42, [{code: providerScript}]);
         await key("ArrowDown", "one");
@@ -684,6 +684,35 @@ app.whenReady().then(async () => {
         } else if (host === "www.disneyplus.com") {
             await js('document.querySelector("#pin").focus()');
             await key("ArrowLeft", "pin", false);
+            await key("ArrowRight", "pin", false);
+            await js(`{
+                const shelf = kind => '<div data-testid="slider-container" role="region" ' +
+                    'style="width:320px;overflow-x:scroll;scroll-snap-type:x mandatory;scroll-behavior:smooth">' +
+                    '<ul style="display:flex;padding:0;margin:0;list-style:none">' +
+                    [0,1,2,3].map(i => '<li data-testid="collection-tile-'+i+'" style="flex:none;width:160px;scroll-snap-align:start">' +
+                        '<a id="'+kind+i+'" style="display:block;height:90px" href="'+(i%2 ? "/en-at" : "")+'/browse/'+kind+'-'+i+'">Tile</a>' +
+                        '<button>More</button></li>').join("") + '</ul></div>';
+                document.body.innerHTML = shelf("page") + '<a href="/commerce/billing">Subscribe</a>' +
+                    '<a href="/en-at/browse/page-other">Footer</a>' + shelf("entity");
+                document.querySelector("#page0").focus();
+                document.querySelector("#page2").onclick = e => {e.preventDefault(); window.hubOpened = true};
+                true;
+            }`);
+            await key("ArrowRight", "page1");
+            await key("ArrowRight", "page2");
+            await key("ArrowRight", "page3");
+            await key("ArrowLeft", "page2");
+            await key("ArrowDown", "entity0");
+            await key("ArrowRight", "entity1");
+            await key("ArrowUp", "page3");
+            await key("ArrowLeft", "page2");
+            assert(!await js("!!window.hubOpened"));
+            page.focus();
+            page.debugger.attach();
+            await browserKey("Enter", 13, "page2");
+            assert(await js("!!window.hubOpened"));
+            page.debugger.detach();
+            console.log("Disney+ brand hubs, snapping rows, visible columns and explicit OK passed");
         } else if (host === "www.primevideo.com") {
             await key("ArrowDown", "other");
             await key("ArrowRight", "rental");

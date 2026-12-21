@@ -8,6 +8,9 @@
     const prime = location.origin === "https://www.primevideo.com";
     const primeRow = '[data-testid="navigation-carousel-wrapper"]';
     const primeList = '[data-testid="card-container-list"]';
+    const disney = location.origin === "https://www.disneyplus.com";
+    const disneyRow = '[data-testid="slider-container"]';
+    const disneyTile = disneyRow + ' [data-testid^="collection-tile-"]';
     const dialogs = "dialog[open],[aria-modal=true]";
     const controls = [
         "a[href]", "button", "input", "select", "textarea", "[contenteditable=true]",
@@ -120,12 +123,26 @@
         "www.disneyplus.com": ["/browse/entity-"],
         "www.joyn.at": ["/play/serien/", "/play/filme/", "/play/live-tv/"]
     };
-    const posterSelector = [...(paths[location.hostname] || []).flatMap(path =>
-        [`a[href^="${path}"]`, `a[href^="${location.origin}${path}"]`]), 'a[data-testid="poster-link"]'].join(",");
-    const tile = el => el.closest('[data-testid="card"],[data-testid="super-carousel-card"],.title-card') || el;
+    const posterLinks = (paths[location.hostname] || []).flatMap(path =>
+        [`a[href^="${path}"]`, `a[href^="${location.origin}${path}"]`]);
+    posterLinks.push('a[data-testid="poster-link"]');
+    // Disney also uses /browse/page- links outside brand shelves. Don't
+    // turn unrelated navigation links into poster stops.
+    if (disney) {
+        const locale = location.pathname.match(/^\/[a-z]{2}-[a-z]{2}(?=\/|$)/i)?.[0];
+        for (const prefix of locale ? ["", locale] : [""]) {
+            posterLinks.push(disneyTile + ` a[href^="${prefix}/browse/page-"]`);
+            if (prefix) posterLinks.push(`a[href^="${prefix}/browse/entity-"]`);
+        }
+    }
+    const posterSelector = posterLinks.join(",");
+    const wrapper = '[data-testid="card"],[data-testid="super-carousel-card"],.title-card' +
+        (disney ? "," + disneyTile : "");
+    const tile = el => el.closest(wrapper) || el;
     // Count columns on the visible page, not all off-screen copies.
     function onPage(el) {
-        const viewport = prime ? el.closest(primeList) : el.closest(".slider .sliderContent")?.parentElement;
+        const viewport = disney ? el.closest(disneyRow) :
+            prime ? el.closest(primeList) : el.closest(".slider .sliderContent")?.parentElement;
         if (!viewport) return true;
         const frame = viewport.getBoundingClientRect();
         const r = tile(el).getBoundingClientRect();
@@ -154,7 +171,7 @@
             'button[aria-label^="Play" i]', 'button[aria-label^="Abspielen" i]',
             '[role=dialog] button', 'form button', '[id*="cookie" i] button', '#onetrust-banner-sdk button'
         ].join(","))) {
-            if (!posters.has(el.closest('[data-testid="card"],[data-testid="super-carousel-card"],.title-card')))
+            if (!posters.has(el.closest(wrapper)))
                 targets.add(el);
         }
         return {targets, cards};
@@ -298,11 +315,12 @@
         }
         if (!cards.includes(current) || !hit(current, current.getBoundingClientRect())) return false;
         railReturn = null;
-        // Left/Right can scroll a Prime shelf, changing which column
+        // Left/Right can scroll a shelf, changing which column
         // the poster occupies. Recompute that column on the next Up/Down.
-        const items = prime && !horizontal ? cards.filter(onPage) : cards;
+        const items = (prime || disney) && !horizontal ? cards.filter(onPage) : cards;
         const step = tvStep(items, current, key, current === selected ? column : undefined, tile);
-        if (step.el) return selectCard(step.el, prime && row && horizontal ? undefined : step.column);
+        const scrolling = (prime && row) || (disney && current.closest(disneyRow));
+        if (step.el) return selectCard(step.el, scrolling && horizontal ? undefined : step.column);
         if (row && horizontal) {
             const button = row.querySelector(key === "ArrowRight" ? nextArrow : prevArrow);
             if (button && button.dataset.disabled !== "true" && available(button) &&

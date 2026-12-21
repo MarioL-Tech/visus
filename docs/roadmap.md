@@ -871,6 +871,13 @@ Unentitled value, not a price. Never assume blue means included. Check the
 actual offers, focus and row updates while signed in; the public check did
 not interact with consent, account controls or playback.
 
+Disney+ public markup showed collection sliders, brand hub links and
+localized browse paths. The Austrian guest browser check stopped at a
+prompt. Offline tests cover mixed localized and unprefixed links, snapping
+rows, visible columns, skipping non-tile links, explicit OK and native
+PIN arrows. Verify the signed-in layout and profile controls on the TV;
+marketing buttons are not assumed to be playable titles.
+
 - [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
   Check whether the provider exposes a usable left menu, whether Back
   reloads the document and whether the same poster remains highlighted.
