@@ -932,13 +932,20 @@ opening Watch. A separate OK then opened Videos.
 - [ ] Consider an optional pinned household note when Spotify is absent.
   Define who can edit and dismiss it and what may appear on a shared TV.
   Leave the slot empty when unused. Only show weather with a configured source.
-- [ ] Check contrast over the moving wave, overscan, long German labels and
-  all text sizes. Keep focus stable when a widget appears or disappears.
+- [x] In private Sway at 1080p, paused long German metadata left the
+  progress bar visible at 80%, 90% and 100% in Classic and Dock. Focus
+  stayed on the second tile on arrival and returned there when the
+  focused player disappeared.
+- [ ] Check physical overscan, contrast and sofa readability over the
+  moving wave at each text size on the TV.
 - [x] In private Sway the dashboard without a supplied saver delay was
   awake at 176 seconds and showing the clock at 182 seconds. With Off,
-  it stayed awake for 66 seconds and manual start still worked.
-- [ ] Check longer idle periods with Off, physical display timeout and
-  reduced motion in [AuroraSaver.qml](../visus/dashboard/AuroraSaver.qml).
+  it stayed awake past that default delay (checked at 65 and 185
+  seconds). Manual start, wake and repeat suppression still worked.
+- [x] With animations off, private Sway captures across a minute change
+  showed a repositioned clock and an unchanged outer wave. Two frames
+  two seconds apart after the change matched.
+- [ ] Check physical display timeout and wake on the TV.
 - [ ] On the NUC, run an extended idle test with music. Check the moving
   clock, wave movement, track changes, GPU load and display wake.
   Never cover video, an incoming stream, pairing or a confirmation prompt.

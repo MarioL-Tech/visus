@@ -218,6 +218,30 @@ async def music(tv):
     await event("active", spotifyPid=0)
     await keys("Return")
     await expect("app.launch", {"id": "youtube"})
+
+    # Arriving music must not steal focus. Losing a focused playback
+    # button must restore Listen (Classic) or YouTube (Dock), not tile 0.
+    controls[111](True, "Über den Wolken – " * 8, "Österreichisches Rundfunkorchester", status="Paused")
+    for layout, probe in (("classic", "550,600 12x12"), ("dock", "360,788 12x4")):
+        def second_tile():
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", probe, "-"], env=env)
+            return ppm.count(bytes.fromhex("83f7d1")) > 30
+
+        for size in (80, 90, 100):
+            settings = dict(prefs, homeLayout=layout, textSize=size, saver=0, wallpaper="aurora")
+            await event("preferences", preferences=settings)
+            await event("navigate", page="home")
+            await keys("Left", "Right")
+            await tv.wait_for(second_tile)
+            await event("active", spotifyPid=111)
+            await focus(None)
+            assert second_tile(), (layout, size, "focus stolen")
+            await keys("Up", "Right")
+            await focus(1)
+            assert not second_tile()
+            await event("active", spotifyPid=0)
+            await tv.wait_for(second_tile)
+            assert not tv.calls.read_text(), "Widget focus change sent a command"
     print("Widget progress, restricted controls, fallback art, player changes, saver privacy/wake and reconnect passed")
 
 

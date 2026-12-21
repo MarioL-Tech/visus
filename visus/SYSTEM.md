@@ -133,6 +133,9 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   priority, fallback artwork and that OK still opens Spotify rather
   than skipping a track. It also checks focus when the generic ad
   label appears with Previous or Next selected, then music returns.
+  At 80%, 90% and 100% text size it checks that a new widget leaves
+  focus on Listen (Classic) or YouTube (Dock), and that losing the
+  focused player restores that same tile without issuing a command.
   Add `--idle` for the real one-minute saver delay.
   This does not simulate Spotify's ad policy or verify audible playback.
 - `python3 -B tests/visus-prompts.py` checks the Jellyfin address editor
