@@ -315,7 +315,15 @@ async def spotify_return(tv, core):
             returned.set()
         return web.Response(content_type="text/html", text="""
             <div id="main"><main><button data-testid="login-button">Login</button></main></div>
-            <script>if (typeof window.visusLoginPrompt !== "undefined") document.body.replaceChildren()</script>""")
+            <script>
+              if (typeof window.visusLoginPrompt !== "undefined") document.body.replaceChildren();
+              const ready = setInterval(() => {
+                if (document.querySelector("#visus-login:not([hidden])")) {
+                  clearInterval(ready);
+                  document.title = "Fixture ready";
+                }
+              }, 50);
+            </script>""")
     async def signin(request):
         reply = web.Response(text="Synthetic sign-in")
         reply.set_cookie("fixture", "yes", max_age=600, httponly=True)
@@ -339,7 +347,12 @@ async def spotify_return(tv, core):
     try:
         with receiver, patch.dict(apps.CLIENTS, spotify=("Spotify", origin + "/")), patch.object(Path, "read_text", local_source):
             await core.handle("app.launch", {"id":"spotify"}, True)
-            await asyncio.sleep(1.5)
+            # Chrome startup can outlast a fixed delay on a busy build host.
+            def ready():
+                win = json.loads(subprocess.check_output(["hyprctl", "-j", "activewindow"], env=tv.env))
+                return win.get("pid") == clients.process.pid and win.get("title", "").startswith("Fixture ready")
+
+            await tv.wait_for(ready)
             await tap(106)  # Right: sidebar
             await tap(353)  # OK: request only
             await tv.wait_for(lambda: (tv.root / "apps-loaded").exists())

@@ -339,6 +339,13 @@
                 clearSelection();
         }, true);
         window.addEventListener("keydown", event => {
+            // Next/Previous field hands focus to Spotify. Don't let a
+            // stale D-pad selection (e.g. Skip) override OK on Queue.
+            if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                opening = restoring = null;
+                clearSelection();
+                return;
+            }
             if (!rail.isConnected || event.isComposing || window.visusMusicConsent() ||
                     event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || dialogOpen() ||
                     document.activeElement?.closest('[aria-expanded=true],[role=dialog]')) return;

@@ -145,8 +145,9 @@ app.whenReady().then(async () => {
         '<div data-testid="tracklist-row"><button hidden data-testid="play-button">Play</button>' +
         '<a id="title" href="/track/2">Title</a><a href="/artist/b">Artist</a></div>';
         document.querySelector("footer").innerHTML =
-        '<button>Queue</button><button id="pause" data-testid="control-button-playpause">Pause</button>' +
-        '<button>Shuffle</button><button id="next" data-testid="control-button-skip-forward">Next</button>'`);
+        '<button id="pause" data-testid="control-button-playpause">Pause</button>' +
+        '<button>Shuffle</button><button id="next" data-testid="control-button-skip-forward">Next</button>' +
+        '<button id="queue">Queue</button>'`);
     assert.equal(await enter("Browse"), "album");
     await key("ArrowRight", "mix");
     await key("ArrowRight", "mix");
@@ -204,6 +205,14 @@ app.whenReady().then(async () => {
     assert.equal(await enter("Player"), "pause");
     await key("ArrowRight", "next");
     await key("ArrowRight", "next");
+    // Menu → Next field uses Tab to reach Spotify's native Queue button.
+    // OK must not replay the previously selected Skip action.
+    await js('window.actions = []; document.querySelector("footer").onclick = e => window.actions.push(e.target.id); true');
+    page.debugger.attach();
+    await browserKey("Tab", 9, "queue");
+    await browserKey("Enter", 13, "queue");
+    page.debugger.detach();
+    assert.deepEqual(await js("window.actions"), ["queue"]);
     await key("Escape", "visus-player");
     await js(`document.querySelector("main").innerHTML = '<button>Merchandise</button>';
         document.querySelector("footer").innerHTML = '<button>Devices</button>'`);

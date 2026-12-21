@@ -696,9 +696,20 @@ Test with the TV web player selected as Spotify's playback device.
   all transport controls while Next was selected left only Open Spotify.
   The fallback headphones rendered without artwork, and restoring
   controls did not redirect OK to a skip.
-- [ ] Observe a real ad break and return to music. Compare the next
-  track with Spotify's queue and check for audible gaps by listening;
-  MPRIS playback position alone cannot establish either.
+- [x] Checked Spotify's own queue on the NUC before going Home. The
+  first upcoming item played next in Now Playing. On returning, the
+  same queue panel showed the remaining four visible covers in order.
+  No skip or queue edit was used. This was a music-to-music transition.
+- [ ] Recheck Menu → Next field → Queue → OK on the updated NUC.
+  In a Chromium fixture, OK activated the old Skip selection instead
+  of Queue. Tab and Shift+Tab now release the D-pad selection. The
+  live queue check used native Space, not the updated OK handler.
+- [x] Observed a natural three-ad break on the NUC. Now Playing showed
+  ad artwork and progress, then automatically returned to the next song
+  shown in Spotify's queue before the break. Same Chrome process; no
+  skips or queue edits. Chrome still advertised both skip directions
+  during the break even though Spotify's own buttons looked disabled.
+- [ ] Confirm audible continuity by listening; MPRIS cannot establish it.
 - [x] On the signed-in NUC, Right from a playlist track reached Now Playing
   directly, Left restored the same row, and Back restored the original mix
   card. The music panel used about a quarter of the screen.

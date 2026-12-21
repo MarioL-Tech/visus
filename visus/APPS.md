@@ -266,6 +266,10 @@ launch restores the TV controls. **Fresh profile** is unrelated and is
 not needed. Only the local API accepts `app.launch` with
 `{"id":"spotify","original":true}`.
 
+For controls outside the D-pad shortcuts, such as Spotify's Queue,
+use **Menu → Next field** or **Previous field**. This clears the old
+D-pad selection. Check the browser focus outline before pressing OK.
+
 Home leaves the official Spotify web player running. Press Up, then OK on
 the track to see Now Playing. Select Open Spotify to return to the same
 browser, or Back for Home. Stop closes Spotify; starting another player
