@@ -685,10 +685,10 @@ does not establish that Spotify Free stays playing in a real session.
   Skipping disabled items was checked offline.
 - [x] On the signed-in NUC, opened Search, typed with the TV keyboard,
   dismissed it with Back, selected a suggestion and opened a result playlist.
-- [ ] Recheck [Search](../visus/core/spotify.js) on the NUC: Back opened
-  the sidebar instead of restoring the selected result. Offline tests
-  distinguish the inline filter list from a suggestion popup. Verify
-  Back restores the card and Up reaches the search field.
+- [x] Verified [Search](../visus/core/spotify.js) on the signed-in NUC:
+  Back from a playlist restored the same second card, not the sidebar.
+  Up twice returned to the search field with the query intact and
+  suggestions visible. Offline tests distinguish filters from popups.
   The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent
   first, then an arrow opens Browse and OK enters the first of multiple
