@@ -897,8 +897,13 @@ opening Watch. A separate OK then opened Videos.
   In private Sway, `tests/visus-dock.py` opened both fixture files, checked
   receiver requests and restrictions, and returned to the original custom
   pin. Core was stubbed; no actual transfer or device playback was tested.
-- [ ] Check the Dock hint and Back on the NUC. Test Apps, local media,
-  sharing, Smart Home and Settings without a mouse. Review volume and
+- [x] On the NUC the Dock hint was visible. Down from Disney+ opened
+  Apps at Videos. Both empty libraries opened and Back restored each
+  tile. Music → Down → Quick launch → Up restored Music. Back from Apps
+  restored the original Dock selection from both Disney+ and Settings.
+  Both receiver tiles were reachable but not activated.
+- [ ] Test local playback, sharing, Smart Home and Settings without
+  a mouse on the NUC. Review volume and
   power in quick settings without adding duplicate rows.
 - [ ] Let the optional widget slot show Spotify, an incoming device or
   a pinned household note. Define priority, dismissal and privacy rules.
