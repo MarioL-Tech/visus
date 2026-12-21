@@ -1053,9 +1053,26 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
 | [ ] YouTube | Check account pairing, queue, playback and relaunch on the NUC. Keep the native TV layout. |
-| [ ] Jellyfin | Keep the working native TV layout. Add a repeatable signed-in regression for library → title → details → Back, including an old desktop profile. |
+| [ ] Jellyfin | Repeat the [navigation check](../visus/APPS.md) with a known older Desktop-layout profile. Check audio, subtitles and seeking separately. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
+
+On the signed-in NUC, Visus remote inputs moved between Jellyfin libraries
+and down and up a column in Movies. OK opened the second poster's details.
+Back restored that poster, including after Home and relaunch without a
+new sign-in. During a short movie test the camera showed changing frames.
+MPRIS held at 10.344 s across two paused samples and advanced to 12.346 s
+after resume. Back stopped playback and returned to details. A second
+Back restored the poster. Home left no active or background player.
+This did not verify sound or physical receiver key delivery.
+
+A separate disposable Jellyfin 10.11.11 server and Desktop 2.0.0 profile
+also passed sign-in, library navigation and relaunch. Headless rendering
+was sensitive to the test environment: the Qt Quick software backend
+lacked an mpv render context, and some scaled 360p samples showed
+artifacts with both hardware and software decoding. A 1080p software
+decode test rendered correctly. Do not infer a NUC decoder fault from
+these headless results.
 
 Chrome 150.0.7871.100 in a disposable Sway session opened the YouTube
 TV guest interface. Its native keyboard found results for "cad".
