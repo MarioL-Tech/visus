@@ -9,6 +9,7 @@ FocusScope {
     property string dialog: ""
     property bool editingAddress: false
     property bool localKeyRequired: false
+    property bool spotifyLogin: false
     property string notice: ""
     property string action: ""
     property int choice: 0
@@ -140,6 +141,15 @@ FocusScope {
                 view.cancel()
                 view.state = result
                 list.currentIndex = Math.max(0, index)
+                if (view.spotifyLogin && view.action === "app.status") {
+                    view.spotifyLogin = false
+                    const spotifyIndex = result.apps.findIndex(app => app.id === "spotify")
+                    if (spotifyIndex >= 0 && !result.active) {
+                        list.currentIndex = spotifyIndex + 1
+                        view.dialog = "app"
+                        view.choice = view.choices.indexOf("signin")
+                    }
+                }
                 if (view.action === "app.launch" || view.action === "app.spotifySignIn" || view.action === "app.chromeSignIn") view.closed(true)
                 else if (view.action === "app.server") view.notice = "Jellyfin address saved. Open Jellyfin to connect."
                 else if (view.action === "app.reset") view.notice = "Previous profile archived. Open the app to sign in again."
@@ -226,7 +236,7 @@ FocusScope {
                   view.spotify && view.state.active === "spotify" ?
                       "Spotify is open. Go Home, then Menu → Close Spotify. Return here for Sign in with Chrome or Open original." :
                   view.spotify && view.choices[view.choice] === "signin" ?
-                      "Check the address and field. Up/Down moves focus. OK activates or submits. Right opens the keyboard. Home exits. Google may stay signed in on this TV." :
+                      "Choose Continue with Google on accounts.spotify.com. Right opens the keyboard. Once Spotify shows your account, use Menu → Return to Spotify. Google may stay signed in on this TV." :
                   view.choices[view.choice] === "signin" ?
                       "Choose Sign in on the official site. Check the address and focused field before typing. Up/Down moves focus. Right opens the masked keyboard. After login, press Home and reopen the app." :
                   view.spotify && view.choices[view.choice] === "original" ?

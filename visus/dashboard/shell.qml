@@ -255,6 +255,11 @@ ShellRoot {
         if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
         if (e.active !== undefined) activeApp = e.active
         if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid
+        if (e.event === "spotify-login-prompt" && !activeApp && !spotifyPid) {
+            wireless.source = ""
+            navigate("home")
+            wireless.setSource("AppSettings.qml", { localKeyRequired, spotifyLogin: true })
+        }
         if (e.event === "saver") {
             if (canSave) saving = true
             else message = "Start the screensaver from Home"

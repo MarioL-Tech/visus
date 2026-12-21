@@ -454,6 +454,29 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 await self.core.handle("app.spotifySignIn", {}, True)
             self.assertEqual(self.core.media.spotify_pid, pid)
 
+    async def test_spotify_return_requires_same_local_menu_and_graceful_exit(self):
+        apps = self.core.media.apps
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch.object(self.core.handset, "chrome_window",
+                return_value="fixture"), patch("media.run", return_value="error: not focused") as run:
+            await self.core.handle("app.spotifySignIn", {}, True)
+            session = apps.process
+            with self.assertRaises(ValueError):
+                await self.core.return_to_spotify(object())
+            run.assert_not_awaited()
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            menu = self.core.handset
+            event = dict(id=menu.menu_id, revision=1, component="buttons",
+                         value=menu.buttons.index("returnSpotify"))
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("overlay.event", event, False)
+            await self.core.handle("overlay.event", event, True)
+            self.assertIn(f"w.pid == {session.pid} ", run.await_args.args[-1])
+            self.assertIs(apps.process, session)
+            self.assertTrue(apps.signing_in)
+            self.assertFalse(self.core.browser_starting)
+            await self.core.handle("app.home", {}, True)
+
     async def test_spotify_first_control_after_delayed_focus(self):
         apps = self.core.media.apps
         observations = []
@@ -483,7 +506,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         lines = log.getvalue().splitlines()
         self.assertEqual([line.split()[-1] for line in lines],
                          ["started", "startup-focus=matched", "helper-released", "first-control",
-                          "focus-mismatch", "back-request", "stop-requested", "signal=15"])
+                     "focus-mismatch", "back-request", "window-close-fallback", "stop-requested", "signal=15"])
         self.assertNotIn("private dummy", log.getvalue())
 
     async def test_spotify_exit_during_focus_handoff(self):

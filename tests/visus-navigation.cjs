@@ -173,6 +173,15 @@ app.whenReady().then(async () => {
     await key("Escape", "visus-search");
     await key("ArrowDown", "visus-login");
     assert.match(await js('document.querySelector("#visus-music span").textContent'), /Sign in with Chrome/);
+    const isolated = code => page.executeJavaScriptInIsolatedWorld(42, [{code}]);
+    await isolated('window.requests = 0; window.visusLoginPrompt = payload => { if (payload === "") requests++; }; true');
+    await js('document.querySelector("#visus-login").click()');
+    assert.equal(await isolated("requests"), 0, "A page click cannot request Chrome");
+    await key("Escape", "visus-login");
+    page.debugger.attach();
+    await browserKey("Enter", 13, "visus-login");
+    assert.equal(await isolated("requests"), 1);
+    page.debugger.detach();
     await key("ArrowRight", "login");
     await key("Escape", "visus-login");
     await js(`document.body.insertAdjacentHTML("beforeend",
@@ -307,7 +316,7 @@ app.whenReady().then(async () => {
         const row = n => '<div data-testid="carousel-mwp">' +
             [n,n+1].map(i => '<div style="display:inline-block" data-testid="home-card" role="group">' +
             '<a id="compact'+i+'" href="/track/'+i+'">Track</a></div>').join("") + '</div>';
-        document.body.innerHTML = '<div id="main"><a href="/album/extra">Outside</a>' +
+        document.body.innerHTML = '<div id="main"><button data-testid="preview-menu-button">Preview</button><a href="/album/extra">Outside</a>' +
             row(1) + row(3) + '</div><div id="onetrust-banner-sdk"><button id="choice">Preferences</button></div>';
     }`);
     await js('new Promise(resolve => setTimeout(resolve, 500))');
@@ -319,6 +328,9 @@ app.whenReady().then(async () => {
     await browserKey("ArrowRight", 39, "compact2");
     await browserKey("ArrowDown", 40, "compact4");
     await browserKey("Escape", 27, "visus-browse");
+    await browserKey("ArrowDown", 40, "visus-login");
+    await browserKey("Enter", 13, "visus-login");
+    assert.equal(await isolated("requests"), 2);
     page.debugger.detach();
     console.log("Spotify compact layout: consent priority, first arrow and multiple shelves passed");
     // Test only synthetic login forms. No account, outgoing requests,

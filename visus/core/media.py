@@ -115,10 +115,31 @@ class Media:
         self.title = ""
         self.socket.unlink(missing_ok=True)
 
+    async def close_signin_window(self):
+        # SIGTERM can lose a newly issued Spotify cookie even on exit 0.
+        # Match and close the focused sign-in window in one compositor call.
+        # Never send a shortcut to whichever app happens to be focused.
+        process = self.apps.process
+        if not self.apps.signing_in or self.apps.active != "spotify":
+            raise ValueError("No Spotify sign-in")
+        command = ("local w = hl.get_active_window(); "
+                   f"if w and w.pid == {process.pid} then hl.dispatch(hl.dsp.window.close()) "
+                   "else error('Sign-in is not focused') end")
+        if await run("hyprctl", "eval", command) != "ok":
+            raise RuntimeError("Sign-in is not focused")
+        await asyncio.wait_for(process.wait(), 4)
+        self.apps.signin_event("window-closed")
+
     async def home(self, keep_music=False):
         await self.stop_player()
         self.parked = keep_music and self.apps.active == "spotify" and not self.apps.signing_in
         if not self.parked:
+            if self.apps.signing_in and self.apps.active == "spotify":
+                try:
+                    await self.close_signin_window()
+                except (OSError, RuntimeError, TimeoutError, ValueError):
+                    # Home and Back must still work if Chrome is hung.
+                    self.apps.signin_event("window-close-fallback")
             await self.apps.close()
 
     async def play(self, data):

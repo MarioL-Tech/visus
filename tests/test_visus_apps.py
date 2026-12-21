@@ -116,7 +116,7 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.clients.signing_in)
         self.assertEqual(self.spawn.call_args.args, (
             "google-chrome-stable", "--ozone-platform=wayland", "--user-data-dir=" + str(profile),
-            "--no-first-run", "--no-default-browser-check", "https://accounts.spotify.com/en/login"))
+            "--no-first-run", "--no-default-browser-check", "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"))
         for stream in ("stdin", "stdout", "stderr"):
             self.assertEqual(self.spawn.call_args.kwargs[stream], asyncio.subprocess.DEVNULL)
         self.assertIsNone(self.clients.navigation)
@@ -245,15 +245,30 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
             {"targetId": "player", "type": "page", "url": f"https://{host}/search"},
         ]
         replies = [{"targetInfos": targets}, {"sessionId": "app"}, {}, {"identifier": "1"}]
+        spotify = host == "open.spotify.com"
+        if spotify:
+            replies[3:3] = [{}, {}]
         for i, result in enumerate(replies, 1):
             process.stdout.feed_data(json.dumps({"id": i, "result": result}).encode() + b"\0")
+        if spotify:
+            process.stdout.feed_data(b"x" * 80000 + b"\0")
+            for session, payload in [("other", ""), ("app", "unexpected"), ("app", "")]:
+                event = {"sessionId": session, "method": "Runtime.bindingCalled",
+                         "params": {"name": "visusLoginPrompt", "payload": payload}}
+                process.stdout.feed_data(json.dumps(event).encode() + b"\0")
         process.stdout.feed_eof()
-        await apps.install_navigation(process, f"https://{host}/")
+        result = await apps.install_navigation(process, f"https://{host}/")
+        self.assertEqual(result, "spotify-login-prompt" if spotify else None)
+        self.assertTrue(process.stdout.at_eof())
         calls = [json.loads(c.args[0][:-1]) for c in process.stdin.write.call_args_list]
         self.assertEqual([c["method"] for c in calls], [
             "Target.getTargets", "Target.attachToTarget", "Page.enable",
+            *(["Runtime.enable", "Runtime.addBinding"] if spotify else []),
             "Page.addScriptToEvaluateOnNewDocument",
         ])
+        if spotify:
+            self.assertEqual(calls[4]["params"], {"name": "visusLoginPrompt", "executionContextName": "VisusNavigation"})
+            self.assertEqual(calls[4]["sessionId"], "app")
         self.assertEqual(calls[1]["params"]["targetId"], "player")
         self.assertEqual(calls[-1]["sessionId"], "app")
         self.assertTrue(calls[-1]["params"]["runImmediately"])

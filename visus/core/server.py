@@ -117,8 +117,18 @@ class Core:
             navigation = self.media.apps.navigation
             if navigation and navigation.done() and not self.media.lock.locked():
                 self.media.apps.navigation = None
-                if not navigation.cancelled() and navigation.exception() and active:
-                    self.notify("system", "Arrow navigation unavailable · use the phone touchpad")
+                if not navigation.cancelled():
+                    if navigation.exception():
+                        if active:
+                            self.notify("system", "Arrow navigation unavailable · use the phone touchpad")
+                    elif navigation.result() == "spotify-login-prompt" and active == "spotify":
+                        # The player can only take the TV to the existing
+                        # confirmation UI, never approve or launch Chrome.
+                        async with self.media.lock:
+                            await self.media.home()
+                            self.publish_active()
+                            self.emit("spotify-login-prompt", private=True)
+                            active = self.media.active
             if not self.media.lock.locked() and (self.last_active != active or self.last_spotify != self.media.spotify_pid):
                 if self.last_active and not active:
                     self.emit("navigate", private=True, page="home")
@@ -165,6 +175,25 @@ class Core:
             apps.report_signin_exit()
             self.publish_active()
             raise ValueError("Client exited during startup")
+
+    async def return_to_spotify(self, process):
+        async with self.media.lock:
+            apps = self.media.apps
+            if apps.process is not process or not apps.signing_in or apps.active != "spotify":
+                raise ValueError("Sign-in session ended")
+            self.browser_starting = True
+            try:
+                # Let the menu release focus before checking the Chrome PID.
+                await asyncio.sleep(.2)
+                try:
+                    await self.media.close_signin_window()
+                except (OSError, RuntimeError, TimeoutError, ValueError):
+                    self.notify("system", "Check the Chrome window, then retry Return to Spotify")
+                    return
+                await apps.handle("launch", {"id": "spotify"})
+            finally:
+                self.browser_starting = False
+                self.publish_active()
 
     async def playback(self, action, data):
         async with self.media.lock:
@@ -224,7 +253,7 @@ class Core:
                 await self.finish_spotify_startup()
             if action in ("app.spotifySignIn", "app.chromeSignIn"):
                 self.overlay("show", {"type": "system", "duration": 8000, "title": CLIENTS[self.last_active][0] + " sign-in",
-                    "text": ("↑ ↓ Focus · OK Activate · → Keyboard · Back or Home Exit"
+                    "text": ("↑ ↓ Focus · OK Activate · → Keyboard · Menu → Return to Spotify after login"
                              if self.last_active == "spotify" else
                              "↑ ↓ Focus · → Keyboard · OK Activate · ← History · Menu Controls · Back or Home Exit")})
             elif action == "app.launch" and self.last_active and self.last_active != "browser":

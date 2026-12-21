@@ -163,7 +163,8 @@ reloads, sign-in redirects and cards Spotify hasn't loaded may lose the
 selection. Text editing, dialogs and fullscreen playback keep their own
 controls. The adaptation depends on Spotify's website, not a playback API.
 
-**Spotify email sign-in.** Select Login, then OK on Spotify's Log in
+**Spotify email sign-in.** Highlight Login and press **Right** when
+the email shortcut is available, then OK on Spotify's Log in
 button in the normal Visus player. The email field gets an ice-blue
 outline. Use Up/Down to switch fields or buttons and OK on a field to
 open the on-screen keyboard. If the page loses focus, OK on the page
@@ -192,8 +193,11 @@ Spotify sessions in the shared TV profile. Home closes the sign-in window
 without signing out. Do not enable Chrome sync or save passwords on a
 shared device.
 
-1. If Spotify is running, press Stop or use Home → Menu → Close Spotify.
-2. Open **Settings → Applications → Spotify → Sign in with Chrome**.
+1. In Spotify's Visus sidebar, highlight **Login** and press **OK**.
+   The managed player closes and Visus shows **Sign in with Chrome**.
+   Alternatively, stop Spotify and open **Settings → Applications →
+   Spotify → Sign in with Chrome**.
+2. Confirm on the TV.
    With phone control enabled, tap OK, release and wait for the G20S
    prompt. Hold OK on the physical G20S for 2–6 seconds, then release
    within the 15-second window. Back cancels. If the check fails, try
@@ -214,14 +218,25 @@ shared device.
    to continue. A physical keyboard's Enter retains its native behavior.
    Stop at any security warning or unexpected account creation prompt.
    Never use the Visus search keyboard for secrets.
-5. After Spotify confirms sign-in, press Home, then open Spotify normally.
+5. Wait for Google to return to Spotify and verify that the web player
+   shows your account. Choose **Menu → Return to Spotify**. Visus asks
+   Chrome to close normally so it can save the session, then reopens the
+   managed player. If Chrome stays open, check its window and try again.
    Check the correct account and TV controls. If needed, use Menu → Toggle
    pointer on Home to return to D-pad mode.
 
 The local command `app.spotifySignIn` takes an empty object. It starts
 regular Chrome at [Spotify login](https://accounts.spotify.com/en/login)
 with the existing Spotify profile, without app mode, kiosk, debugging or
-page scripts. Visus does not check the login result or transfer cookies.
+page scripts. The fixed return destination is `https://open.spotify.com/`.
+Visus does not check the login result or transfer cookies. The managed
+player has one isolated, empty signal for showing the approval screen;
+it cannot supply a URL or authorize sign-in.
+
+Run `python3 -B tests/visus-browser.py --spotify-return` with the browser
+test dependencies plus KWin, Hyprland and xkbcli. This uses a private
+Wayland session, F12 approval and a loopback dummy cookie, not an account.
+
 [Google's browser guidance](https://support.google.com/accounts/answer/7675428)
 lists several possible reasons for rejection. The cause on Visus is unknown.
 [Spotify's Google login help](https://support.spotify.com/us/article/google-login-help/)

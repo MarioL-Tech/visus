@@ -28,6 +28,7 @@ CLIENTS = {
 # Start at the official homepages so providers generate their own sign-in
 # links and state. Never accept a redirect URL from the caller.
 CHROME_SIGNIN = ("prime", "disney", "joyn")
+SPOTIFY_LOGIN = "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
 
 
 def original_player(data):
@@ -84,25 +85,41 @@ async def install_navigation(process, url):
     """
     sequence = 0
 
+    async def read_message(marker):
+        # Chrome interleaves events with replies. Discard unrelated events
+        # (including console output) and skip oversized frames as a unit.
+        while True:
+            oversized = False
+            while True:
+                try:
+                    frame = await process.stdout.readuntil(b"\0")
+                    break
+                except asyncio.LimitOverrunError as exc:
+                    await process.stdout.readexactly(exc.consumed)
+                    oversized = True
+            if not oversized and marker in frame:
+                return json.loads(frame[:-1])
+
     async def request(method, **params):
         nonlocal sequence
         sequence += 1
         message = {"id": sequence, "method": method, "params": params}
-        if method.startswith("Page."):
+        if method.startswith(("Page.", "Runtime.")):
             message["sessionId"] = session
         process.stdin.write(json.dumps(message).encode() + b"\0")
         await process.stdin.drain()
         while True:
-            response = json.loads((await process.stdout.readuntil(b"\0"))[:-1])
+            response = await read_message(b'"id"')
             if response.get("id") == sequence:
                 return response["result"]
 
-    host = urlsplit(url).hostname
+    origin = url.removesuffix("/")
+    spotify = url == CLIENTS["spotify"][1]
     async with asyncio.timeout(20):
         while True:
             targets = (await request("Target.getTargets"))["targetInfos"]
             page = next((t for t in targets if t["type"] == "page"
-                         and t["url"].startswith("https://" + host + "/")), None)
+                         and t["url"].startswith(origin + "/")), None)
             if page:
                 break
             await asyncio.sleep(.2)
@@ -110,20 +127,32 @@ async def install_navigation(process, url):
         await request("Page.enable")
         consent = Path(__file__).with_name("consent.js").read_text()
         script = consent + "\n"
-        if host in ("www.netflix.com", "open.spotify.com"):
+        if spotify or url == CLIENTS["netflix"][1]:
             script += Path(__file__).with_name("login.js").read_text() + "\n"
         script += Path(__file__).with_name("navigation.js").read_text()
-        if host == "open.spotify.com":
+        if spotify:
+            # Only the isolated TV world can request the local confirmation
+            # screen. No page callback, sign-in authority, arguments or URL.
+            await request("Runtime.enable")
+            await request("Runtime.addBinding", name="visusLoginPrompt", executionContextName="VisusNavigation")
             script += "\n" + Path(__file__).with_name("spotify.js").read_text()
-        source = f"if (location.origin === {json.dumps('https://' + host)}) {{\n{script}\n}}"
-        if host == "open.spotify.com":
+        source = f"if (location.origin === {json.dumps(origin)}) {{\n{script}\n}}"
+        if spotify:
             # Separate sign-in handling on Spotify Accounts, never Google.
             login = Path(__file__).with_name("login.js").read_text()
             source += f' else if (location.origin === "https://accounts.spotify.com") {{\n{consent}\n{login}\n}}'
         await request("Page.addScriptToEvaluateOnNewDocument",
                       source=source,
                       worldName="VisusNavigation", runImmediately=True)
-    # Page events can continue for the lifetime of the tab. Never log them.
+    # Never log or forward browser messages. Recognize one empty signal
+    # from this managed session, not a command supplied by the page.
+    if spotify:
+        while True:
+            event = await read_message(b'"Runtime.bindingCalled"')
+            if event.get("sessionId") == session and event.get("method") == "Runtime.bindingCalled":
+                params = event.get("params", {})
+                if params.get("name") == "visusLoginPrompt" and params.get("payload") == "":
+                    return "spotify-login-prompt"
     while await process.stdout.read(65536):
         pass
 
@@ -336,7 +365,7 @@ class Apps:
             elif signin:
                 # The user checks the address bar and operates Chrome directly.
                 # Never attach DevTools, read redirects or transfer cookies.
-                command.append("https://accounts.spotify.com/en/login" if app == "spotify" else CLIENTS[app][1])
+                command.append(SPOTIFY_LOGIN if app == "spotify" else CLIENTS[app][1])
             else:
                 command.extend(["--enable-features=AcceleratedVideoDecodeLinuxGL",
                                 "--hide-crash-restore-bubble", "--kiosk", "--app=" + CLIENTS[app][1]])

@@ -696,12 +696,15 @@ does not establish that Spotify Free stays playing in a real session.
   controls and fallback artwork. Keep sign-in, ads, consent
   and playback in the official player. Do not rely on Premium-only APIs.
 - [ ] Verify [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
-  on the NUC with the existing linked account. Mario confirmed that
-  G20S approval opened Chrome but navigation blocked further testing.
-  Google sign-in in this flow remains unverified. Google previously
-  rejected the managed browser for an unknown reason. Open original was never compared successfully. Stop at
-  any warning. Do not reset the profile.
-  After Google returns to Spotify, test Home → Spotify, confirm the account
+  on the NUC with the existing linked account. Google rejected the managed
+  player. Mario reported no saved login after regular Chrome sign-in.
+  In a disposable Chrome test, SIGTERM lost a fresh persistent cookie
+  despite exit 0. Normal window close preserved it. The nested Hyprland
+  test covers sidebar Login → local approval → ordinary Chrome → Menu →
+  Return to Spotify with a new loopback cookie and phone input blocked.
+  This does not establish Google's acceptance or account persistence.
+  Stop at any security warning. Do not reset the profile.
+  After Google returns to Spotify, test Return to Spotify, confirm the account
   and check remote navigation, playback, ads and persistence on relaunch.
   Check the physical air mouse and keyboard on the G20S setup.
 

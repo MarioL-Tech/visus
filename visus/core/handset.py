@@ -36,7 +36,11 @@ class Handset:
             pointer = ("Toggle pointer", "pointer")
             tab = ("Next tab", "nextTab")
             if self.core.media.apps.signing_in:
-                choices = fields + scroll + [tab, pointer, ("Close sign-in", "home")]
+                choices = fields + scroll + [tab, pointer]
+                if self.core.media.apps.active == "spotify":
+                    choices.insert(1, ("Return to Spotify", "returnSpotify"))
+                else:
+                    choices.append(("Close sign-in", "home"))
                 if enter_window:
                     choices.insert(1, ("Send Enter", "enter"))
             else:
@@ -86,7 +90,10 @@ class Handset:
         button = self.buttons[data["value"]]
         self.core.overlay("dismiss", {"id": self.menu_id, "revision": 1})
         self.menu_id = None
-        if button == "enter":
+        if button == "returnSpotify":
+            # Only this exact local menu can finish the current session.
+            await self.core.return_to_spotify(self.menu_browser)
+        elif button == "enter":
             await self.browser_action("enter", self.enter_window)
         else:
             await self.press(button)

@@ -15,7 +15,8 @@ from unittest.mock import patch
 from aiohttp import web
 from visus_wayland import DASHBOARD, run
 
-HYPRLAND = sys.argv[1:] == ["--hyprland-signin"]
+RETURN = sys.argv[1:] == ["--spotify-return"]
+HYPRLAND = RETURN or sys.argv[1:] == ["--hyprland-signin"]
 CORE = DASHBOARD.parent / "core"
 sys.path.insert(0, str(CORE))
 from server import Core
@@ -301,6 +302,69 @@ async def signin_back(tv, core, marker):
             await asyncio.sleep(.5)
 
 
+async def spotify_return(tv, core):
+    """Local only: the managed player must see a fresh HttpOnly cookie."""
+    import apps
+    server = web.Application()
+    returned = asyncio.Event()
+    async def player(request):
+        if request.cookies.get("fixture") == "yes":
+            returned.set()
+        return web.Response(content_type="text/html", text="""
+            <div id="main"><main><button data-testid="login-button">Login</button></main></div>
+            <script>if (typeof window.visusLoginPrompt !== "undefined") document.body.replaceChildren()</script>""")
+    async def signin(request):
+        reply = web.Response(text="Synthetic sign-in")
+        reply.set_cookie("fixture", "yes", max_age=600, httponly=True)
+        return reply
+    server.router.add_get("/", player)
+    server.router.add_get("/signin", signin)
+    runner = web.AppRunner(server, access_log=None)
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", 0).start()
+    origin = "http://127.0.0.1:" + str(runner.addresses[0][1])
+    (tv.root / "fixture-origin").write_text(origin)
+    read = Path.read_text
+    def local_source(path, *args, **kwargs):
+        text = read(path, *args, **kwargs)
+        return text.replace("https://open.spotify.com", origin) if path.suffix == ".js" else text
+    core.remote_enabled = True
+    core.emit("snapshot", private=True, remoteEnabled=True)
+    clients = core.media.apps
+    worker = asyncio.create_task(core.poll())
+    receiver, tap = attach_receiver(tv)
+    try:
+        with receiver, patch.dict(apps.CLIENTS, spotify=("Spotify", origin + "/")), patch.object(Path, "read_text", local_source):
+            await core.handle("app.launch", {"id":"spotify"}, True)
+            await asyncio.sleep(1.5)
+            await tap(106)  # Right: sidebar
+            await tap(353)  # OK: request only
+            await tv.wait_for(lambda: (tv.root / "apps-loaded").exists())
+            await asyncio.sleep(.5)
+            assert not clients.active and not returned.is_set()
+            await tv.keys("F12")
+            await tv.wait_for(lambda: clients.signing_in and clients._signin_helper is None)
+            assert clients.navigation is None
+            from aiohttp.web import HTTPForbidden
+            try:
+                await core.handle("input.key", {"key":"Return"}, False)
+            except HTTPForbidden:
+                pass
+            else:
+                raise AssertionError("Phone input accepted in Chrome sign-in")
+            await tap(139)  # Menu
+            for _ in range(core.handset.buttons.index("returnSpotify")):
+                await tap(108, .15)  # Down
+            await tap(353)  # OK
+            await asyncio.wait_for(returned.wait(), 6)
+            assert clients.active == "spotify" and not clients.signing_in and clients.navigation
+            print("Isolated sidebar → local approval → ordinary Chrome → managed player cookie passed")
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await runner.cleanup()
+
+
 async def browser(tv):
     runtime = tv.root / "visus"
     runtime.mkdir()
@@ -361,7 +425,14 @@ document.oninput = e => document.title=e.target.value==="q" ? "inserted" : "unex
         wrapper.write_text(f"""#!{sys.executable} -B
 import os, sys
 args = sys.argv[1:]
-if args[-1] in ("https://accounts.spotify.com/en/login", "https://www.primevideo.com/"):
+if os.path.exists(os.path.join(os.environ["HOME"], "fixture-origin")):
+    origin = open(os.path.join(os.environ["HOME"], "fixture-origin")).read()
+    if args[-1] == "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F":
+        assert "--remote-debugging-pipe" not in args
+        args[-1] = origin + "/signin"
+    elif args[-1] != "--app=" + origin + "/":
+        sys.exit(1)
+elif args[-1] in ("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F", "https://www.primevideo.com/"):
     args[-1] = {page.as_uri()!r}
 elif args[-1] == {(CORE / "browser.html").as_uri()!r}:
     args.insert(-1, {sample.as_uri()!r})
@@ -374,7 +445,7 @@ if os.path.exists(slow):
     os.unlink(slow)
     time.sleep(2.5)
 os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
-                       "--host-resolver-rules=MAP * ~NOTFOUND", *args])
+                       "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", *args])
 """)
         wrapper.chmod(0o700)
         apps = core.media.apps
@@ -388,6 +459,9 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             marker.write_text("unchanged")
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
             await tv.wait_for(lambda: bool(core.subscribers))
+            if RETURN:
+                await spotify_return(tv, core)
+                return
             if HYPRLAND:
                 await signin_back(tv, core, marker)
                 return

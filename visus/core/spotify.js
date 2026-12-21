@@ -153,7 +153,7 @@
                 else item.button.removeAttribute("aria-current");
             }
             hint.textContent = choice.button.id === "visus-login"
-                ? "Google sign-in\nStop Spotify, then go to Settings → Applications → Spotify → Sign in with Chrome."
+                ? "OK   ·   Sign in with Chrome" + (candidates(choice).length ? "\n→   ·   Spotify email login" : "")
                 : choice.button.id === "visus-search"
                     ? "OK on search field   ·   Keyboard\nDone, then ↓   ·   Results"
                     : "Menu   ·   Keyboard\nHome   ·   Keep playing";
@@ -251,8 +251,14 @@
             button.textContent = label;
             const link = {button, region, controls};
             links.push(link);
-            button.onclick = () => {
+            button.onclick = event => {
                 if (dialogOpen()) return;
+                if (button.id === "visus-login" && event.isTrusted && event.currentTarget === document.activeElement &&
+                        rail.hasAttribute("data-open") && !window.visusConsentPending?.() &&
+                        typeof window.visusLoginPrompt === "function") {
+                    window.visusLoginPrompt("");
+                    return;
+                }
                 openSection(link);
             };
             rail.append(button);
@@ -310,7 +316,12 @@
             if (dialogOpen() || window.visusMusicConsent()) rail.removeAttribute("data-open");
             for (const link of links) {
                 if (!link.last?.isConnected) link.last = null;
-                const hidden = !candidates(link).length;
+                // The compact guest player has a preview menu instead of
+                // a direct email login button. OK still opens TV approval.
+                const compactLogin = link.button.id === "visus-login" &&
+                    typeof window.visusLoginPrompt === "function" &&
+                    document.querySelector('#main [data-testid="preview-menu-button"]');
+                const hidden = !compactLogin && !candidates(link).length;
                 if (link.button.hidden !== hidden) link.button.hidden = hidden;
             }
             if (ready && !rail.isConnected) {
