@@ -992,6 +992,11 @@ navigation and respecting a new focus chosen by the provider. These are
 simulated layouts, not evidence that the signed-in site still uses these
 selectors or exposes keyboard-focusable carousel controls.
 
+An offline Netflix search fixture checks opening the keyboard with OK,
+typing through a browse → search route update, Back without submission
+and Down to a result. Verify the signed-in search field and results on
+the TV; the selector is not confirmed against a live account.
+
 Prime Video's public guest markup exposed standard and super-carousel
 cards, scrolling lists, left/right buttons and optional card entitlement
 attributes. Offline tests simulate an overlapping preview button, native

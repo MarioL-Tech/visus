@@ -115,6 +115,13 @@ the side arrow and press OK once to change pages. Visus highlights the
 first visible poster going forward or the last going back. Press OK again
 to open it. Up/Down counts columns on the visible page of each row.
 
+**Netflix search:** Open the site's Search and focus its text box.
+On recognized browse and search pages, OK opens the TV keyboard.
+Back or Done closes it without submitting. Down moves to a result
+when the catalog exposes one. If OK doesn't open the keyboard, use
+Menu → Search keyboard with the search field focused. This shortcut
+is separate from sign-in and does not handle profile PINs.
+
 **Prime Video:** Left/Right moves between title links, skipping preview
 and rental buttons inside recognized cards. Up/Down follows the visible
 column even after scrolling a row. At a row arrow, OK changes pages;

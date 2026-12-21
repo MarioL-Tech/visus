@@ -1,16 +1,23 @@
-// Spotify search and Spotify/Netflix sign-in. Edit the site's focused input in place: no copy of
+// Spotify/Netflix search and sign-in. Edit the site's focused input in place: no copy of
 // the field value, no logging, no messages to Core, no automatic submission.
-(() => {
+// Netflix can switch between login and catalog without reloading. Keep the
+// two keyboards' route checks, fields and focus handling independent.
+["search", "login"].forEach(mode => {
+    const search = mode === "search";
     const netflix = location.origin === "https://www.netflix.com";
-    const search = location.origin === "https://open.spotify.com";
-    if (window !== top || (!search && !netflix && location.origin !== "https://accounts.spotify.com")) return;
+    const spotifyOrigin = search ? "https://open.spotify.com" : "https://accounts.spotify.com";
+    if (window !== top || (!netflix && location.origin !== spotifyOrigin)) return;
+    const catalog = () => !netflix || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:browse|search)\/?$/i.test(location.pathname);
     const login = netflix
         ? () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)
         : () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
     // Catalog navigation must never handle arrows inside the keyboard.
-    if (netflix) window.visusLoginActive = login;
-    const fields = search
-        ? 'form[role=search] input:is([type=search],[type=text],:not([type]))'
+    if (netflix && !search) window.visusLoginActive = login;
+    const searchFields = netflix
+        ? '.searchInput input[name=searchInput]:is([type=search],[type=text],:not([type]))' +
+          ':not([inputmode=numeric],[autocomplete=one-time-code])'
+        : 'form[role=search] input:is([type=search],[type=text],:not([type]))';
+    const fields = search ? searchFields
         : netflix
         ? 'input[name=userLoginId]:is([type=text],[type=email],[type=tel]),input[name=password][type=password]'
         : 'input#username,input[autocomplete~=username],input[autocomplete~=email],' +
@@ -24,7 +31,7 @@
     const visible = el => !el.matches(':disabled,[readonly],[type=hidden],[aria-disabled=true]') &&
         !el.closest('[inert],[hidden],[aria-hidden=true]') && el.getClientRects().length &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
-    const blocked = () => (search ? document.fullscreenElement : !login()) || window.visusConsentPending?.(host) ||
+    const blocked = () => (search ? !catalog() || document.fullscreenElement : !login()) || window.visusConsentPending?.(host) ||
         [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],#onetrust-banner-sdk,#onetrust-pc-sdk')]
             .some(visible);
 
@@ -96,10 +103,11 @@
         root.append(style, "OK · Type     /     Back or Done · Close keyboard", panel);
         // A transformed Spotify body makes fixed children relative to the
         // full page. Keep the keyboard anchored to the viewport instead.
-        const mount = netflix ? document.body : document.documentElement;
+        const mount = netflix && !search ? document.body : document.documentElement;
         mount.append(host);
         promptChanges.observe(document.body, {subtree:true, attributes:true, childList:search,
-            attributeFilter:["style","class","open","aria-modal","hidden","disabled","readonly","type"]});
+            attributeFilter:["style","class","open","aria-modal","hidden","disabled","readonly","type",
+                "name","inputmode","autocomplete","role","aria-hidden","inert"]});
         document.addEventListener("transitionend", checkPrompt, true);
         document.addEventListener("animationend", checkPrompt, true);
         draw();
@@ -124,9 +132,10 @@
     function setup() {
         window.addEventListener("keydown", handleKey, true);
         window.addEventListener("pagehide", close);
-        // Search is live: Spotify updates the route while typing. Never
+        // Search is live: providers update the route while typing. Never
         // auto-focus an input, take over catalog keys or reset on URL changes.
         if (search) {
+            if (netflix) window.navigation?.addEventListener("currententrychange", checkPrompt);
             window.addEventListener("focusout", () => {
                 if (field) queueMicrotask(() => {
                     if (field && field !== document.activeElement) close();
@@ -221,4 +230,4 @@
     // so arrows inside the keyboard never move through the results.
     if (!search && document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup, {once:true});
     else setup();
-})();
+});

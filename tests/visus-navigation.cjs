@@ -654,6 +654,41 @@ app.whenReady().then(async () => {
     assert(!await js("window.submitted"));
     page.debugger.detach();
     console.log("Netflix login: consent priority, localized fields, masking, Back and route exit passed");
+    await js(`history.pushState({}, "", "/browse");
+        document.body.innerHTML = '<form class="searchInput"><input id="query" type="text" name="searchInput"></form>' +
+            '<a id="result" style="display:block;margin-top:40px" href="/watch/123">Result</a>';
+        document.querySelector("form").onsubmit = e => { e.preventDefault(); window.submitted = true; };
+        document.querySelector("#query").oninput = () => history.replaceState({}, "", "/search?q=test");
+        document.querySelector("#query").focus()`);
+    page.debugger.attach();
+    await typeKeys("query", "Enter");
+    assert(await searchBoard(), "Netflix catalog search should open with OK");
+    await typeKeys("query", "Enter", "ArrowRight", "Enter");
+    assert(await searchBoard() && await js('document.activeElement.value === "qw"'));
+    await typeKeys("query", "Escape");
+    assert(!await searchBoard() && !await js("window.submitted"));
+    await typeKeys("result", "ArrowDown");
+    await js('document.querySelector("#query").focus()');
+    await typeKeys("query", "Enter");
+    assert(await searchBoard());
+    await js('document.querySelector("#query").inputMode = "numeric"');
+    assert(!await searchBoard(), "Numeric input must stay native");
+    await typeKeys("query", "Enter");
+    assert(!await searchBoard() && await js("window.submitted"));
+    await js('document.querySelector("#query").removeAttribute("inputmode"); window.submitted = false');
+    await typeKeys("query", "Enter");
+    assert(await searchBoard());
+    await js('document.body.insertAdjacentHTML("beforeend", "<div role=dialog>Choose a profile</div>")');
+    assert(!await searchBoard());
+    await js('document.querySelector("[role=dialog]").remove()');
+    await typeKeys("query", "Enter");
+    assert(await searchBoard());
+    await js('history.pushState({}, "", "/payment")');
+    assert(!await searchBoard());
+    await typeKeys("query", "Enter");
+    assert(!await searchBoard() && await js("window.submitted"));
+    page.debugger.detach();
+    console.log("Netflix catalog search, live routing, Back, results and route exclusion passed");
     // Only these in-memory pages receive consent clicks. Start with a
     // focused background button to catch accidental activation behind a banner.
     for (const [host, id] of Object.entries({
