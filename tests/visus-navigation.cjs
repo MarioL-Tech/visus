@@ -153,6 +153,33 @@ app.whenReady().then(async () => {
     await key("ArrowDown", "song");
     await key("ArrowRight", "song");
     await key("ArrowDown", "title");
+    // Desktop playlist between the library and Spotify's resizable panel.
+    await js(`{
+        const main = document.querySelector("main");
+        const view = document.createElement("div");
+        view.id = "main-view";
+        main.replaceWith(view);
+        view.append(main);
+        view.insertAdjacentHTML("afterend", '<div id="right"><div aria-hidden="false">' +
+            '<div style="width: 420px" id="slot"><a id="playing" href="/track/3">Now playing</a></div></div></div>');
+        document.querySelector("#title").insertAdjacentHTML("afterend", '<button id="save">Save</button>');
+        document.querySelector("#title").focus();
+        document.querySelector("nav").insertAdjacentHTML("beforeend",
+            '<div id="Desktop_LeftSidebar_Id"><div role="listbox">Library</div></div>');
+    }`);
+    await key("ArrowRight", "playing");
+    await key("ArrowLeft", "title");
+    await js('document.querySelector("#save").focus()');
+    await key("ArrowRight", "playing");
+    await key("ArrowLeft", "title");
+    await js('document.querySelector("#slot").insertAdjacentHTML("beforeend", ' +
+        '"<div id=queue data-testid=tracklist-row>Queue</div>")');
+    await key("ArrowRight", "title");
+    await js('document.querySelector("#queue").remove()');
+    await js('document.querySelector("#right").hidden = true');
+    await key("ArrowRight", "title");
+    await js('document.querySelector("#right").hidden = false');
+    await js('document.querySelector("#Desktop_LeftSidebar_Id").remove()');
     await key("ArrowUp", "song");
     await key("Escape", "visus-browse");
     await key("ArrowDown", "visus-search");
@@ -297,6 +324,8 @@ app.whenReady().then(async () => {
         assert.equal(metrics[0], width);
         assert(metrics[1] >= 144 * scale && metrics[2] >= 16 * scale, JSON.stringify(metrics));
         assert.deepEqual(metrics.slice(3), ["rgb(131, 247, 209)", 1]);
+        const panelWidth = await js('document.querySelector("#slot").getBoundingClientRect().width');
+        assert(panelWidth >= width * .23 && panelWidth <= width * .27, String(panelWidth));
     }
     await page.debugger.sendCommand("Emulation.clearDeviceMetricsOverride");
     // The same album may appear twice, e.g. in Top results and Albums.

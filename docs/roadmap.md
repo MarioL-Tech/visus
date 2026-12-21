@@ -671,6 +671,10 @@ does not establish that Spotify Free stays playing in a real session.
   reopen Spotify. Confirm uninterrupted audio, the same queue and position,
   one browser process and no repeat login.
 - [ ] Check the [Spotify sidebar](../visus/core/spotify.js) on a signed-in
+  TV after updating: from a playlist track, verify Right reaches Now Playing
+  without stopping at Save or More, Left restores the row, and the panel
+  uses about a quarter of the screen. These checks pass in fixtures only.
+  Also verify Browse and Search on a signed-in
   account. The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent
   first, then an arrow opens Browse and OK enters the first of multiple

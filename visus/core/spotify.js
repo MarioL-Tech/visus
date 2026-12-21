@@ -3,6 +3,11 @@
 (() => {
     if (window !== top || location.origin !== "https://open.spotify.com") return;
     function install() {
+        // The desktop panel slot follows the main view. Only adapt an
+        // expanded music panel, not the queue, collapsed peek or a modal.
+        const panel = '#main > [data-testid="root"] > #main-view + div [aria-hidden=false] > div[style*="width:"]' +
+            ':not(:has([data-testid="tracklist-row"]))';
+        const playing = 'a[href^="/track/"],a[href^="/episode/"]';
         const style = document.createElement("style");
         style.textContent = `
             #visus-music { position: fixed; inset: 0 auto 0 0; width: 23vw;
@@ -34,6 +39,9 @@
             @media (min-width: 2400px) { html[data-visus-music] #main { --tv-scale: 2; } }
             @media (min-width: 3500px) { html[data-visus-music] #main { --tv-scale: 3; } }
             html[data-visus-music] #main > [data-testid="root"] { height: 100% !important; }
+            html[data-visus-music] ${panel}:has(${playing}) {
+                max-width: max(280px, calc(25vw / var(--tv-scale)));
+            }
             @media (max-width: 1050px) { #visus-music span { display: none; } }
         `;
         document.head.append(style);
@@ -56,7 +64,7 @@
             ["Login", '#main', '[data-testid="login-button"],a[href*="accounts.spotify.com/login"]']
         ];
         const links = [];
-        let current, highlight, selected;
+        let current, highlight, selected, panelReturn;
         let column = 0;
         const cardGroup = '[data-testid="home-card"],[data-encore-id="card"]';
         const group = el => el.closest(cardGroup) || el.closest('[data-testid="card-click-handler"]');
@@ -104,6 +112,7 @@
             });
         }
         function clearSelection() {
+            panelReturn = null;
             highlight?.removeAttribute("data-visus-entry");
             highlight = selected = null;
         }
@@ -135,7 +144,13 @@
         function dialogOpen() {
             return document.fullscreenElement ||
                 [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],[role=menu],[role=listbox]')]
-                    .some(usable);
+                    .some(el => {
+                        if (!usable(el)) return false;
+                        // A docked library list is not a popup over the playlist.
+                        return !el.matches('#Desktop_LeftSidebar_Id [role=listbox]') ||
+                            el.matches('[popover],[aria-modal=true],:focus-within') ||
+                            ['absolute', 'fixed'].includes(getComputedStyle(el).position);
+                    });
         }
         window.visusMusicConsent = () => {
             const buttons = [...document.querySelectorAll('#onetrust-banner-sdk button')].filter(usable);
@@ -184,6 +199,27 @@
                     sidebar(shown[shown.indexOf(shortcut) + (key === "ArrowUp" ? -1 : 1)] || shortcut);
                 }
                 return true;
+            }
+            if (panelReturn && focused === selected && selected?.closest(panel)) {
+                if (key === "ArrowRight") return true;
+                if (panelReturn.isConnected && enter(panelReturn)) {
+                    if (key === "ArrowLeft") return true;
+                    focused = selected;
+                } else return sidebar(current);
+            }
+            // Use the row's primary action even when Spotify moved DOM
+            // focus to a secondary button. Never click to change panels.
+            const source = focused === document.body && selected?.isConnected ? selected : focused;
+            const row = source.closest('#main-view [data-testid="tracklist-row"]');
+            if (key === "ArrowRight" && row) {
+                const slot = document.querySelector(panel);
+                const target = slot && [...slot.querySelectorAll(playing)].find(usable);
+                const origin = target && candidates(links[0]).find(item => row.contains(item));
+                if (origin && enter(target)) {
+                    panelReturn = origin;
+                    current ??= links[0];
+                    return true;
+                }
             }
             if (!current) return sidebar();
             const items = candidates(current);

@@ -148,6 +148,11 @@ the column even across a shorter row. Left at the first item opens the
 sidebar. OK activates the original Spotify control. Player starts on
 play/pause when available and includes only previous, play/pause and next.
 
+On desktop playlists, **Right** on a track moves directly to the title in
+an open, recognized Now Playing panel. **Left** returns to the track.
+The panel is capped at about a quarter of the screen on TV layouts,
+without changing Spotify's saved panel width.
+
 **Search:** Choose Search, then press OK on the search field to open
 the on-screen keyboard. Spotify updates results as you type. Done or Back
 closes the keyboard without clearing the query. Press Down to highlight
