@@ -435,8 +435,12 @@ ShellRoot {
             if (dy < 0 && library.currentIndex <= 0) {
                 row = 0
                 selected = page === "Videos" ? 1 : 2
-            } else if (dx + dy < 0) library.decrementCurrentIndex()
-            else library.incrementCurrentIndex()
+            } else if (library.count) {
+                const step = dx ? dx * library.pageSize : dy
+                library.currentIndex = Math.max(0, Math.min(library.count - 1, library.currentIndex + step))
+                // A held arrow can outrun ListView's animated scrolling.
+                library.positionViewAtIndex(library.currentIndex, ListView.Contain)
+            }
         } else if (row === 1) {
             const columns = tileColumns
             if (dy < 0 && home && spotifyPid) {
@@ -856,6 +860,13 @@ ShellRoot {
                 }
             }
 
+            Label {
+                visible: root.browsing && library.count > 0
+                anchors.right: library.right; anchors.bottom: library.top; anchors.bottomMargin: 24
+                color: Appearance.muted
+                text: (library.count > library.pageSize ? "← →  Page     ·     " : "") +
+                      (library.currentIndex + 1) + " / " + library.count
+            }
             // The local library uses the same focus treatment as the app grid.
             ListView {
                 id: library
@@ -864,6 +875,9 @@ ShellRoot {
                 // Attach on entry so the first file gets focus even if
                 // the folder was empty when the dashboard started.
                 model: root.browsing ? files : null
+                readonly property int pageSize: 5
+                // A folder can also receive its first file while already open.
+                onCountChanged: if (count && currentIndex < 0) currentIndex = 0
                 delegate: Panel {
                     required property string fileName
                     required property int index

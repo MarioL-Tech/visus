@@ -1055,7 +1055,15 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] YouTube | Guest playback, relaunch and seek hints checked on the NUC. Account pairing and queue remain untested. |
 | [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the NUC. A historical profile upgrade remains untested. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
-| [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
+| [ ] Local video and music | Long-list navigation and extension filtering tested. Check real decoding, bad media, resume, playback controls and audio handoff to/from Spotify. |
+
+[Local library tests](../tests/visus-library.py) use 102 files each in
+Videos and Music with a stub Core. Up/Down moves one row, Left/Right moves
+five. The first file arriving in an open empty folder gets focus without
+starting playback. Rapid movement previously left the viewport showing
+rows 11–15 while OK targeted 32. The packaged dashboard now keeps the
+highlight visible at virtual 1080p and 4K. These checks do not decode
+media or modify the NUC's libraries.
 
 On the signed-in NUC, Visus remote inputs moved between Jellyfin libraries
 and down and up a column in Movies. OK opened the second poster's details.
