@@ -121,6 +121,11 @@ the column even across a shorter row. Left at the first item opens the
 sidebar. OK activates the original Spotify control. Player starts on
 play/pause when available and includes only previous, play/pause and next.
 
+**Search:** Choose Search, then press OK on the search field to open
+the on-screen keyboard. Spotify updates results as you type. Done or Back
+closes the keyboard without clearing the query. Press Down to highlight
+a result, then use the arrows and OK to select it.
+
 Back returns to the selected card after a supported page change within
 Spotify, or opens the sidebar. This history is in memory only. Full page
 reloads, sign-in redirects and cards Spotify hasn't loaded may lose the
@@ -143,7 +148,7 @@ activate it. Spotify may advance automatically on a completed code.
 The keyboard edits the site's own input directly. It does not read the
 field, copy its contents to Core or submit the form. Password masking is
 provided by the site. Anyone watching the TV can still see the selected
-keys. Visus limits this keyboard to Spotify's own top-level login page.
+keys. Sign-in fields are supported only on Spotify's own top-level login page.
 
 ### Spotify with Google
 

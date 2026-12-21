@@ -15,15 +15,22 @@ of test fixtures and screenshots.
 
 ## Reported regressions
 
-- [ ] **Current priority: restore the display/on-screen keyboard.** Mario
+- [ ] **Spotify search keyboard — TV check pending.** In the normal
+  player choose Search, press OK on the field, type, choose Done, then
+  move Down and select a result. Back closes the keyboard without clearing
+  the query. Verify this with the physical G20S and live Spotify results.
+  - The offline Electron test reproduced the missing keyboard before the
+    change. Both copies now pass opening, viewport bounds, typing through a
+    simulated search URL update, Done, result activation, reopening, Back
+    and focus loss. All 15 app tests passed in each repository. Search uses
+    the existing in-page keyboard only on the Spotify player's search field.
+
+- [ ] **Spotify sign-in keyboard — TV check pending.** Mario
   confirmed Chrome no longer closes on the first press after the Hyprland
   fix. OK opened the keyboard even on Continue with Google. Mario chose
   OK for activation (Enter), Right for the keyboard, Up/Down for focus
   and Back for dismissal. Done must not submit. Do not inject page scripts
-  into Google or change provider checks. Separately record that the Spotify
-  search-bar keyboard also fails. Keep this one task focused: reproduce the
-  Google keyboard issue, add a focused test, validate and record remaining
-  device checks.
+  into Google or change provider checks. The player search field is separate.
   - **Chrome field keyboard sizing.** Mario reported the keyboard covered
     too much of the page on 1a7cd4f. The masked Chrome keyboard now uses
     a 1060 × 400 bottom panel instead of 1260 × 650 at 1080p. A private
@@ -180,7 +187,7 @@ of test fixtures and screenshots.
     Applications → Spotify → Sign in with Chrome**. This dedicated session
     uses the existing profile and the masked TV overlay. No page scripts,
     debugging, cookies copied, identity changes or security exceptions.
-    The managed player still has no Google keyboard. Search is deferred.
+    The managed player still has no Google keyboard.
   - **Previous controls (superseded).** In this session G20S OK in D-pad mode or Right opened
     the keyboard. OK selects a key, Back discards and Done inserts without
     Enter. Overlay OK is a private event tied to the current panel ID.

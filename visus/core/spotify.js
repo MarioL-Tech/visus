@@ -144,7 +144,9 @@
             }
             hint.textContent = choice.button.id === "visus-login"
                 ? "Google sign-in\nStop Spotify, then go to Settings → Applications → Spotify → Sign in with Chrome."
-                : "Menu   ·   Keyboard\nHome   ·   Keep playing";
+                : choice.button.id === "visus-search"
+                    ? "OK on search field   ·   Keyboard\nDone, then ↓   ·   Results"
+                    : "Menu   ·   Keyboard\nHome   ·   Keep playing";
             rail.setAttribute("data-open", "");
             choice.button.focus({preventScroll: true});
             return true;

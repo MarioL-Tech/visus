@@ -265,6 +265,7 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertIn('location.origin === "https://open.spotify.com"', source)
         self.assertIn('else if (location.origin === "https://accounts.spotify.com")', source)
         self.assertNotIn("accounts.google.com", source)
+        self.assertLess(source.index("visus-search-keyboard"), source.index("function catalogTargets"))
         self.assertIn("visus-login-keyboard", source)
 
     async def test_netflix_login_keyboard_scope_and_order(self):

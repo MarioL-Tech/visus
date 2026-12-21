@@ -1,14 +1,17 @@
-// Spotify and Netflix sign-in only. Edit the site's focused input in place: no copy of
+// Spotify search and Spotify/Netflix sign-in. Edit the site's focused input in place: no copy of
 // the field value, no logging, no messages to Core, no automatic submission.
 (() => {
     const netflix = location.origin === "https://www.netflix.com";
-    if (window !== top || (!netflix && location.origin !== "https://accounts.spotify.com")) return;
+    const search = location.origin === "https://open.spotify.com";
+    if (window !== top || (!search && !netflix && location.origin !== "https://accounts.spotify.com")) return;
     const login = netflix
         ? () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)
         : () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
     // Catalog navigation must never handle arrows inside the keyboard.
     if (netflix) window.visusLoginActive = login;
-    const fields = netflix
+    const fields = search
+        ? 'form[role=search] input:is([type=search],[type=text],:not([type]))'
+        : netflix
         ? 'input[name=userLoginId]:is([type=text],[type=email],[type=tel]),input[name=password][type=password]'
         : 'input#username,input[autocomplete~=username],input[autocomplete~=email],' +
           'input[type=email],input[type=password],' +
@@ -21,7 +24,7 @@
     const visible = el => !el.matches(':disabled,[readonly],[type=hidden],[aria-disabled=true]') &&
         !el.closest('[inert],[hidden],[aria-hidden=true]') && el.getClientRects().length &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
-    const blocked = () => !login() || window.visusConsentPending?.(host) ||
+    const blocked = () => (search ? document.fullscreenElement : !login()) || window.visusConsentPending?.(host) ||
         [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],#onetrust-banner-sdk,#onetrust-pc-sdk')]
             .some(visible);
 
@@ -30,7 +33,7 @@
     // Only monitor CSS changes while typing. Catalog pages can change
     // thousands of classes without ever showing a login field.
     function checkPrompt() {
-        if (field && blocked()) close();
+        if (field && (blocked() || (search && (!field.isConnected || !field.matches(fields) || !visible(field))))) close();
     }
     const promptChanges = new MutationObserver(checkPrompt);
     function close() {
@@ -75,7 +78,7 @@
         selected = input.matches('[inputmode=numeric],[autocomplete=one-time-code],[type=tel]') ? 0 : 10;
         caps = special = false;
         host = document.createElement("div");
-        host.id = "visus-login-keyboard";
+        host.id = search ? "visus-search-keyboard" : "visus-login-keyboard";
         const root = host.attachShadow({mode:"closed"});
         const style = document.createElement("style");
         style.textContent = `
@@ -85,7 +88,7 @@
                 background: #0c1726; color: white; font: 500 1.3vw system-ui; }
             div { display: grid; grid-template-columns: repeat(10,1fr); gap: .75vh; margin-top: 1.4vh; }
             span { display:grid; place-items:center; background:#1b3046; border-radius:.5vw;
-                height:6.5vh; font-size:1.55vw; cursor:pointer; }
+                height:${search ? 5 : 6.5}vh; font-size:1.55vw; cursor:pointer; }
             span:last-child { background:#22577d; }
             span.chosen { background:#bcecff; color:#082136; }
         `;
@@ -95,8 +98,8 @@
         // full page. Keep the keyboard anchored to the viewport instead.
         const mount = netflix ? document.body : document.documentElement;
         mount.append(host);
-        promptChanges.observe(document.body, {subtree:true, attributes:true,
-            attributeFilter:["style","class","open","aria-modal"]});
+        promptChanges.observe(document.body, {subtree:true, attributes:true, childList:search,
+            attributeFilter:["style","class","open","aria-modal","hidden","disabled","readonly","type"]});
         document.addEventListener("transitionend", checkPrompt, true);
         document.addEventListener("animationend", checkPrompt, true);
         draw();
@@ -119,6 +122,18 @@
         marked?.setAttribute("data-visus-login-focus", "");
     }
     function setup() {
+        window.addEventListener("keydown", handleKey, true);
+        window.addEventListener("pagehide", close);
+        // Search is live: Spotify updates the route while typing. Never
+        // auto-focus an input, take over catalog keys or reset on URL changes.
+        if (search) {
+            window.addEventListener("focusout", () => {
+                if (field) queueMicrotask(() => {
+                    if (field && field !== document.activeElement) close();
+                });
+            }, true);
+            return;
+        }
         const style = document.createElement("style");
         style.textContent = 'html[data-visus-login] [data-visus-login-focus] {' +
             'outline: max(3px,.22vw) solid #9de4ff !important; outline-offset: 4px !important;}';
@@ -141,7 +156,6 @@
             close();
             sync();
         });
-        window.addEventListener("pagehide", close);
         window.addEventListener("focusin", event => {
             if (field && event.target !== field) close();
             mark();
@@ -161,7 +175,8 @@
             if (event.isTrusted && event.button === 0 && !field && input === document.activeElement &&
                     input.matches(fields) && visible(input) && !blocked()) open(input);
         }, true);
-        window.addEventListener("keydown", event => {
+        function handleKey(event) {
+            if (search && !field && (event.key !== "Enter" || !document.activeElement?.matches(fields))) return;
             if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
                     event.shiftKey || event.isComposing || blocked()) return;
             const key = event.key, active = document.activeElement;
@@ -200,8 +215,10 @@
                 event.stopImmediatePropagation();
                 if (next) focus(next);
             }
-        }, true);
+        }
     }
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup, {once:true});
+    // At document start search must register before catalog navigation
+    // so arrows inside the keyboard never move through the results.
+    if (!search && document.readyState === "loading") document.addEventListener("DOMContentLoaded", setup, {once:true});
     else setup();
 })();

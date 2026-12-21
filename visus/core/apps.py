@@ -110,14 +110,14 @@ async def install_navigation(process, url):
         await request("Page.enable")
         consent = Path(__file__).with_name("consent.js").read_text()
         script = consent + "\n"
-        if host == "www.netflix.com":
+        if host in ("www.netflix.com", "open.spotify.com"):
             script += Path(__file__).with_name("login.js").read_text() + "\n"
         script += Path(__file__).with_name("navigation.js").read_text()
         if host == "open.spotify.com":
             script += "\n" + Path(__file__).with_name("spotify.js").read_text()
         source = f"if (location.origin === {json.dumps('https://' + host)}) {{\n{script}\n}}"
         if host == "open.spotify.com":
-            # Keep the TV keyboard on Spotify's own login page only.
+            # Separate sign-in handling on Spotify Accounts, never Google.
             login = Path(__file__).with_name("login.js").read_text()
             source += f' else if (location.origin === "https://accounts.spotify.com") {{\n{consent}\n{login}\n}}'
         await request("Page.addScriptToEvaluateOnNewDocument",

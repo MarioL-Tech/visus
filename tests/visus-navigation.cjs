@@ -5,7 +5,8 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const dir = fs.existsSync(path.join(__dirname, "../machines/visus")) ? "../machines/visus" : "../visus";
 const consent = fs.readFileSync(path.join(__dirname, dir, "core/consent.js"), "utf8");
-const script = consent + "\n" + fs.readFileSync(path.join(__dirname, dir, "core/navigation.js"), "utf8");
+const navigationScript = fs.readFileSync(path.join(__dirname, dir, "core/navigation.js"), "utf8");
+const script = consent + "\n" + navigationScript;
 
 app.whenReady().then(async () => {
     const win = new BrowserWindow({width: 900, height: 600, show: true,
@@ -38,10 +39,11 @@ app.whenReady().then(async () => {
     console.log("Directional navigation and activation passed");
     // Intercept the whole origin in memory. Never contact Spotify or use an account.
     const spotify = fs.readFileSync(path.join(__dirname, dir, "core/spotify.js"), "utf8");
+    const login = fs.readFileSync(path.join(__dirname, dir, "core/login.js"), "utf8");
     page.session.protocol.handle("https", () => new Response(`
       <style>body{margin:0}button,input,a{display:inline-block;padding:12px;margin:6px}</style>
       <div id="main"><div data-testid="root">
-        <form role="search"><input id="query" value="one"></form>
+        <form role="search" onsubmit="event.preventDefault();window.submitted=true"><input type="search" id="query" value="one"></form>
         <nav><button id="unrelated">Settings</button></nav>
         <nav data-testid="left-sidebar"><a id="library" href="/playlist/1">Playlist</a></nav>
         <main><button>Install</button><a id="first" href="/album/1">First</a><a id="second" href="/album/2">Second</a></main>
@@ -49,7 +51,7 @@ app.whenReady().then(async () => {
         <dialog><button id="dialogButton">Cancel</button></dialog>
       </div></div>`, {headers: {"Content-Type": "text/html"}}));
     await win.loadURL("https://open.spotify.com/");
-    await page.executeJavaScriptInIsolatedWorld(42, [{code: script + "\n" + spotify}]);
+    await page.executeJavaScriptInIsolatedWorld(42, [{code: [consent, login, navigationScript, spotify].join("\n")}]);
     const js = code => page.executeJavaScript(code);
     const buttons = '[...document.querySelectorAll("#visus-music button")]';
     const available = () => js(buttons + '.filter(b => !b.hidden).map(b => b.textContent)');
@@ -81,6 +83,43 @@ app.whenReady().then(async () => {
     assert.equal(await enter("Library"), "library");
     await key("Escape", "visus-library");
     assert.equal(await enter("Search"), "query");
+    page.debugger.attach();
+    const searchBoard = () => js('!!document.querySelector("#visus-search-keyboard")');
+    await js(`document.querySelector("#query").value = "";
+        document.querySelector("#query").oninput = () => {
+            history.replaceState({}, "", "/search/q");
+            document.querySelector("#first").textContent = "Result";
+        };
+        document.querySelector("#first").onclick = e => {e.preventDefault(); window.resultClicked = true}; true`);
+    await browserKey("Enter", 13, "query");
+    assert(await searchBoard(), "OK on Spotify search must open a keyboard");
+    assert(await js(`(() => {
+        const el = document.getElementById("visus-search-keyboard");
+        const r = el.getBoundingClientRect();
+        return r.top > innerHeight / 2 && r.bottom <= innerHeight &&
+            document.elementFromPoint(innerWidth / 2, r.top + 10) === el;
+    })()`), "Search keyboard should be visible in the lower half");
+    await browserKey("Enter", 13, "query");
+    assert.equal(await js("document.activeElement.value"), "q");
+    assert(await searchBoard(), "Live search route updates must keep the keyboard");
+    for (let i=0; i<3; i++) await browserKey("ArrowDown", 40, "query");
+    for (let i=0; i<9; i++) await browserKey("ArrowRight", 39, "query");
+    await browserKey("Enter", 13, "query");
+    assert(!await searchBoard() && !await js("!!window.submitted"));
+    await browserKey("ArrowDown", 40, "first");
+    await browserKey("Enter", 13, "first");
+    assert(await js("!!window.resultClicked"));
+    await browserKey("ArrowUp", 38, "query");
+    await browserKey("Enter", 13, "query");
+    assert(await searchBoard());
+    await browserKey("Escape", 27, "query");
+    assert(!await searchBoard());
+    await browserKey("Enter", 13, "query");
+    await js('document.querySelector("#query").blur()');
+    assert(!await searchBoard(), "Keyboard closed on focus loss");
+    await js('document.querySelector("#query").focus()');
+    page.debugger.detach();
+    console.log("Spotify search OK, live typing, Done, result activation and Back passed");
     await key("ArrowRight", "query", false);
     await key("ArrowDown", "first");
     await key("ArrowUp", "query");
@@ -211,7 +250,6 @@ app.whenReady().then(async () => {
     // Test only synthetic login forms. No account, outgoing requests,
     // credential storage or real submission.
     page.session.protocol.unhandle("https");
-    const login = fs.readFileSync(path.join(__dirname, dir, "core/login.js"), "utf8");
     page.session.protocol.handle("https", () => new Response(`
         <form onsubmit="event.preventDefault(); window.submitted=true">
         <input id="username" autocomplete="username"><button id="continue">Continue</button>
