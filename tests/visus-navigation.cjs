@@ -179,6 +179,24 @@ app.whenReady().then(async () => {
     await js('document.querySelector("#right").hidden = true');
     await key("ArrowRight", "title");
     await js('document.querySelector("#right").hidden = false');
+    // The named panel container may sit behind wrappers and expose an
+    // album destination, not a /track/ title or an aria-hidden=false parent.
+    await js(`{
+        const slot = document.querySelector("#slot");
+        slot.parentElement.removeAttribute("aria-hidden");
+        slot.style.container = "panel-slot / size";
+        slot.innerHTML = '<a href="/track/other">Related</a>' +
+            '<div><a id="albumTitle" draggable="true" href="/album/3">Playing</a></div>';
+        document.querySelector("#main-view").insertAdjacentHTML("afterend", "<div hidden></div>");
+    }`);
+    await key("ArrowRight", "albumTitle");
+    await key("ArrowLeft", "title");
+    await js('document.querySelector("#slot a").remove()');
+    await key("ArrowRight", "albumTitle");
+    await key("ArrowLeft", "title");
+    await js('document.querySelector("#slot").parentElement.inert = true');
+    await key("ArrowRight", "title");
+    await js('document.querySelector("#slot").parentElement.inert = false');
     await js('document.querySelector("#Desktop_LeftSidebar_Id").remove()');
     await key("ArrowUp", "song");
     await key("Escape", "visus-browse");

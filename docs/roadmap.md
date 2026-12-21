@@ -673,7 +673,9 @@ does not establish that Spotify Free stays playing in a real session.
 - [ ] Check the [Spotify sidebar](../visus/core/spotify.js) on a signed-in
   TV after updating: from a playlist track, verify Right reaches Now Playing
   without stopping at Save or More, Left restores the row, and the panel
-  uses about a quarter of the screen. These checks pass in fixtures only.
+  uses about a quarter of the screen. The first track-only selector failed
+  on the TV. The revised named panel and album-link cases pass in fixtures;
+  repeat the signed-in test on the NUC.
   Also verify Browse and Search on a signed-in
   account. The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent

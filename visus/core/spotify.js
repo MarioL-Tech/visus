@@ -3,11 +3,9 @@
 (() => {
     if (window !== top || location.origin !== "https://open.spotify.com") return;
     function install() {
-        // The desktop panel slot follows the main view. Only adapt an
-        // expanded music panel, not the queue, collapsed peek or a modal.
-        const panel = '#main > [data-testid="root"] > #main-view + div [aria-hidden=false] > div[style*="width:"]' +
-            ':not(:has([data-testid="tracklist-row"]))';
-        const playing = 'a[href^="/track/"],a[href^="/episode/"]';
+        const panel = '[data-visus-playing]';
+        // The title of a playing song often links to its parent album.
+        const playing = 'a[href^="/track/"],a[href^="/episode/"],a[href^="/album/"]';
         const style = document.createElement("style");
         style.textContent = `
             #visus-music { position: fixed; inset: 0 auto 0 0; width: 23vw;
@@ -39,7 +37,7 @@
             @media (min-width: 2400px) { html[data-visus-music] #main { --tv-scale: 2; } }
             @media (min-width: 3500px) { html[data-visus-music] #main { --tv-scale: 3; } }
             html[data-visus-music] #main > [data-testid="root"] { height: 100% !important; }
-            html[data-visus-music] ${panel}:has(${playing}) {
+            html[data-visus-music] #main ${panel} {
                 max-width: max(280px, calc(25vw / var(--tv-scale)));
             }
             @media (max-width: 1050px) { #visus-music span { display: none; } }
@@ -141,6 +139,18 @@
             highlight.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
             return true;
         }
+        // Spotify names its resizable CSS container panel-slot. The peek
+        // wrapper and link destination vary between desktop layouts.
+        function playingPanel() {
+            const slots = document.querySelectorAll('#main #main-view ~ div div[style*="width:"]');
+            for (const slot of slots) {
+                if (!usable(slot) || slot.closest('[role=dialog],[aria-modal=true]') ||
+                        slot.querySelector('[data-testid="tracklist-row"]')) continue;
+                const named = getComputedStyle(slot).containerName === "panel-slot";
+                if (!named && !slot.matches('#main-view + div [aria-hidden=false] > div')) continue;
+                if (slot.querySelector(playing)) return slot;
+            }
+        }
         function dialogOpen() {
             return document.fullscreenElement ||
                 [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],[role=menu],[role=listbox]')]
@@ -200,7 +210,7 @@
                 }
                 return true;
             }
-            if (panelReturn && focused === selected && selected?.closest(panel)) {
+            if (panelReturn && focused === selected) {
                 if (key === "ArrowRight") return true;
                 if (panelReturn.isConnected && enter(panelReturn)) {
                     if (key === "ArrowLeft") return true;
@@ -212,8 +222,9 @@
             const source = focused === document.body && selected?.isConnected ? selected : focused;
             const row = source.closest('#main-view [data-testid="tracklist-row"]');
             if (key === "ArrowRight" && row) {
-                const slot = document.querySelector(panel);
-                const target = slot && [...slot.querySelectorAll(playing)].find(usable);
+                const slot = playingPanel();
+                const titles = slot && [...slot.querySelectorAll(playing)].filter(usable);
+                const target = titles?.find(link => link.matches('[draggable=true]')) || titles?.[0];
                 const origin = target && candidates(links[0]).find(item => row.contains(item));
                 if (origin && enter(target)) {
                     panelReturn = origin;
@@ -349,6 +360,12 @@
         rail.append(hint);
         function update() {
             const ready = document.querySelector(browse);
+            const slot = ready && playingPanel();
+            const previous = document.querySelector(panel);
+            if (previous !== slot) {
+                previous?.removeAttribute("data-visus-playing");
+                slot?.setAttribute("data-visus-playing", "");
+            }
             if (dialogOpen() || window.visusMusicConsent()) rail.removeAttribute("data-open");
             for (const link of links) {
                 if (!link.last?.isConnected) link.last = null;

@@ -150,6 +150,7 @@ play/pause when available and includes only previous, play/pause and next.
 
 On desktop playlists, **Right** on a track moves directly to the title in
 an open, recognized Now Playing panel. **Left** returns to the track.
+OK follows Spotify's own title link, which may open the album.
 The panel is capped at about a quarter of the screen on TV layouts,
 without changing Spotify's saved panel width.
 
