@@ -836,11 +836,18 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   a second Chrome opened. Home restored the original process and position.
   An external Play request was re-paused. Local mpv exited naturally and
   Spotify stayed paused. No provider account or real film was used.
-- [ ] On the NUC verify the queue and paused position across a streaming
-  app and local playback. Check Home, Stop, natural exit and explicit
-  resume. Listen for overlap, including when another device asks Spotify
-  to play; a reactive pause cannot prove silence. Incoming video still
-  requires explicitly stopping Spotify.
+- [x] On the NUC with signed-in Spotify, Home and browsing Videos kept
+  playback running. Opening YouTube TV paused Spotify at 138.438750 s.
+  Home and reopening Spotify preserved the browser PID, visible queue
+  order and exact position. Both clients had separate 1920×1080 views.
+  Explicit Play advanced the track. A second YouTube launch paused it
+  at 144.447730 s; Stop closed YouTube and restored the paused widget
+  without advancing the track.
+- [ ] Test a local file ending naturally on the NUC and listen for overlap
+  during real video playback. The YouTube launch test did not start a film.
+  Chrome's audio stream remained running briefly after MPRIS reported
+  Paused, then went idle. Neither status proves audible silence. Check
+  external Play requests too. Incoming video still requires stopping Spotify.
 
 ## 2. Simplify Home and finish the screensaver
 
