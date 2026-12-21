@@ -749,11 +749,10 @@ Test with the TV web player selected as Spotify's playback device.
   artwork and title dimensions at 720p, 1080p and 4K, a replaced search
   field, Back to the same playlist among duplicate links, and Up to edit
   the query. Verify live layout, clipping and readability on the NUC.
-- [ ] Recheck [Now Playing](../visus/dashboard/NowPlaying.qml) during
-  a live ad after updating. For the generic “Advertisement” title with
-  no artist or album, the offline test checks that both skips disappear
-  despite Chrome advertising them. Other labels are not inferred.
-  Keep ads, consent and playback in the official player.
+- [x] Verified [Now Playing](../visus/dashboard/NowPlaying.qml) on the
+  updated NUC during a live “Advertisement”. Only Pause and Open Spotify
+  appeared even though Chrome advertised both skips. No playback command
+  was sent. Other ad labels are not inferred.
 - [x] Verified [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
   on the NUC. After Mario signed in, Return to Spotify closed Chrome
   normally and the managed player stayed signed in across reboots.
