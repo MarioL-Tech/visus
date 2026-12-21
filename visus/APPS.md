@@ -6,6 +6,23 @@ Core needs `pkgs.jellyfin-desktop`, `pkgs.google-chrome` (unfree, verified `goog
 
 Joyn opens the Austrian web player at https://www.joyn.at/ in its own Chrome profile. Use Apps → Quick launch to pin it without changing other slots.
 
+### Local files and phone sharing
+
+From any Dock tile, press **Down** to jump to the Videos tile in Apps.
+The row is **Videos · Music · Receive photo · Receive video**. Press OK
+to open a folder or start the selected receiver. Down alone never starts
+playback or accepts a transfer. From the Spotify widget, Down first returns
+to the Dock. Back from a folder restores its tile; Back from Apps restores
+the selected Dock shortcut.
+
+Classic uses the same Apps grid. **Quick launch** is below the media row.
+The six saved pins and their order are unchanged. Receiving still requires
+a configured remote and TV approval; stop Spotify before receiving video.
+
+Run `python3 -B tests/visus-dock.py` with the private Sway test dependencies
+in SYSTEM.md. It uses empty fixture files and a stub Core, not real playback
+or transfers.
+
 ### Chrome Browser
 
 Open **Apps → Chrome Browser** or pin it in Quick launch. Chrome opens a

@@ -8,6 +8,7 @@ Item {
     required property bool connected
     required property bool muted
     signal choose(int index)
+    signal mediaRequested()
 
     Column {
         x: 112; y: 265
@@ -26,6 +27,28 @@ Item {
             Glyph { visible: !dock.connected; name: "network"; width: 36; tint: "#ffd39a" }
             Glyph { visible: dock.muted; name: "muted"; width: 36; tint: "#d7efff" }
         }
+    }
+
+    Rectangle {
+        x: 112; y: 534
+        visible: dock.current >= 0
+        width: hint.width + 54; height: 58; radius: 29
+        color: "#df101820"
+        Row {
+            id: hint
+            anchors.centerIn: parent
+            spacing: 16
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "↓"; font.pixelSize: 34; color: Appearance.accent
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Local files & phone sharing"
+                font.pixelSize: Appearance.px(26); color: "#eff8ff"
+            }
+        }
+        MouseArea { anchors.fill: parent; onClicked: dock.mediaRequested() }
     }
 
     Row {

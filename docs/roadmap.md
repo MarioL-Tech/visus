@@ -892,9 +892,14 @@ opening Watch. A separate OK then opened Videos.
   for overscan, read the Settings descriptions from the sofa and try held
   arrows with animations on and off.
 - [ ] Compare both layouts from the sofa on the NUC and choose the default.
-- [ ] Preserve pinned apps and order. Make Apps, local media, device
-  streaming, Smart Home and Settings discoverable without duplicate rows.
-  Keep volume and power in quick settings. Test every route without a mouse.
+- [x] Dock → Down opens the existing Apps grid at Videos. Music, Receive
+  photo and Receive video follow on the same row. Quick launch is below.
+  In private Sway, `tests/visus-dock.py` opened both fixture files, checked
+  receiver requests and restrictions, and returned to the original custom
+  pin. Core was stubbed; no actual transfer or device playback was tested.
+- [ ] Check the Dock hint and Back on the NUC. Test Apps, local media,
+  sharing, Smart Home and Settings without a mouse. Review volume and
+  power in quick settings without adding duplicate rows.
 - [ ] Let the optional widget slot show Spotify, an incoming device or
   a pinned household note. Define priority, dismissal and privacy rules.
   Leave it empty when unused. Only show weather with a configured source.

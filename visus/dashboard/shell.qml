@@ -65,9 +65,9 @@ ShellRoot {
     readonly property var volumeKeys: ["down", "mute", "up"]
     readonly property var quickActions: shortcuts.map(s => s.action).concat(volumeKeys)
     readonly property var appTiles: catalog.concat([
-        {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"},
         {title:"Receive photo", detail:"Paired phone", action:"photo", icon:"remote"},
-        {title:"Receive video", detail:"Paired device · MP4", action:"video", icon:"film"}
+        {title:"Receive video", detail:"Paired device · MP4", action:"video", icon:"film"},
+        {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"}
     ])
     readonly property var settingsTiles: [
         { title: "Display", detail: "Mode & appearance", action: "display" },
@@ -377,10 +377,15 @@ ShellRoot {
         else if (row === 4) musicAction(selected)
         else activate(tiles[selected].action)
     }
+    function showMedia() {
+        navigate("apps")
+        selected = appTiles.findIndex(item => item.action === "Videos")
+    }
     function move(dx, dy) {
         if (pendingPower !== "") return
         if (dock && row !== 4) {
             if (dy < 0 && spotifyPid) { row = 4; selected = 0 }
+            else if (dy > 0) showMedia()
             else dockIndex = Math.max(0, Math.min(dockEntries.length - 1, dockIndex + dx))
         } else if (row === 4) {
             if (dy) {
@@ -755,6 +760,7 @@ ShellRoot {
                 current: root.row === 4 ? -1 : root.dockIndex
                 connected: root.connected; muted: root.muted
                 onChoose: index => root.chooseDock(index)
+                onMediaRequested: root.showMedia()
             }
             SpotifyWidget {
                 x: 1228; y: 170
@@ -822,7 +828,9 @@ ShellRoot {
                 id: library
                 visible: root.browsing
                 x: 88; y: 410; width: 1744; height: 538; spacing: 12; clip: true
-                model: files
+                // Attach on entry so the first file gets focus even if
+                // the folder was empty when the dashboard started.
+                model: root.browsing ? files : null
                 delegate: Panel {
                     required property string fileName
                     required property int index
@@ -841,7 +849,10 @@ ShellRoot {
             }
 
             Label {
-                x: 94; y: root.dock ? 691 : 969; width: 1400
+                // In Apps the last row starts with Quick launch.
+                x: root.page === "apps" ? 560 : 94
+                y: root.dock ? 691 : root.page === "apps" ? 910 : 969
+                width: Math.min(1400, parent.width - x - 88)
                 text: root.message; color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
             }
             NowPlaying {
