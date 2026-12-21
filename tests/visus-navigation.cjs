@@ -792,7 +792,8 @@ app.whenReady().then(async () => {
         </div>`, {headers: {"Content-Type": "text/html"}}));
     for (const host of Object.keys(fixtures)) {
         await win.loadURL("https://" + host + (host === "www.disneyplus.com" ? "/en-at" : "/"));
-        const providerScript = host === "www.netflix.com" ? [consent, login, navigationScript].join("\n") : script;
+        const providerScript = ["www.netflix.com", "www.primevideo.com"].includes(host)
+            ? [consent, login, navigationScript].join("\n") : script;
         await page.executeJavaScriptInIsolatedWorld(42, [{code: providerScript}]);
         await key("ArrowDown", "one");
         await key("ArrowRight", "two");
@@ -908,6 +909,43 @@ app.whenReady().then(async () => {
             await key("ArrowDown", "other");
             await key("ArrowRight", "rental");
             assert.equal(await js("!!window.ordered"), false);
+            await js(`document.body.innerHTML = '<form action="/search" method="GET">' +
+                '<input type="search" id="pv-search-nav" name="phrase" required>' +
+                '<button type="reset">Clear</button></form><button id="buy">Rent</button>';
+                window.searches = 0;
+                document.querySelector("form").onsubmit = e => { e.preventDefault(); window.searches++; };
+                document.querySelector("#buy").onclick = () => window.ordered = true;
+                document.querySelector("#pv-search-nav").focus()`);
+            page.focus();
+            page.debugger.attach();
+            const primeKeys = (...keys) => typeKeys("pv-search-nav", ...keys);
+            await primeKeys("Enter");
+            assert(await searchBoard(), "Prime catalog search should open with OK");
+            await primeKeys("Enter", "Escape");
+            assert(!await searchBoard() && await js('document.activeElement.value === "q" && !window.searches'));
+            await primeKeys("Enter", "ArrowDown", "ArrowDown", "ArrowDown", ...Array(9).fill("ArrowRight"), "Enter");
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyDown", autoRepeat:true, text:"\r"});
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+            assert(!await searchBoard() && await js("window.searches === 1 && !window.ordered"));
+            await primeKeys("Enter");
+            assert(await searchBoard());
+            await js('document.querySelector("form").action = "/checkout"');
+            assert(!await searchBoard(), "Changed form must dismiss the keyboard");
+            await js('document.querySelector("form").method = "post"; document.querySelector("form").action = "/search"');
+            await primeKeys("Enter");
+            assert(!await searchBoard() && !await board());
+            await js(`history.pushState({}, "", "/login");
+                document.querySelector("form").method = "get";
+                document.querySelector("#pv-search-nav").focus()`);
+            await primeKeys("Enter");
+            assert(!await searchBoard(), "Search must not take over a login route");
+            await js(`document.body.innerHTML = '<input type="password" id="password">';
+                document.querySelector("input").focus()`);
+            await typeKeys("password", "Enter");
+            assert(!await searchBoard() && !await board());
+            await js('history.pushState({}, "", "/")');
+            page.debugger.detach();
+            console.log("Prime search: editing, Back, explicit Search, form changes and login exclusion passed");
             // Prime's standard cards have a separate focus button over a
             // detail link. Super-carousel cards use a poster-link instead.
             await js(`{

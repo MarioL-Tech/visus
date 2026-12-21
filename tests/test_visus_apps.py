@@ -288,8 +288,15 @@ class TestApps(unittest.IsolatedAsyncioTestCase):
         self.assertIn('location.origin === "https://www.netflix.com"', source)
         self.assertLess(source.index("data-visus-consent-focus"), source.index("visus-login-keyboard"))
         self.assertLess(source.index("visus-login-keyboard"), source.index("function catalogTargets"))
-        for host in ("www.primevideo.com", "www.disneyplus.com", "www.joyn.at"):
+        for host in ("www.disneyplus.com", "www.joyn.at"):
             self.assertNotIn("visus-login-keyboard", await self.navigation_source(host))
+
+    async def test_prime_search_keyboard_scope_and_order(self):
+        source = await self.navigation_source("www.primevideo.com")
+        self.assertTrue(source.startswith('if (location.origin === "https://www.primevideo.com")'))
+        self.assertLess(source.index("data-visus-consent-focus"), source.index("visus-search-keyboard"))
+        self.assertLess(source.index("visus-search-keyboard"), source.index("function catalogTargets"))
+        self.assertNotIn("else if (location.origin", source)
 
     async def test_failed_reset_keeps_original_profile(self):
         await self.call("app.server", {"url": "https://jelly.example.com/"})

@@ -1006,6 +1006,11 @@ Unentitled value, not a price. Never assume blue means included. Check the
 actual offers, focus and row updates while signed in; the public check did
 not interact with consent, account controls or playback.
 
+The public Prime header contained a GET form for `/search` with
+`input#pv-search-nav[name=phrase]` and a reset button. Offline tests
+use that structure to check OK, typing, Back without submission and a
+separate Search key. Check signed-in header focus and results on the TV.
+
 Disney+ public markup showed collection sliders, brand hub links and
 localized browse paths. The Austrian guest browser check stopped at a
 prompt. Offline tests cover mixed localized and unprefixed links, snapping

@@ -130,6 +130,13 @@ An amber outline means Prime marked the card “Unentitled”. Check the
 offer on the detail page: sign-in, a trial or payment may be needed.
 Blue is the default focus color, not a guarantee of included playback.
 
+**Prime Video search:** On supported catalog pages, focus the header
+search box and press OK. Type with arrows and OK, then choose **Search**
+at the bottom right to submit. Back closes the keyboard and leaves the
+text in the box. This applies only to the managed player's recognized
+Prime search form, not Amazon sign-in or checkout. Menu → Search keyboard
+remains available for other search layouts.
+
 **Disney+:** In recognized collection rows, Left/Right moves between
 brand hubs or titles. Up/Down follows the visible column after a row
 scrolls. Press OK to open the highlighted link. A brand link elsewhere

@@ -1,19 +1,22 @@
-// Spotify/Netflix search and sign-in. Edit the site's focused input in place: no copy of
+// Spotify/Netflix search and sign-in, Prime search only. Edit in place: no copy of
 // the field value, no logging, no messages to Core, no automatic submission.
 // Netflix can switch between login and catalog without reloading. Keep the
 // two keyboards' route checks, fields and focus handling independent.
 ["search", "login"].forEach(mode => {
     const search = mode === "search";
     const netflix = location.origin === "https://www.netflix.com";
+    const prime = search && location.origin === "https://www.primevideo.com";
     const spotifyOrigin = search ? "https://open.spotify.com" : "https://accounts.spotify.com";
-    if (window !== top || (!netflix && location.origin !== spotifyOrigin)) return;
-    const catalog = () => !netflix || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:browse|search)\/?$/i.test(location.pathname);
+    if (window !== top || (!netflix && !prime && location.origin !== spotifyOrigin)) return;
+    const catalog = () => prime ? /^\/(?:search|storefront(?:\/[^/]+)?)?\/?$/.test(location.pathname)
+        : !netflix || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:browse|search)\/?$/i.test(location.pathname);
     const login = netflix
         ? () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)
         : () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
     // Catalog navigation must never handle arrows inside the keyboard.
     if (netflix && !search) window.visusLoginActive = login;
-    const searchFields = netflix
+    const searchFields = prime ? 'input#pv-search-nav[type=search][name=phrase]'
+        : netflix
         ? '.searchInput input[name=searchInput]:is([type=search],[type=text],:not([type]))' +
           ':not([inputmode=numeric],[autocomplete=one-time-code])'
         : 'form[role=search] input:is([type=search],[type=text],:not([type]))';
@@ -28,6 +31,14 @@
     const letters = "1234567890qwertzuiopasdfghjklöyxcvbnmüäß";
     const symbols = "1234567890!#$%&'()*+,-/:;<=>?[\\]^_`{|}~\"";
     let host, panel, selected, caps, special, field, marked;
+    // Prime's header uses a GET form with a reset button but no submit
+    // button. Check the actual owner and resolved destination again on OK.
+    function primeSearch(input) {
+        const form = input?.form;
+        return input?.matches(fields) && form && form === input.closest("form") &&
+            form.method === "get" && form.action === location.origin + "/search" &&
+            !form.target && !input.matches("[inputmode=numeric],[autocomplete=one-time-code]");
+    }
     const visible = el => !el.matches(':disabled,[readonly],[type=hidden],[aria-disabled=true]') &&
         !el.closest('[inert],[hidden],[aria-hidden=true]') && el.getClientRects().length &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
@@ -40,7 +51,8 @@
     // Only monitor CSS changes while typing. Catalog pages can change
     // thousands of classes without ever showing a login field.
     function checkPrompt() {
-        if (field && (blocked() || (search && (!field.isConnected || !field.matches(fields) || !visible(field))))) close();
+        if (field && (blocked() || (prime && !primeSearch(field)) ||
+                (search && (!field.isConnected || !field.matches(fields) || !visible(field))))) close();
     }
     const promptChanges = new MutationObserver(checkPrompt);
     function close() {
@@ -53,7 +65,7 @@
     function keys() {
         const chars = special ? symbols : caps ? letters.replace(/[a-zäöü]/g, c => c.toUpperCase()) : letters;
         return [...chars, "@", ".", "-", "_", "+", "Space", "Shift", special ? "ABC" : "#+=",
-            "Erase", "Done"];
+            "Erase", prime ? "Search" : "Done"];
     }
     function draw() {
         const labels = keys();
@@ -73,6 +85,13 @@
         if (!field || field !== document.activeElement || !visible(field) || blocked()) return close();
         selected = index;
         const key = keys()[index];
+        if (key === "Search") {
+            if (!primeSearch(field)) return close();
+            const form = field.form;
+            close();
+            form.requestSubmit();
+            return;
+        }
         if (key === "Done") return close();
         if (key === "Shift") { special = false; caps = !caps; }
         else if (key === "#+=" || key === "ABC") special = !special;
@@ -100,14 +119,15 @@
             span.chosen { background:#bcecff; color:#082136; }
         `;
         panel = document.createElement("div");
-        root.append(style, "OK · Type     /     Back or Done · Close keyboard", panel);
+        root.append(style, prime ? "OK · Type     /     Back · Close     /     Search · Submit"
+                                 : "OK · Type     /     Back or Done · Close keyboard", panel);
         // A transformed Spotify body makes fixed children relative to the
         // full page. Keep the keyboard anchored to the viewport instead.
         const mount = netflix && !search ? document.body : document.documentElement;
         mount.append(host);
         promptChanges.observe(document.body, {subtree:true, attributes:true, childList:search,
             attributeFilter:["style","class","open","aria-modal","hidden","disabled","readonly","type",
-                "name","inputmode","autocomplete","role","aria-hidden","inert"]});
+                "name","inputmode","autocomplete","role","aria-hidden","inert","action","method","target","form","id"]});
         document.addEventListener("transitionend", checkPrompt, true);
         document.addEventListener("animationend", checkPrompt, true);
         draw();
@@ -135,7 +155,7 @@
         // Search is live: providers update the route while typing. Never
         // auto-focus an input, take over catalog keys or reset on URL changes.
         if (search) {
-            if (netflix) window.navigation?.addEventListener("currententrychange", checkPrompt);
+            if (netflix || prime) window.navigation?.addEventListener("currententrychange", checkPrompt);
             window.addEventListener("focusout", () => {
                 if (field) queueMicrotask(() => {
                     if (field && field !== document.activeElement) close();
@@ -186,6 +206,7 @@
         }, true);
         function handleKey(event) {
             if (search && !field && (event.key !== "Enter" || !document.activeElement?.matches(fields))) return;
+            if (prime && !field && !primeSearch(document.activeElement)) return;
             if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
                     event.shiftKey || event.isComposing || blocked()) return;
             const key = event.key, active = document.activeElement;
