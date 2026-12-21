@@ -12,11 +12,15 @@ Rectangle {
         visible: Appearance.wallpaper !== "solid"
     }
     property string choice: "playpause"
+    // Chrome still advertises both skips during Spotify's generic ad.
+    // Don't guess from duration or hide skips on a song with an artist.
+    readonly property bool adLabel: player?.trackTitle === "Advertisement" &&
+        !player.trackArtist && !player.trackAlbum
     readonly property var actions: {
         const list = []
-        if (player?.canGoPrevious) list.push("previous")
+        if (!adLabel && player?.canGoPrevious) list.push("previous")
         if (player?.canTogglePlaying) list.push("playpause")
-        if (player?.canGoNext) list.push("next")
+        if (!adLabel && player?.canGoNext) list.push("next")
         list.push("open")
         return list
     }

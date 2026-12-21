@@ -286,7 +286,11 @@ playback command. If the widget disappears, focus returns to the previous
 Home tile or dock entry. When there is no matching media session, OK on
 the title reopens Spotify and the widget skips play/pause.
 
-Progress and controls depend on that session's capabilities. Artwork comes
+Progress and controls depend on that session's capabilities. Chrome can
+report both skip commands during an ad. Now Playing hides them for the
+observed “Advertisement” title with no artist or album. Other ad labels
+may differ. Spotify still decides what playback commands are allowed.
+Artwork comes
 only from Chrome's local temporary cover, never from a metadata network
 URL. Chrome may provide a browser icon instead of an album cover.
 The dashboard does not use a Spotify API, change ads or grant extra skips.

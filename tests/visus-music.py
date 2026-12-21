@@ -34,10 +34,12 @@ async def player(address, pid):
     bus.add_message_handler(handle)
     await bus.request_name(f"org.mpris.MediaPlayer2.chromium.instance{pid}")
 
-    def controls(enabled, title=None):
+    def controls(enabled, title=None, artist=None):
         changes = {k: Variant("b", enabled) for k in ("CanPlay", "CanPause", "CanGoPrevious", "CanGoNext")}
         if title is not None:
             changes["Metadata"] = Variant("a{sv}", {"xesam:title": Variant("s", title)})
+            if artist:
+                changes["Metadata"].value["xesam:artist"] = Variant("as", [artist])
         props.update(changes)
         bus.send(Message.new_signal(PATH, PROPS, "PropertiesChanged", "sa{sv}as", [PLAYER, changes, []]))
 
@@ -122,6 +124,17 @@ async def music(tv):
     await expect("app.launch", {"id": "spotify"})
     await keys("Left", "Left", "Return")
     await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    # Chrome advertised both skips during an actual Spotify ad. From
+    # Open, one step left must reach pause, never Next.
+    controls[111](True, "Advertisement")
+    await keys("Right", "Right", "Left", "Return")
+    await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    await keys("Left", "Return")
+    await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    # A song can have the same title.
+    controls[111](True, "Advertisement", "Fixture artist")
+    await keys("Right", "Return")
+    await expect("spotify.control", {"pid": 111, "command": "next"})
     await event("active", spotifyPid=222)
     await focus(0)
     await tv.reconnect()
