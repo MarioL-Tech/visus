@@ -1055,7 +1055,7 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] YouTube | Guest playback, relaunch and seek hints checked on the NUC. Account pairing and queue remain untested. |
 | [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the NUC. A historical profile upgrade remains untested. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
-| [ ] Local video and music | Long-list navigation and extension filtering tested. Check real decoding, bad media, resume, playback controls and audio handoff to/from Spotify. |
+| [ ] Local video and music | Library and mpv checks passed offline. Confirm actual files, audible output and local playback handoff on the NUC. |
 
 [Local library tests](../tests/visus-library.py) use 102 files each in
 Videos and Music with a stub Core. Up/Down moves one row, Left/Right moves
@@ -1064,6 +1064,16 @@ starting playback. Rapid movement previously left the viewport showing
 rows 11–15 while OK targeted 32. The packaged dashboard now keeps the
 highlight visible at virtual 1080p and 4K. These checks do not decode
 media or modify the NUC's libraries.
+
+[Local playback tests](../tests/visus-playback.py) use real mpv 0.41.0
+with software decoding, a virtual display and silent output. A 60-second
+H.264 fixture with keyframes 20 seconds apart reproduced a 20-second
+jump instead of ten. Both the installed input bindings and Core IPC now
+request exact seeks. The test checks the rendered blue frame, pause,
+both directions, session-only video resume after Home, Back and Stop,
+reset after completion or changed modification time, WAV decoding and
+restart, and recovery after an unreadable movie. In a separate isolated
+Chrome test, natural mpv exit restored the parked player still paused.
 
 On the signed-in NUC, Visus remote inputs moved between Jellyfin libraries
 and down and up a column in Movies. OK opened the second poster's details.

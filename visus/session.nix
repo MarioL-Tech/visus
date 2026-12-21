@@ -139,8 +139,8 @@ in
   environment.etc."visus/hyprland.lua".source = ./hyprland.lua;
   environment.etc."visus/mpv-input.conf".text = ''
     ENTER cycle pause
-    LEFT seek -10
-    RIGHT seek 10
+    LEFT seek -10 relative+exact
+    RIGHT seek 10 relative+exact
     UP add volume 5
     DOWN add volume -5
     HOME quit

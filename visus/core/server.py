@@ -113,10 +113,13 @@ class Core:
         while True:
             self.photos.expire()
             self.media.apps.report_signin_exit()
-            if self.media.held and not self.media.active and not self.media.lock.locked():
+            player = self.media.player
+            if (player or self.media.held) and not self.media.active and not self.media.lock.locked():
                 # The foreground browser or mpv may have exited on its own.
                 async with self.media.lock:
                     await self.media.home(keep_music=True)
+                    if player and player.returncode in (1, 2, 3):
+                        self.notify("system", "Could not play this file")
             active = self.media.active
             navigation = self.media.apps.navigation
             if navigation and navigation.done() and not self.media.lock.locked():

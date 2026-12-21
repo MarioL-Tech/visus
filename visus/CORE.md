@@ -66,6 +66,12 @@ whether a power request is awaiting confirmation. Pairing management and
   forward, rewind, previous, next or stop. mpv uses local IPC; other clients
   use MPRIS then key fallback. Support depends on the client. Local media.play
   requires folder Videos or Music and a single supported filename, not a URL.
+  For local videos only, mpv saves the start position under the private
+  `$XDG_RUNTIME_DIR/visus/resume` directory. This is session state, not
+  a permanent watch history. mpv checks modification time, not file
+  contents; replacing a file while preserving its timestamp may reuse
+  its position. A forced kill may lose progress. Phone streams and
+  browser players do not use these resume files.
 - During a switch away from local Spotify, Core watches the exact
   Chromium MPRIS instance, requests pause only if playing, and waits
   for Paused before launching the next player. The Spotify window

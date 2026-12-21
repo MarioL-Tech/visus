@@ -19,8 +19,8 @@ VOLUME = {
 }
 PLAYBACK = {
     "playpause": (["cycle", "pause"], ["play-pause"], "space"),
-    "forward": (["seek", 10], ["position", "10+"], "Right"),
-    "rewind": (["seek", -10], ["position", "10-"], "Left"),
+    "forward": (["seek", 10, "relative+exact"], ["position", "10+"], "Right"),
+    "rewind": (["seek", -10, "relative+exact"], ["position", "10-"], "Left"),
     "next": (["playlist-next", "weak"], ["next"], "XF86AudioNext"),
     "previous": (["playlist-prev", "weak"], ["previous"], "XF86AudioPrev"),
 }
@@ -291,6 +291,12 @@ class Media:
 
     async def play(self, data):
         file = resolve_file(data["folder"], data["file"])
+        # Only local videos resume. Keep positions in the private Core
+        # runtime directory, not in a persistent shared TV history.
+        resume = ["--no-resume-playback"]
+        if data["folder"] == "Videos":
+            resume = ["--save-position-on-quit", "--resume-playback-check-mtime",
+                      "--watch-later-options=start", "--watch-later-dir=" + str(self.socket.parent / "resume")]
         if self.apps.signing_in:
             await self.home()
         await self.hold_music()
@@ -300,7 +306,7 @@ class Media:
             self.player = await asyncio.create_subprocess_exec(
                 "mpv", "--no-config", "--fullscreen", "--force-window=yes", "--hwdec=auto-safe",
                 "--input-conf=/etc/visus/mpv-input.conf", "--input-ipc-server=" + str(self.socket),
-                "--", str(file), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                *resume, "--", str(file), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL)
         except BaseException:
             await self.restore_music()

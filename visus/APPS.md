@@ -21,6 +21,13 @@ highlighted file; a new arrival never starts playback by itself. The
 dashboard lists matching extensions, not subfolders or hidden files.
 Core rejects symlinks. An allowed extension does not guarantee decoding.
 
+During local playback, **OK** pauses or resumes. **Left/Right** seeks
+ten seconds rather than jumping to the nearest keyframe. **Back**,
+**Home** and **Stop** close the player. Reopening an unfinished video
+resumes it during the same Core session. Finishing the video clears the
+position. Music starts from the beginning. An unreadable file returns
+to the dashboard with a notice.
+
 Classic uses the same Apps grid. **Quick launch** is below the media row.
 The six saved pins and their order are unchanged. Receiving still requires
 a configured remote and TV approval; stop Spotify before receiving video.
@@ -33,6 +40,13 @@ Run `python3 -B tests/visus-library.py` with the same dependencies plus
 grim. It checks empty folders, late arrivals, unsupported extensions,
 rapid movement, visible selection and exact playback requests in two
 102-file libraries. It does not test mpv or saved playback positions.
+
+For real playback, pass the built system's bindings to
+`python3 -B tests/visus-playback.py "$out/etc/visus/mpv-input.conf"`.
+This needs Python 3.11+, aiohttp, the private Sway test tools, grim,
+FFmpeg with libx264 and mpv with wlshm. It generates an H.264 movie,
+a WAV and a damaged file. It uses software decoding and silent audio
+output, not the TV's GPU, speakers or personal media.
 
 ### Chrome Browser
 
