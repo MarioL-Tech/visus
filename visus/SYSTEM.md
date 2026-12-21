@@ -103,7 +103,10 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   `--idle` to wait for the real one-minute idle delay.
 - `python3 -B tests/visus-saver.py` adds grim and checks a private Wayland
   pointer, repeated and held keys, compositor wake commands and safe
-  activation after wake.
+  activation after wake. It selects the second shortcut so a reset to
+  the first would fail. In Classic and Dock, with animations on and off,
+  it checks that rapid OK presses or Back only wake the screen and that
+  a separate OK then activates the selected shortcut.
 - `python3 -B tests/visus-music.py` also needs dbus-next. A mock player
   withdraws and restores playback controls in Now Playing. The test
   checks fallback artwork and that OK still opens Spotify rather

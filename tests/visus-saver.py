@@ -10,6 +10,8 @@ async def saver(tv):
     prefs = dict(homeLayout="dock", animations=False, wallpaper="solid", saver=0, timeout=0)
     await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0)
     await tv.event("navigate", page="home")
+    # A reset to the first tile would be invisible if we started there.
+    await tv.keys("Right")
 
     def clock():
         # Both the clock and the dashboard move. Their solid corners differ.
@@ -25,7 +27,7 @@ async def saver(tv):
         await asyncio.sleep(.6)
         assert not tv.calls.read_text(), "Wake reached the selected app"
         await tv.keys("Return")
-        await tv.expect("app.launch", {"id": "jellyfin"})
+        await tv.expect("app.launch", {"id": "youtube"})
 
     await start()
     proc = await asyncio.create_subprocess_exec(
@@ -117,8 +119,27 @@ async def saver(tv):
     await tv.expect("app.launch", {"id": "jellyfin"})
     writer.close()
     await writer.wait_closed()
-    assert "Binding loop" not in (tv.calls.parent / "log").read_text()
     print("Pointer motion, burst click, direct click and subsequent activation passed")
+
+    # In Classic the same shortcut is on a different row. A lost row
+    # can open the local library without ever issuing a Core request.
+    for layout in ("classic", "dock"):
+        for animations in (False, True):
+            await tv.event("preferences", preferences=dict(prefs, homeLayout=layout, animations=animations))
+            await tv.event("navigate", page="home")
+            if layout == "classic":
+                await tv.keys("Down", "Right")
+            else:
+                # The last deliberate pointer click selected Jellyfin.
+                await tv.keys("Left", "Right")
+            await start()
+            await tv.keys("Return", "Return")
+            await awake()
+            await start()
+            await command(*helper, "back")
+            await awake()
+    print("Non-default shortcut survived repeated OK and Back in Classic and Dock, motion off and on")
+    assert "Binding loop" not in (tv.calls.parent / "log").read_text()
 
 
 run(saver)

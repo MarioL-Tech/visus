@@ -872,11 +872,22 @@ original 300 ms guard was superseded by the wake fix above.
 In the local one-minute test, two rapid OK events woke Home without
 opening Watch. A separate OK then opened Videos.
 
-- [ ] The confirmed G20S OK tap did not identify how the saver started.
-  Verify manual and automatic entry separately on the NUC, including
-  Home, Back, held or repeated OK and pointer wake. Check that selection
-  stays put and no underlying tile activates. Compare Home and Dock
-  with motion on and off and measure GPU load at 4K.
+- [x] On the NUC, pointer motion dismissed the idle saver. Started it
+  separately from Quick settings for Back, Home and three rapid OK calls
+  through the installed wake helper. The dashboard recorded one dismissal
+  per start and consumed all five helper calls. No app launched and the
+  paused Spotify position did not change. These were remote inputs, not
+  a physical G20S hold. With the saved five-minute delay, the dashboard
+  reported the clock hidden just before five minutes of inactivity and
+  visible just after, without another dismissal.
+- [x] In private Sway, `tests/visus-saver.py` selects the second shortcut
+  before sleep. After repeated OK or Back, only a new OK launched that
+  shortcut in Classic and Dock with motion on and off. The test passed
+  at 1920×1080 and on a temporary 3840×2160 virtual output. A temporary
+  change resetting Dock focus to the first icon failed this test.
+- [ ] Confirm the highlighted tile visually after a physical G20S hold
+  on the NUC. Compare Classic and Dock with motion on and off and measure
+  GPU load on real 4K hardware.
 - [ ] Repeat the focus routes on the NUC. Check the last quick-menu action
   for overscan, read the Settings descriptions from the sofa and try held
   arrows with animations on and off.
@@ -889,9 +900,11 @@ opening Watch. A separate OK then opened Videos.
   Leave it empty when unused. Only show weather with a configured source.
 - [ ] Check contrast over the moving wave, overscan, long German labels and
   all text sizes. Keep focus stable when a widget appears or disappears.
-- [ ] Finish [AuroraSaver.qml](../visus/dashboard/AuroraSaver.qml). Verify
-  the three-minute default, Off, manual start, saved delay, screen timeout,
-  reduced motion and a wake key that does not activate the item underneath.
+- [x] In private Sway the dashboard without a supplied saver delay was
+  awake at 176 seconds and showing the clock at 182 seconds. With Off,
+  it stayed awake for 66 seconds and manual start still worked.
+- [ ] Check longer idle periods with Off, physical display timeout and
+  reduced motion in [AuroraSaver.qml](../visus/dashboard/AuroraSaver.qml).
 - [ ] On the NUC, run an extended idle test with music. Check the moving
   clock, wave movement, track changes, GPU load and display wake.
   Never cover video, an incoming stream, pairing or a confirmation prompt.
