@@ -112,6 +112,11 @@ scrolls. Press OK to open the highlighted link. A brand link elsewhere
 on the page, such as in the footer, is not treated as a collection tile.
 Left/Right in a numeric PIN field stays under Disney's control.
 
+**Joyn Austria:** Left/Right moves between live channels or on-demand
+titles. Up/Down follows the visible column across recognized rows.
+OK on a row arrow changes pages; OK on a channel or title opens Joyn's
+own link. Moving the highlight alone does not select a channel.
+
 If OK opens a detail view by adding a history entry in the same document,
 Back can return to the same poster, including after a short loading delay.
 A new key or pointer press cancels pending restoration. Full reloads,

@@ -11,6 +11,8 @@
     const disney = location.origin === "https://www.disneyplus.com";
     const disneyRow = '[data-testid="slider-container"]';
     const disneyTile = disneyRow + ' [data-testid^="collection-tile-"]';
+    const joyn = location.origin === "https://www.joyn.at";
+    const joynRow = 'section:is([data-testid="LL"],[data-testid="LS"],[data-testid="LT10"])';
     const dialogs = "dialog[open],[aria-modal=true]";
     const controls = [
         "a[href]", "button", "input", "select", "textarea", "[contenteditable=true]",
@@ -77,6 +79,7 @@
     // A row's next card can be outside the visible part of its scrollport.
     // Only move real scroll containers, never a provider's transformed slider.
     function scrollRow(current, root) {
+        if (!root) return null;
         for (let row = current.parentElement; row && row !== document.body && root.contains(row); row = row.parentElement) {
             if (row.scrollWidth > row.clientWidth && ["auto", "scroll"].includes(getComputedStyle(row).overflowX)) return row;
         }
@@ -135,13 +138,20 @@
             if (prefix) posterLinks.push(`a[href^="${prefix}/browse/entity-"]`);
         }
     }
+    // Joyn's channel menu also uses channel_id. Only count actual lane
+    // cards, not the header flyout, genre links or hero controls.
+    if (joyn) posterLinks.push(
+        joynRow + ' a[data-testid="LLP"][href^="/play/live-tv?channel_id="]',
+        joynRow + ' a:is([data-testid="CSP"],[data-testid="LL--series"],[data-testid="LL--movie"])' +
+            ':is([href^="/serien/"],[href^="/filme/"])'
+    );
     const posterSelector = posterLinks.join(",");
     const wrapper = '[data-testid="card"],[data-testid="super-carousel-card"],.title-card' +
         (disney ? "," + disneyTile : "");
     const tile = el => el.closest(wrapper) || el;
     // Count columns on the visible page, not all off-screen copies.
     function onPage(el) {
-        const viewport = disney ? el.closest(disneyRow) :
+        const viewport = joyn ? scrollRow(el, el.closest(joynRow)) : disney ? el.closest(disneyRow) :
             prime ? el.closest(primeList) : el.closest(".slider .sliderContent")?.parentElement;
         if (!viewport) return true;
         const frame = viewport.getBoundingClientRect();
@@ -235,9 +245,10 @@
         return false;
     }
     let selected, column, railReturn;
-    const sliderSelector = prime ? primeRow : ".slider";
-    const nextArrow = prime ? 'button[data-testid="right-arrow"]' : ".handleNext";
-    const prevArrow = prime ? 'button[data-testid="left-arrow"]' : ".handlePrev";
+    const [sliderSelector, nextArrow, prevArrow] = joyn
+        ? [joynRow, 'button[data-testid="LRA"]', 'button[data-testid="LLA"]']
+        : prime ? [primeRow, 'button[data-testid="right-arrow"]', 'button[data-testid="left-arrow"]']
+        : netflix ? [".slider", ".handleNext", ".handlePrev"] : [];
     const handle = nextArrow + "," + prevArrow;
     function pageCards(slider) {
         return [...slider.querySelectorAll(posterSelector)].filter(el =>
@@ -255,8 +266,9 @@
             if (!slider.isConnected || (document.activeElement !== button && document.activeElement !== document.body) ||
                     modalOpen() || playerActive() || document.fullscreenElement || window.visusConsentPending?.()) return;
             const cards = pageCards(slider);
-            const strip = slider.querySelector(prime ? primeList : ".sliderContent");
-            const moving = prime ? strip?.scrollLeft !== lastScroll :
+            const strip = joyn ? (cards.length && scrollRow(cards[0], slider)) :
+                slider.querySelector(prime ? primeList : ".sliderContent");
+            const moving = prime || joyn ? strip?.scrollLeft !== lastScroll :
                 strip?.getAnimations().some(a => a.playState === "running");
             lastScroll = strip?.scrollLeft;
             if (!moving && cards.length && cards.map(el => el.href).join("\n") !== before) {
@@ -288,8 +300,8 @@
     // exploring a left-hand menu, without activating any of its links.
     function moveShelf({cards, targets}, current, key) {
         const horizontal = key === "ArrowRight" || key === "ArrowLeft";
-        const row = (prime || netflix) && current.closest(sliderSelector);
-        if (prime && row && horizontal && current.matches(handle)) {
+        const row = sliderSelector && current.closest(sliderSelector);
+        if ((prime || joyn) && row && horizontal && current.matches(handle)) {
             const right = current.matches(nextArrow);
             if (right === (key === "ArrowRight")) return true;
             const visible = pageCards(row);
@@ -317,9 +329,9 @@
         railReturn = null;
         // Left/Right can scroll a shelf, changing which column
         // the poster occupies. Recompute that column on the next Up/Down.
-        const items = (prime || disney) && !horizontal ? cards.filter(onPage) : cards;
+        const items = (prime || disney || joyn) && !horizontal ? cards.filter(onPage) : cards;
         const step = tvStep(items, current, key, current === selected ? column : undefined, tile);
-        const scrolling = (prime && row) || (disney && current.closest(disneyRow));
+        const scrolling = ((prime || joyn) && row) || (disney && current.closest(disneyRow));
         if (step.el) return selectCard(step.el, scrolling && horizontal ? undefined : step.column);
         if (row && horizontal) {
             const button = row.querySelector(key === "ArrowRight" ? nextArrow : prevArrow);
@@ -411,7 +423,7 @@
                 event.stopImmediatePropagation();
                 return;
             }
-            const sliderOK = (netflix || prime) && key === "Enter" && current === target && current?.closest(sliderSelector) &&
+            const sliderOK = sliderSelector && key === "Enter" && current === target && current?.closest(sliderSelector) &&
                 !modalOpen() && !document.fullscreenElement && !playerActive();
             const paging = sliderOK && current.matches(handle);
             // A held OK must not page twice or start the newly focused film.

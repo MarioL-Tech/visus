@@ -878,6 +878,13 @@ rows, visible columns, skipping non-tile links, explicit OK and native
 PIN arrows. Verify the signed-in layout and profile controls on the TV;
 marketing buttons are not assumed to be playable titles.
 
+Joyn Austria's guest homepage exposed live channel links with channel_id
+and direct series/film links. A guest Electron check used simulated arrows
+to move from the first live channel to the next, down to a title and back
+to the original channel without activation. Offline fixtures cover visible
+columns, explicit paging and separate channel selection. The programme
+guide, catch-up, regional playback and return from ads still need checks.
+
 - [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
   Check whether the provider exposes a usable left menu, whether Back
   reloads the document and whether the same poster remains highlighted.

@@ -770,6 +770,41 @@ app.whenReady().then(async () => {
                 '<button id="nextLane" data-testid="LRA" style="position:absolute;top:24px;left:260px" onclick="window.advanced=true">More titles</button>')`);
             await key("ArrowRight", "nextLane");
             assert.equal(await js("!!window.advanced"), false);
+            await js(`{
+                const lane = (id, links) => '<section data-testid="'+id+'" style="display:flex">' +
+                    '<div style="width:320px;overflow-x:scroll;display:flex">' +
+                    links.map((href,i) => '<div style="flex:none;width:160px">' +
+                        '<a style="display:block;height:84px" id="'+id+i+'" data-testid="'+(id==="LL"?"LLP":"CSP")+
+                        '" href="'+href+'">Programme</a><button>Options</button></div>').join("") +
+                    '</div><button data-testid="LRA" id="more'+id+'">Next</button></section>';
+                document.body.innerHTML = '<nav><a href="/play/live-tv">Live TV</a></nav>' +
+                    lane("LL",[1,2,3,4].map(n=>"/play/live-tv?channel_id="+n+"&from=%2F")) +
+                    '<a href="/serien/genre/drama">Genre menu</a>' +
+                    lane("LS",["/serien/one","/filme/two","/serien/three"]);
+                document.querySelector("#moreLL").onclick = e => {
+                    window.advanced = true;
+                    e.target.previousElementSibling.scrollLeft = 0;
+                };
+                document.querySelector("#LL0").onclick = e => {e.preventDefault(); window.channelSelected = true};
+                document.querySelector("#LL0").focus();
+            }`);
+            await key("ArrowRight", "LL1");
+            await key("ArrowRight", "LL2");
+            await key("ArrowRight", "LL3");
+            await key("ArrowLeft", "LL2");
+            await key("ArrowDown", "LS0");
+            await key("ArrowRight", "LS1");
+            await key("ArrowUp", "LL3");
+            await key("ArrowRight", "moreLL");
+            assert(!await js("!!window.advanced || !!window.channelSelected"));
+            page.focus();
+            page.debugger.attach();
+            await browserKey("Enter", 13, "LL0");
+            assert(await js("!!window.advanced && !window.channelSelected"));
+            await browserKey("Enter", 13, "LL0");
+            assert(await js("!!window.channelSelected"));
+            page.debugger.detach();
+            console.log("Joyn live channel links, film/series rows, paging and explicit OK passed");
         }
         // A non-scrolling grid must not jump to the next row at its edge.
         await js(`document.body.innerHTML = '<button id="edge">First</button>' +
