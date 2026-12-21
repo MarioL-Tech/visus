@@ -1074,7 +1074,10 @@ was available as a card profile but had no active sink. The old
 HDMI priority rule only ranked existing sinks. The [HDMI preference](../visus/SYSTEM.md)
 now applies at card profile selection too. WirePlumber 0.5.14's profile
 hooks passed simulated available, unavailable, missing and saved-profile
-checks. Verify the default sink and audible output after the NUC update.
+checks. After the NUC update, the active profile matched the HDMI stereo
+preference with analog input, the default sink was HDMI stereo and
+`hdmi-output-0` was available and selected. Audible output still needs
+a listening check.
 
 A separate disposable Jellyfin 10.11.11 server and Desktop 2.0.0 profile
 also passed sign-in, library navigation and relaunch. Headless rendering
