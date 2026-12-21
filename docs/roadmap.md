@@ -679,10 +679,10 @@ does not establish that Spotify Free stays playing in a real session.
   expanded widths.
 - [ ] Confirm library title readability from the sofa; the low-resolution
   camera check verified layout and focus only.
-- [ ] Recheck Library on the signed-in NUC. The docked list was visible
-  but the Visus sidebar skipped it. Offline tests now cover Spotify's
-  full-row buttons, skipping disabled items, opening a playlist and
-  returning to the same row. Test scrolling past the first screen too.
+- [x] Verified Library on the signed-in NUC with the Visus remote controls.
+  Right entered the list, Down scrolled past the first screen, Up moved
+  back through rows, OK opened a playlist and Back restored the same row.
+  Skipping disabled items was checked offline.
 - [ ] Verify [Browse and Search](../visus/core/spotify.js) on a signed-in
   account. The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent
