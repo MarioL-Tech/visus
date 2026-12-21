@@ -688,6 +688,51 @@ app.whenReady().then(async () => {
             await key("ArrowDown", "other");
             await key("ArrowRight", "rental");
             assert.equal(await js("!!window.ordered"), false);
+            // Prime's standard cards have a separate focus button over a
+            // detail link. Super-carousel cards use a poster-link instead.
+            await js(`{
+                const shelf = (row, count) => '<section data-testid="navigation-carousel-wrapper" style="display:flex">' +
+                    '<div data-testid="card-container-list" style="display:flex;width:320px;overflow-x:scroll">' +
+                    Array.from({length:count}, (_,i) => '<article style="position:relative;flex:none;width:160px;height:110px" ' +
+                        (row === 1 ? 'data-testid="card" data-card-entitlement="Unentitled"' : 'data-testid="super-carousel-card"') +
+                        '><button style="position:absolute;inset:0" aria-expanded="false">Options</button>' +
+                        '<a tabindex="-1" style="display:block;height:90px" id="prime'+row+i+'" ' +
+                        (row === 1 ? '' : 'data-testid="poster-link" ') + 'href="/detail/'+row+i+'">Title</a>' +
+                        '<button data-charge>Rent</button></article>').join("") + '</div>' +
+                    '<button id="more'+row+'" data-testid="right-arrow" tabindex="-1" data-disabled="'+(row === 2)+'">Next</button></section>';
+                document.body.innerHTML = shelf(1,4) + shelf(2,2);
+                document.querySelectorAll("[data-charge]").forEach(b => b.onclick = () => window.ordered = true);
+                document.querySelector("#more1").onclick = () => {
+                    window.paged = true;
+                    document.querySelector('[data-testid="card-container-list"]').scrollLeft = 0;
+                };
+                document.querySelector("#prime10").onclick = e => {e.preventDefault(); window.opened = true};
+                document.querySelector("#prime10").focus();
+            }`);
+            await key("ArrowRight", "prime11");
+            const outline = () => js('document.documentElement.querySelector(":scope > div[aria-hidden=true]").style.outlineColor');
+            assert.equal(await outline(), "rgb(255, 195, 97)");
+            await key("ArrowRight", "prime12");
+            await key("ArrowRight", "prime13");
+            await key("ArrowLeft", "prime12");
+            await key("ArrowDown", "prime20");
+            assert.equal(await outline(), "rgb(157, 228, 255)");
+            await key("ArrowRight", "prime21");
+            await key("ArrowRight", "prime21");
+            await key("ArrowUp", "prime13");
+            await key("ArrowRight", "more1");
+            assert.equal(await js("!!window.paged || !!window.ordered"), false);
+            await key("ArrowLeft", "prime13");
+            page.focus();
+            page.debugger.attach();
+            await browserKey("ArrowRight", 39, "more1");
+            await browserKey("Enter", 13, "prime10");
+            assert(await js("!!window.paged && !window.opened"));
+            await browserKey("Enter", 13, "prime10");
+            assert(await js("!!window.opened"));
+            page.debugger.detach();
+            assert.equal(await js("!!window.ordered"), false);
+            console.log("Prime Video overlay cards, access cue, visible columns and row arrows passed");
         } else {
             await js('document.querySelector("#lane").insertAdjacentHTML("beforeend", \'<a id="live" href="#live">Live</a>\')');
             await key("ArrowRight", "three");

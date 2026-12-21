@@ -5,6 +5,9 @@
         "https://www.disneyplus.com", "https://www.joyn.at"].includes(location.origin);
     const catalog = streaming || location.origin === "https://open.spotify.com";
     const netflix = location.origin === "https://www.netflix.com";
+    const prime = location.origin === "https://www.primevideo.com";
+    const primeRow = '[data-testid="navigation-carousel-wrapper"]';
+    const primeList = '[data-testid="card-container-list"]';
     const dialogs = "dialog[open],[aria-modal=true]";
     const controls = [
         "a[href]", "button", "input", "select", "textarea", "[contenteditable=true]",
@@ -23,6 +26,10 @@
             return;
         }
         const poster = streaming && target.matches(posterSelector) ? tile(target) : target;
+        // Unentitled can mean sign-in, trial or a separate payment.
+        // Never infer that an unmarked title is included.
+        if (prime) ring.style.outlineColor = poster.matches('[data-card-entitlement="Unentitled"]')
+            ? "#ffc361" : "#9de4ff";
         const rect = poster.getBoundingClientRect();
         const parent = document.fullscreenElement || document.documentElement;
         if (ring.parentNode !== parent) parent.append(ring);
@@ -96,7 +103,13 @@
         return false;
     }
     function hit(el, rect) {
-        return el.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+        const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (el.contains(top)) return true;
+        // Prime places a preview button over the native detail link.
+        // Only accept that same card's overlay, never a dialog or CTA.
+        return prime && el.matches(posterSelector) && el.closest(primeList) &&
+            top?.closest('button[aria-expanded="false"],button[data-testid="poster-focus-button"]') &&
+            tile(top) === tile(el);
     }
 
     // Restrict recognized catalog grids, not account forms, consent or
@@ -110,12 +123,11 @@
     const posterSelector = [...(paths[location.hostname] || []).flatMap(path =>
         [`a[href^="${path}"]`, `a[href^="${location.origin}${path}"]`]), 'a[data-testid="poster-link"]'].join(",");
     const tile = el => el.closest('[data-testid="card"],[data-testid="super-carousel-card"],.title-card') || el;
-    // Netflix moves a strip with transforms. Count columns on the current
-    // page of each shelf, not all the off-screen copies in the strip.
+    // Count columns on the visible page, not all off-screen copies.
     function onPage(el) {
-        const strip = el.closest(".slider .sliderContent");
-        if (!strip) return true;
-        const frame = strip.parentElement.getBoundingClientRect();
+        const viewport = prime ? el.closest(primeList) : el.closest(".slider .sliderContent")?.parentElement;
+        if (!viewport) return true;
+        const frame = viewport.getBoundingClientRect();
         const r = tile(el).getBoundingClientRect();
         const x = r.left + r.width / 2;
         return x >= Math.max(0, frame.left) && x < Math.min(innerWidth, frame.right);
@@ -206,7 +218,10 @@
         return false;
     }
     let selected, column, railReturn;
-    const handle = ".slider .handleNext,.slider .handlePrev";
+    const sliderSelector = prime ? primeRow : ".slider";
+    const nextArrow = prime ? 'button[data-testid="right-arrow"]' : ".handleNext";
+    const prevArrow = prime ? 'button[data-testid="left-arrow"]' : ".handlePrev";
+    const handle = nextArrow + "," + prevArrow;
     function pageCards(slider) {
         return [...slider.querySelectorAll(posterSelector)].filter(el =>
             available(el) && onPage(el) && hit(el, el.getBoundingClientRect()))
@@ -214,15 +229,19 @@
     }
     let pageTimer;
     function followPage(button) {
-        const slider = button.closest(".slider");
-        const forward = button.matches(".handleNext");
+        const slider = button.closest(sliderSelector);
+        const forward = button.matches(nextArrow);
         const before = pageCards(slider).map(el => el.href).join("\n");
+        let lastScroll;
         let attempts = 10;
         function settle() {
             if (!slider.isConnected || (document.activeElement !== button && document.activeElement !== document.body) ||
                     modalOpen() || playerActive() || document.fullscreenElement || window.visusConsentPending?.()) return;
             const cards = pageCards(slider);
-            const moving = slider.querySelector(".sliderContent")?.getAnimations().some(a => a.playState === "running");
+            const strip = slider.querySelector(prime ? primeList : ".sliderContent");
+            const moving = prime ? strip?.scrollLeft !== lastScroll :
+                strip?.getAnimations().some(a => a.playState === "running");
+            lastScroll = strip?.scrollLeft;
             if (!moving && cards.length && cards.map(el => el.href).join("\n") !== before) {
                 const index = forward ? 0 : cards.length - 1;
                 selectCard(cards[index], index);
@@ -251,6 +270,15 @@
     // Use the site's visible navigation. Keep the last poster while
     // exploring a left-hand menu, without activating any of its links.
     function moveShelf({cards, targets}, current, key) {
+        const horizontal = key === "ArrowRight" || key === "ArrowLeft";
+        const row = (prime || netflix) && current.closest(sliderSelector);
+        if (prime && row && horizontal && current.matches(handle)) {
+            const right = current.matches(nextArrow);
+            if (right === (key === "ArrowRight")) return true;
+            const visible = pageCards(row);
+            const edge = right ? visible.at(-1) : visible[0];
+            return edge && selectCard(edge, undefined);
+        }
         const menu = current.closest("nav,[role=navigation]");
         if (menu && railReturn && cards.includes(railReturn) && targets.has(current) &&
                 current.getBoundingClientRect().right <= railReturn.getBoundingClientRect().left) {
@@ -270,12 +298,15 @@
         }
         if (!cards.includes(current) || !hit(current, current.getBoundingClientRect())) return false;
         railReturn = null;
-        const step = tvStep(cards, current, key, current === selected ? column : undefined, tile);
-        if (step.el) return selectCard(step.el, step.column);
-        if (netflix && (key === "ArrowRight" || key === "ArrowLeft")) {
-            const slider = current.closest(".slider");
-            const button = slider?.querySelector(key === "ArrowRight" ? ".handleNext" : ".handlePrev");
-            if (button && available(button) && hit(button, button.getBoundingClientRect()) && focusVertical(button)) {
+        // Left/Right can scroll a Prime shelf, changing which column
+        // the poster occupies. Recompute that column on the next Up/Down.
+        const items = prime && !horizontal ? cards.filter(onPage) : cards;
+        const step = tvStep(items, current, key, current === selected ? column : undefined, tile);
+        if (step.el) return selectCard(step.el, prime && row && horizontal ? undefined : step.column);
+        if (row && horizontal) {
+            const button = row.querySelector(key === "ArrowRight" ? nextArrow : prevArrow);
+            if (button && button.dataset.disabled !== "true" && available(button) &&
+                    hit(button, button.getBoundingClientRect()) && focusVertical(button)) {
                 target = button;
                 draw();
                 return true;
@@ -362,7 +393,7 @@
                 event.stopImmediatePropagation();
                 return;
             }
-            const sliderOK = netflix && key === "Enter" && current === target && current?.closest(".slider") &&
+            const sliderOK = (netflix || prime) && key === "Enter" && current === target && current?.closest(sliderSelector) &&
                 !modalOpen() && !document.fullscreenElement && !playerActive();
             const paging = sliderOK && current.matches(handle);
             // A held OK must not page twice or start the newly focused film.

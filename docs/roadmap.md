@@ -862,6 +862,15 @@ navigation and respecting a new focus chosen by the provider. These are
 simulated layouts, not evidence that the signed-in site still uses these
 selectors or exposes keyboard-focusable carousel controls.
 
+Prime Video's public guest markup exposed standard and super-carousel
+cards, scrolling lists, left/right buttons and optional card entitlement
+attributes. Offline tests simulate an overlapping preview button, native
+detail links, a rental control, disabled arrows, horizontal scrolling,
+visible column selection and explicit OK to page. Amber flags an explicit
+Unentitled value, not a price. Never assume blue means included. Check the
+actual offers, focus and row updates while signed in; the public check did
+not interact with consent, account controls or playback.
+
 - [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
   Check whether the provider exposes a usable left menu, whether Back
   reloads the document and whether the same poster remains highlighted.

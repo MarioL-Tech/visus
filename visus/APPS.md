@@ -98,6 +98,14 @@ the side arrow and press OK once to change pages. Visus highlights the
 first visible poster going forward or the last going back. Press OK again
 to open it. Up/Down counts columns on the visible page of each row.
 
+**Prime Video:** Left/Right moves between title links, skipping preview
+and rental buttons inside recognized cards. Up/Down follows the visible
+column even after scrolling a row. At a row arrow, OK changes pages;
+wait for the outline to return to a title before pressing OK again.
+An amber outline means Prime marked the card “Unentitled”. Check the
+offer on the detail page: sign-in, a trial or payment may be needed.
+Blue is the default focus color, not a guarantee of included playback.
+
 If OK opens a detail view by adding a history entry in the same document,
 Back can return to the same poster, including after a short loading delay.
 A new key or pointer press cancels pending restoration. Full reloads,
