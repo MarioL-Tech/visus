@@ -22,10 +22,14 @@ Rectangle {
         if (address) keys.push("https://", "www.", ".com", ".at")
         return keys
     }
-    width: 1260; height: 650; radius: 25
+    // Keep the upper 60% of the page visible while typing into Chrome.
+    readonly property bool compact: chrome && !address
+    width: compact ? 1060 : 1260
+    height: compact ? 400 : 650
+    radius: 25
     color: "#fc101116"; border.color: "#42bfeaff"
     anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom; anchors.bottomMargin: 48
+    anchors.bottom: parent.bottom; anchors.bottomMargin: compact ? 24 : 48
     onVisibleChanged: { selected = 10; capitals = false; symbols = false }
 
     function erase() {
@@ -66,24 +70,35 @@ Rectangle {
 
     MouseArea { anchors.fill: parent }
     Text {
-        x: 46; y: 30; color: "#bed7ec"; font.pixelSize: Appearance.px(26)
-        text: board.chrome ? (board.address ? "Address or search   ·   Back cancels. Done fills Chrome. Review before OK." :
-              "Check the site and focused field. Keys are visible. Done inserts. Back cancels.") :
+        x: board.compact ? 24 : 46; y: board.compact ? 0 : 30
+        width: board.compact ? board.width - 290 : board.width - 92
+        height: board.compact ? 64 : 48
+        verticalAlignment: Text.AlignVCenter
+        fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18
+        color: "#bed7ec"; font.pixelSize: Appearance.px(26)
+        text: board.compact ? "Keys visible   ·   Done inserts   ·   Back cancels" :
+              board.address ? "Address or search   ·   Back cancels. Done fills Chrome. Review before OK." :
               "Selected keys are visible to people nearby. Done returns to review. Back clears the field."
     }
     Text {
-        x: 46; y: 86; width: 1160; elide: Text.ElideLeft; textFormat: Text.PlainText; color: "white"; font.pixelSize: Appearance.px(38)
+        x: board.compact ? board.width - 254 : 46; y: board.compact ? 0 : 86
+        width: board.compact ? 230 : 1160; height: board.compact ? 64 : 60
+        horizontalAlignment: board.compact ? Text.AlignRight : Text.AlignLeft
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideLeft; textFormat: Text.PlainText; color: "white"
+        font.pixelSize: Appearance.px(board.compact ? 24 : 38)
         text: board.address ? (board.field.text || "Enter a website or search terms") : board.field.length + (board.field.length === 1 ? " character" : " characters")
     }
     Grid {
-        x: 44; y: 172; columns: 10; spacing: 10
+        x: board.compact ? 24 : 44; y: board.compact ? 64 : 172
+        columns: 10; spacing: board.compact ? 8 : 10
         Repeater {
             model: board.labels
             Rectangle {
                 required property string modelData
                 required property int index
                 readonly property bool chosen: board.selected === index
-                width: 108; height: 78; radius: 12
+                width: board.compact ? 94 : 108; height: board.compact ? 56 : 78; radius: 12
                 color: chosen ? Appearance.accent : modelData === "Done" ? "#205045" : "#242630"
                 Text {
                     anchors.centerIn: parent

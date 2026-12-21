@@ -96,9 +96,12 @@ def attach_receiver(tv):
 
 
 def keyboard_visible(tv):
-    # Only the highlighted Q key on the private 1920x1080 display.
-    ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,670 4x4", "-"], env=tv.env)
-    return ppm.endswith(bytes.fromhex("83f7d1") * 16)
+    # Private 1080p fixture: the white page must remain visible through
+    # 60% of the display, with the selected Q below it.
+    def sample(region, color):
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", region, "-"], env=tv.env)
+        return ppm.endswith(bytes.fromhex(color) * 16)
+    return sample("474,798 4x4", "83f7d1") and sample("960,644 4x4", "ffffff")
 
 
 async def first_input(tv, core, keys, title, marker):

@@ -24,6 +24,12 @@ of test fixtures and screenshots.
   search-bar keyboard also fails. Keep this one task focused: reproduce the
   Google keyboard issue, add a focused test, validate and record remaining
   device checks.
+  - **Chrome field keyboard sizing.** Mario reported the keyboard covered
+    too much of the page on 1a7cd4f. The masked Chrome keyboard now uses
+    a 1060 × 400 bottom panel instead of 1260 × 650 at 1080p. A private
+    Sway screenshot with a dummy page showed the highlighted Q and an
+    unobstructed upper 60% of the screen. The offline NUC build passed.
+    Actual Google layout, TV readability and login remain unverified.
   - **20 December 2026 · Live functional check on the running build.**
     The maintainer ran `visusctl app.spotifySignIn "{}"` as the TV user
     with `HOME=/home/tv`, `XDG_RUNTIME_DIR=/run/user/1001` and
