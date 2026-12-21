@@ -301,6 +301,26 @@ app.whenReady().then(async () => {
     await js('new Promise(resolve => setTimeout(resolve, 500))');
     assert.equal(await js('document.querySelector("#visus-music") === null'), true);
     console.log("Spotify sections, Back, dynamic availability and dialog handling passed");
+    // The compact player has multiple carousels under #main but no
+    // desktop root or main tag. Only music cards should enter Browse.
+    await js(`{
+        const row = n => '<div data-testid="carousel-mwp">' +
+            [n,n+1].map(i => '<div style="display:inline-block" data-testid="home-card" role="group">' +
+            '<a id="compact'+i+'" href="/track/'+i+'">Track</a></div>').join("") + '</div>';
+        document.body.innerHTML = '<div id="main"><a href="/album/extra">Outside</a>' +
+            row(1) + row(3) + '</div><div id="onetrust-banner-sdk"><button id="choice">Preferences</button></div>';
+    }`);
+    await js('new Promise(resolve => setTimeout(resolve, 500))');
+    await key("ArrowDown", "choice");
+    await js('document.querySelector("#onetrust-banner-sdk").remove()');
+    page.debugger.attach();
+    await browserKey("ArrowRight", 39, "visus-browse");
+    await browserKey("Enter", 13, "compact1");
+    await browserKey("ArrowRight", 39, "compact2");
+    await browserKey("ArrowDown", 40, "compact4");
+    await browserKey("Escape", 27, "visus-browse");
+    page.debugger.detach();
+    console.log("Spotify compact layout: consent priority, first arrow and multiple shelves passed");
     // Test only synthetic login forms. No account, outgoing requests,
     // credential storage or real submission.
     page.session.protocol.unhandle("https");

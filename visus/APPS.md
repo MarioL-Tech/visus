@@ -139,7 +139,9 @@ embedded players and sign-in redirects can still need the pointer.
 
 ### Spotify on Home
 
-Use an arrow to open the left sidebar. Up/Down selects Browse, Search,
+Use an arrow to open the left sidebar. On Spotify's compact layout,
+Browse spans the available card rows even when the desktop controls
+are missing. Up/Down selects Browse, Search,
 Library, Player or Login when available. Right or OK enters the section.
 Left/Right moves across a shelf; Up/Down changes shelves and remembers
 the column even across a shorter row. Left at the first item opens the

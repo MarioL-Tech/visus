@@ -672,6 +672,11 @@ does not establish that Spotify Free stays playing in a real session.
   one browser process and no repeat login.
 - [ ] Check the [Spotify sidebar](../visus/core/spotify.js) on a signed-in
   account. The [offline Electron fixture](../tests/visus-navigation.cjs)
+  also exercises the compact layout without a desktop root: consent
+  first, then an arrow opens Browse and OK enters the first of multiple
+  carousels. The public compact guest page exposed Browse after the fix;
+  no consent choice was made. Verify the first arrow on the NUC.
+  The desktop fixture
   covers Browse, Search, Library and Player, Back to the sidebar, OK to
   restore focus, hidden controls, one stop per track, skipping secondary
   actions, Right/OK entry, search results, login, player controls,

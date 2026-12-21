@@ -44,8 +44,11 @@
         const mark = document.createElement("strong");
         mark.textContent = "VISUS";
         rail.append(mark);
+        // Desktop uses a main landmark. The compact player instead
+        // places several independent carousels directly under #main.
+        const browse = '#main main, #main [role="main"], #main [data-testid="carousel-mwp"]';
         const actions = [
-            ["Browse", "main", '[data-testid="card-click-handler"], a[href], button, [role=button][tabindex]'],
+            ["Browse", browse, '[data-testid="card-click-handler"], a[href], button, [role=button][tabindex]'],
             ["Search", 'form[role="search"]', 'input'],
             ["Library", '#Desktop_LeftSidebar_Id, [data-testid="left-sidebar"], [data-testid="your-library-x"]',
                 'a[href], button, [role="button"][tabindex]'],
@@ -70,6 +73,8 @@
         const transport = ['control-button-skip-back', 'control-button-playpause', 'control-button-skip-forward']
             .map(id => '[data-testid="' + id + '"]').join(",");
         function sectionControls(link) {
+            if (link.region === browse)
+                return Array.from(document.querySelectorAll(`:is(${browse}) :is(${link.controls})`));
             return Array.from(document.querySelector(link.region)?.querySelectorAll(link.controls) ?? []);
         }
         function candidates(link) {
@@ -273,7 +278,7 @@
                     event.stopImmediatePropagation();
                     return;
                 }
-                const link = focused.closest("main") ? links[0] : current;
+                const link = focused.closest(browse) ? links[0] : current;
                 const index = candidates(link).indexOf(focused);
                 if (index < 0) return;
                 if (link === links[0] || link.button.id === "visus-library") {
@@ -301,7 +306,7 @@
         const hint = document.createElement("span");
         rail.append(hint);
         function update() {
-            const ready = document.querySelector('#main [data-testid="root"] main');
+            const ready = document.querySelector(browse);
             if (dialogOpen() || window.visusMusicConsent()) rail.removeAttribute("data-open");
             for (const link of links) {
                 if (!link.last?.isConnected) link.last = null;
