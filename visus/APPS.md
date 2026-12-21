@@ -162,8 +162,9 @@ widths, collapsed and expanded Library views, and the Visus menu alone.
 
 **Search:** Choose Search, then press OK on the search field to open
 the on-screen keyboard. Spotify updates results as you type. Done or Back
-closes the keyboard without clearing the query. Press Down to highlight
-a result, then use the arrows and OK to select it.
+closes the keyboard without clearing the query. If suggestions appear,
+press Down and OK on the matching search term to open the full results.
+Use the arrows to highlight a result and OK to open it.
 Back from a playlist or album returns to the selected result. From the
 top row, Up returns to the search field. A mint outline marks the selected
 card or track. Visus enlarges the player layout, including artwork and

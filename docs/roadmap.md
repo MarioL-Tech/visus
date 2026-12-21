@@ -683,8 +683,13 @@ does not establish that Spotify Free stays playing in a real session.
   Right entered the list, Down scrolled past the first screen, Up moved
   back through rows, OK opened a playlist and Back restored the same row.
   Skipping disabled items was checked offline.
-- [ ] Verify [Browse and Search](../visus/core/spotify.js) on a signed-in
-  account. The [offline Electron fixture](../tests/visus-navigation.cjs)
+- [x] On the signed-in NUC, opened Search, typed with the TV keyboard,
+  dismissed it with Back, selected a suggestion and opened a result playlist.
+- [ ] Recheck [Search](../visus/core/spotify.js) on the NUC: Back opened
+  the sidebar instead of restoring the selected result. Offline tests
+  distinguish the inline filter list from a suggestion popup. Verify
+  Back restores the card and Up reaches the search field.
+  The [offline Electron fixture](../tests/visus-navigation.cjs)
   also exercises the compact layout without a desktop root: consent
   first, then an arrow opens Browse and OK enters the first of multiple
   carousels. The public compact guest page exposed Browse after the fix;
@@ -696,8 +701,7 @@ does not establish that Spotify Free stays playing in a real session.
   dialogs, keeping a column across shorter rows, grid focus redirection
   and asynchronous Back restoration. An isolated guest run with the
   consent banner excluded from the test verified opening an artist and
-  returning to the same highlighted card. Verify Spotify's real sidebar,
-  search suggestions and changing playlists with the TV remote.
+  returning to the same highlighted card.
 - [ ] Check home mixes, saved albums, playlists and search results from
   the sofa. The player now scales artwork and titles together and marks
   the selected tile with a mint outline. Offline Electron checks cover

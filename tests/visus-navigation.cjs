@@ -300,7 +300,10 @@ app.whenReady().then(async () => {
     // A search result can open a playlist and rebuild its shelf on Back.
     // A replacement search field must still be reachable above that shelf.
     await js(`document.querySelector("main").outerHTML = '<main></main>';
-        const results = '<section style="display:flex;gap:12px">' +
+        history.replaceState({}, "", "/search/q");
+        const results = '<div data-testid="carousel-scroller" role="presentation"><div role="presentation">' +
+            '<div role="listbox"><div role="option" tabindex="0" id="filter">All</div></div></div></div>' +
+            '<section style="display:flex;gap:12px">' +
             ['album','playlist'].map((kind,i) =>
               '<div data-encore-id="card" style="width:160px;padding:8px">' +
               '<img alt="" style="display:block;width:144px;height:144px;background:teal">' +
@@ -316,7 +319,14 @@ app.whenReady().then(async () => {
                 '<a href="/artist/1">Artist</a></div>';
         };
         window.addEventListener("popstate", () => { resultArea.innerHTML = results; }, {once:true}); true`);
+    await js('document.querySelector("#filter").focus()');
+    assert.equal(await isolated('window.visusMusicMove(document.activeElement, "ArrowDown")'), false);
+    await js('document.querySelector("#filter").blur()');
     assert.equal(await enter("Search"), "query");
+    await js('document.querySelector("form").insertAdjacentHTML("beforeend", ' +
+        '"<div id=suggestions role=listbox><div role=option>Suggestion</div></div>")');
+    assert.equal(await isolated('window.visusMusicMove(document.activeElement, "ArrowDown")'), false);
+    await js('document.querySelector("#suggestions").remove()');
     page.debugger.attach();
     await browserKey("Enter", 13, "query");
     assert(await searchBoard());

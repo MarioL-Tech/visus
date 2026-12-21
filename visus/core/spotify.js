@@ -167,8 +167,12 @@
                 [...document.querySelectorAll('dialog[open],[aria-modal=true],[role=dialog],[role=menu],[role=listbox]')]
                     .some(el => {
                         if (!usable(el)) return false;
-                        // A docked library list is not a popup over the playlist.
-                        return !el.matches('#Desktop_LeftSidebar_Id [role=listbox]') ||
+                        // Spotify uses listbox for the inline search filters
+                        // too. Keep suggestions and focused filters native.
+                        const inlineFilters = /^\/search(?:\/|$)/.test(location.pathname) &&
+                            el.matches('#main main [data-testid="carousel-scroller"] [role=listbox]') &&
+                            el.querySelector(':scope > [role=option]');
+                        return (!inlineFilters && !el.matches('#Desktop_LeftSidebar_Id [role=listbox]')) ||
                             el.matches('[popover],[aria-modal=true],:focus-within') ||
                             ['absolute', 'fixed'].includes(getComputedStyle(el).position);
                     });
