@@ -174,7 +174,8 @@ async function sendActions() {
     }
     if (action === 'volume.control') renderState({ volume: reply.result });
     else renderState(reply.result);
-    message(action === 'power' || reply.result.confirmPower ? 'Confirm with F12 on the TV keyboard.' : 'Connected');
+    if (action === 'power' || reply.result.confirmPower) message('Confirm with F12 on the TV keyboard.');
+    else message(reply.result.seekHint || 'Connected');
     onSuccess?.();
   }
   busy = false;

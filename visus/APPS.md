@@ -370,6 +370,13 @@ press OK. Use YouTube's own keyboard, then highlight Search and press
 OK. In the guest check, Back from results restored the query and a
 second Back returned to YouTube Home. The remote Home key exits the app.
 
+To seek in YouTube TV, pause the video. With Play highlighted, press
+**Up** to focus the timeline, **Left/Right** to preview and **OK** to
+resume at that position. Chrome can advertise seeking yet pause instead
+of applying a ten-second jump. Visus omits those two Quick settings
+entries for YouTube. Phone and receiver seek commands show a reminder
+instead of changing playback or pressing OK on an unknown control.
+
 Run `python3 -B tests/visus-browser.py --youtube` with the browser test
 dependencies, KWin, Hyprland, xkbcli and grim. A local page replaces
 YouTube in a temporary Chrome profile. The test checks the TV user

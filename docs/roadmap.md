@@ -1052,7 +1052,7 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Prime Video | Separate included titles from rentals and purchases. Test detail pages, season selectors and X-Ray. Never automate a purchase. |
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
-| [ ] YouTube | Check account pairing, queue, playback and relaunch on the NUC. Keep the native TV layout. |
+| [ ] YouTube | Guest playback and relaunch checked on the NUC. Verify the seek hint after updating. Account pairing and queue remain untested. |
 | [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the NUC. A historical profile upgrade remains untested. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
@@ -1105,8 +1105,19 @@ guest session remained, but the picture shifted right on Sway. A local
 color test reproduced a 487-pixel left gap at 1920×1080 despite a
 fullscreen window. It did not reproduce under nested Hyprland at
 1280×720. The offline `tests/visus-browser.py --youtube` check covers
-both picture edges and simulated receiver keys under Hyprland. Verify
-the physical display before changing kiosk placement.
+both picture edges and simulated receiver keys under Hyprland.
+
+On the NUC, two separate Chrome launches filled 1920×1080 at (0, 0)
+without the left gap. Guest keyboard search for "cad" found videos.
+The second result played after a preroll. Pause held at 37.478 s;
+resume advanced playback. Back restored the second result. Volume was
+zero, so this was not an audio check.
+
+Chrome reported CanSeek, but the ten-second commands did not move the
+paused clock and Forward paused a playing video twice. From Play, Up
+focused YouTube's timeline, Right opened previews and OK resumed at the
+new position. Use [the native timeline](../visus/APPS.md) rather than
+trying to automate an OK press.
 
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring

@@ -50,8 +50,9 @@ class Handset:
                     tab, ("Close browser", "home")]
         elif self.core.media.active:
             web = self.core.media.active in CLIENTS and self.core.media.active not in ("youtube", "jellyfin")
-            choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop"),
-                        ("−10 seconds", "rewind"), ("+10 seconds", "forward")]
+            choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop")]
+            if self.core.media.active != "youtube":
+                choices += [("−10 seconds", "rewind"), ("+10 seconds", "forward")]
         elif self.core.media.spotify_pid:
             choices += [("Play / pause Spotify", "playpause"), ("Close Spotify", "stop")]
         if not self.core.media.active:

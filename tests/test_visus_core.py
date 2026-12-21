@@ -592,6 +592,30 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.launch", {"id": "spotify"}, True)
             self.assertIsNotNone(self.core.media.apps.navigation)
 
+    async def test_youtube_seek_uses_native_timeline(self):
+        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
+                side_effect=self.fake_client), patch("media.run", new_callable=AsyncMock) as run:
+            await self.core.handle("app.launch", {"id": "youtube"}, False)
+            for command in ("forward", "rewind"):
+                result = await self.core.handle("media.control", {"command": command}, False)
+                self.assertIn("timeline", result["seekHint"])
+                await self.core.handle("handset.press", {"button": command}, True)
+                self.assertEqual(self.core.overlay("status", {})["overlay"]["text"], result["seekHint"])
+            run.assert_not_awaited()
+            await self.core.handle("handset.press", {"button": "playpause"}, True)
+            run.assert_awaited_once_with("playerctl", "play-pause")
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            self.assertIn("playpause", self.core.handset.buttons)
+            self.assertNotIn("rewind", self.core.handset.buttons)
+            self.assertNotIn("forward", self.core.handset.buttons)
+            await self.core.handle("app.home", {}, True)
+            await self.core.handle("app.launch", {"id": "jellyfin"}, False)
+            await self.core.handle("media.control", {"command": "forward"}, False)
+            run.assert_awaited_with("playerctl", "position", "10+")
+            await self.core.handle("handset.press", {"button": "menu"}, True)
+            self.assertIn("forward", self.core.handset.buttons)
+            self.assertIn("rewind", self.core.handset.buttons)
+
     async def test_spotify_home_resume_stop_and_switch(self):
         async def launch(app):
             await self.core.handle("app.launch", {"id": app}, False)

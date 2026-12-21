@@ -49,6 +49,8 @@ async function serve(request) {
     const body = calls.at(-1)[2];
     if (body.action === 'remote.state') return Response.json({ active: 'joyn', volume: { percent: 63, muted: false } });
     if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
+    if (body.action === 'media.control' && ['forward', 'rewind'].includes(body.data.command))
+      return Response.json({ active: 'youtube', seekHint: 'YouTube: Pause · ↑ timeline · ← / → · OK' });
     return Response.json({});
   }
   const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -102,6 +104,8 @@ async function run() {
     for (const command of commands) {
       await click(`[data-${kind}=${command}]`);
       await expect(kind + '.control', { command });
+      if (['forward', 'rewind'].includes(command))
+        assert.match(await js('$("#status").textContent'), /timeline/);
       if (command === 'mute') assert.equal(await js('$("[data-volume=mute]").textContent'), 'Unmute');
     }
   }

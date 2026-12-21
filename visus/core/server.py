@@ -246,6 +246,12 @@ class Core:
                 await self.media.play(data)
                 self.notify("media", self.media.title)
             elif action == "media.control":
+                # Chrome advertises seeking, but YouTube TV can pause instead.
+                # Only the viewer knows whether the timeline has focus.
+                if self.media.active == "youtube" and data["command"] in ("rewind", "forward"):
+                    hint = "YouTube: Pause · ↑ timeline · ← / → · OK"
+                    self.notify("media", hint)
+                    return {"active": "youtube", "seekHint": hint}
                 await self.media.control(data["command"])
             elif action == "media.status":
                 return {"active": self.media.active, "title": self.media.title if self.media.active == "mpv" else ""}
