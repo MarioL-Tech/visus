@@ -1053,7 +1053,7 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
 | [ ] YouTube | Check account pairing, queue, playback and relaunch on the NUC. Keep the native TV layout. |
-| [ ] Jellyfin | Repeat the [navigation check](../visus/APPS.md) with a known older Desktop-layout profile. Verify subtitle rendering. |
+| [ ] Jellyfin | [Saved Desktop preference and subtitle regression](../tests/visus-jellyfin.py) on a disposable server. Still check a historical profile and subtitle rendering on the NUC. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
 
@@ -1077,12 +1077,19 @@ viewer confirmed audible sound when replaying the same clip. Keep
 the [sink priority](../visus/SYSTEM.md) separate from card profile selection.
 
 A separate disposable Jellyfin 10.11.11 server and Desktop 2.0.0 profile
-also passed sign-in, library navigation and relaunch. Headless rendering
+passed sign-in, recovery from a seeded Desktop layout, library navigation,
+poster restoration and relaunch. This reproduces the saved preference,
+not an upgrade of an old client database. The optional `--video` test checks a forced SubRip
+cue appearing and clearing over a generated blue 1080p movie, then checks
+navigation again after Home and relaunch. Headless rendering
 was sensitive to the test environment: the Qt Quick software backend
 lacked an mpv render context, and some scaled 360p samples showed
-artifacts with both hardware and software decoding. A 1080p software
-decode test rendered correctly. Do not infer a NUC decoder fault from
-these headless results.
+artifacts with both hardware and software decoding. Some 1080p software
+runs showed the expected blue picture and others showed subtitles over
+black instead. The rendering check rejects black frames. Both final
+headless video runs failed that check. Some earlier runs also lost poster
+focus after playback. The navigation-only runs passed in both trees.
+Do not infer a NUC decoder fault from these headless results.
 
 Chrome 150.0.7871.100 in a disposable Sway session opened the YouTube
 TV guest interface. Its native keyboard found results for "cad".

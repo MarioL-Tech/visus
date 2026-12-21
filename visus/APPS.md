@@ -376,6 +376,27 @@ YouTube in a temporary Chrome profile. The test checks the TV user
 agent, left and right picture edges, native Right/OK/Back and Home
 over two launches. It does not pair an account or test online playback.
 
+## Jellyfin regression
+
+Run `python3 -B tests/visus-jellyfin.py` as a regular user with Python
+3.11+, aiohttp, unshare (user and network namespaces), ip, dbus-daemon,
+headless Sway, wtype, grim, Mesa software OpenGL, FFmpeg with libx264,
+Jellyfin Server/Web 10.11.11 and **Visus's patched Jellyfin Desktop
+2.0.0** on PATH. Use the Desktop path from the built system's
+`etc/systemd/user/visus-core.service`, not stock Jellyfin Desktop.
+
+The test starts a private server and Qt inspection port on isolated
+loopback, creates two libraries and signs in with a disposable account.
+It seeds the saved Desktop preference, then uses Wayland keys to check
+TV layout recovery, library and poster focus, details, Back and relaunch.
+Add `--video` to check an embedded forced SubRip cue appearing and
+clearing against generated blue video. This separate rendering check
+fails if the picture is black even when the subtitle itself is visible.
+Headless software rendering can exhibit that failure on its own.
+This tests neither a historical client database nor the TV's decoder,
+speaker output or subtitle settings. Never enable the inspection port
+on the TV or point the fixture at a personal profile.
+
 ## Setup and sign-in
 
 - Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://192.168.1.10:8096`. Press Down in the address field to open the TV keyboard. Choose the scheme and type the address with arrows and OK. Shift toggles capitals. Back discards the keyboard draft. Done returns to the editor for review. Saving is a separate action and keeps the existing local confirmation requirement. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.
