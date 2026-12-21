@@ -16,7 +16,8 @@ from aiohttp import web
 from visus_wayland import DASHBOARD, run
 
 RETURN = sys.argv[1:] == ["--spotify-return"]
-HYPRLAND = RETURN or sys.argv[1:] == ["--hyprland-signin"]
+YOUTUBE = sys.argv[1:] == ["--youtube"]
+HYPRLAND = RETURN or YOUTUBE or sys.argv[1:] == ["--hyprland-signin"]
 CORE = DASHBOARD.parent / "core"
 sys.path.insert(0, str(CORE))
 from server import Core
@@ -240,6 +241,50 @@ async def start_hyprland(tv, script):
     assert instance.poll() is None
     errors = subprocess.check_output(["hyprctl", "-j", "configerrors"], env=tv.env, timeout=5)
     assert not any(json.loads(errors)), errors
+
+
+async def youtube_relaunch(tv, core):
+    """A fullscreen window can still contain an offset Chrome surface."""
+    page = tv.root / "youtube.html"
+    page.write_text("""<style>html { background: linear-gradient(to right, #ff00ff 50%, #00ffff 50%) }</style>
+<script>
+if (navigator.userAgent.includes("SMART-TV")) document.title = "ready";
+onkeydown = event => document.title = event.key;
+</script>""")
+    apps = core.media.apps
+    receiver, tap = attach_receiver(tv)
+
+    def focused(title):
+        win = json.loads(subprocess.check_output(["hyprctl", "-j", "activewindow"], env=tv.env))
+        return win.get("pid") == apps.process.pid and win.get("title") == title
+
+    def fills_screen():
+        frame = subprocess.check_output(["grim", "-t", "ppm", "-"], env=tv.env)
+        _, size, _, pixels = frame.split(b"\n", 3)
+        width, height = map(int, size.split())
+        for x, color in ((12, "ff00ff"), (width - 13, "00ffff")):
+            # Avoid the compositor's top-right status overlay.
+            for y in (height // 4, 3 * height // 4):
+                offset = 3 * (y * width + x)
+                if pixels[offset:offset+3] != bytes.fromhex(color):
+                    return False
+        return True
+
+    with receiver:
+        for _ in range(2):
+            await core.handle("app.launch", {"id": "youtube"}, True)
+            async with asyncio.timeout(16):
+                while not focused("ready"):
+                    await asyncio.sleep(.15)
+            assert apps.navigation is None
+            await tv.wait_for(fills_screen)
+            for code, key in ((106, "ArrowRight"), (353, "Enter"), (158, "Escape")):
+                await tap(code)
+                await tv.wait_for(lambda: focused(key))
+            assert fills_screen()
+            await tap(172)  # Home
+            await tv.wait_for(lambda: not apps.active)
+    print("YouTube kiosk edges, native Right/OK/Back, Home and relaunch passed")
 
 
 async def signin_back(tv, core, marker):
@@ -561,6 +606,8 @@ if os.path.exists(os.path.join(os.environ["HOME"], "fixture-origin")):
         args[-1] = origin + "/signin"
     elif args[-1] != "--app=" + origin + "/":
         sys.exit(1)
+elif {YOUTUBE!r} and args[-1] == "--app=https://www.youtube.com/tv":
+    args[-1] = "--app=" + {(tv.root / "youtube.html").as_uri()!r}
 elif args[-1] in ("https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F", "https://www.primevideo.com/"):
     args[-1] = {page.as_uri()!r}
 elif args[-1] == {(CORE / "browser.html").as_uri()!r}:
@@ -592,6 +639,9 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             marker.write_text("unchanged")
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
             await tv.wait_for(lambda: bool(core.subscribers))
+            if YOUTUBE:
+                await youtube_relaunch(tv, core)
+                return
             if RETURN:
                 await spotify_return(tv, core)
                 return

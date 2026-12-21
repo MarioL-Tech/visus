@@ -364,6 +364,18 @@ Test playback, ad transitions and account restrictions with a real session.
 
 YouTube opens https://www.youtube.com/tv with a SMART-TV user agent in the YouTube profile only. Desktop Chrome otherwise redirects to the regular site. This is the TV layout of YouTube, not the YouTube TV subscription service. Choose guest or pair your account, then use Search and the on-screen keyboard with arrows and OK. Recheck the user agent when upgrading Chrome; this interface depends on YouTube continuing to support it.
 
+For a fresh YouTube TV profile, open **More options → Watch as guest**
+if offered. On the signed-out Home screen, move Up to Search and
+press OK. Use YouTube's own keyboard, then highlight Search and press
+OK. In the guest check, Back from results restored the query and a
+second Back returned to YouTube Home. The remote Home key exits the app.
+
+Run `python3 -B tests/visus-browser.py --youtube` with the browser test
+dependencies, KWin, Hyprland, xkbcli and grim. A local page replaces
+YouTube in a temporary Chrome profile. The test checks the TV user
+agent, left and right picture edges, native Right/OK/Back and Home
+over two launches. It does not pair an account or test online playback.
+
 ## Setup and sign-in
 
 - Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://192.168.1.10:8096`. Press Down in the address field to open the TV keyboard. Choose the scheme and type the address with arrows and OK. Shift toggles capitals. Back discards the keyboard draft. Done returns to the editor for review. Saving is a separate action and keeps the existing local confirmation requirement. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.

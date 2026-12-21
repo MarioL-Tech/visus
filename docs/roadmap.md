@@ -1052,10 +1052,21 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Prime Video | Separate included titles from rentals and purchases. Test detail pages, season selectors and X-Ray. Never automate a purchase. |
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
-| [ ] YouTube | Retest the TV layout with account pairing, guest mode, search keyboard, queue and Back after Chrome changes. |
+| [ ] YouTube | Check account pairing, queue, playback and relaunch on the NUC. Keep the native TV layout. |
 | [ ] Jellyfin | Keep the working native TV layout. Add a repeatable signed-in regression for library → title → details → Back, including an old desktop profile. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
+
+Chrome 150.0.7871.100 in a disposable Sway session opened the YouTube
+TV guest interface. Its native keyboard found results for "cad".
+Right, Down to Shorts and Up restored the second result. Back restored
+the query, then returned to YouTube Home. After Home and relaunch the
+guest session remained, but the picture shifted right on Sway. A local
+color test reproduced a 487-pixel left gap at 1920×1080 despite a
+fullscreen window. It did not reproduce under nested Hyprland at
+1280×720. The offline `tests/visus-browser.py --youtube` check covers
+both picture edges and simulated receiver keys under Hyprland. Verify
+the physical display before changing kiosk placement.
 
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
