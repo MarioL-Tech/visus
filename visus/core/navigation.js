@@ -300,6 +300,15 @@
     // exploring a left-hand menu, without activating any of its links.
     function moveShelf({cards, targets}, current, key) {
         const horizontal = key === "ArrowRight" || key === "ArrowLeft";
+        // A wide search box otherwise drops into the middle of the row.
+        if (disney && key === "ArrowDown" && window.visusDisneySearch?.(current)) {
+            const bottom = current.getBoundingClientRect().bottom;
+            const first = cards.find(el => {
+                const r = el.getBoundingClientRect();
+                return r.top >= bottom && onPage(el) && hit(el, r);
+            });
+            if (first) return selectCard(first, 0);
+        }
         const row = sliderSelector && current.closest(sliderSelector);
         if ((prime || joyn) && row && horizontal && current.matches(handle)) {
             const right = current.matches(nextArrow);
@@ -470,6 +479,8 @@
         if (playerActive()) return;
 
         const vertical = catalog && !horizontal;
+        if (disney && vertical && current.matches('[aria-expanded=true]') &&
+                window.visusDisneySearch?.(current)) return;
         let origin = current.matches(controls) ? current.getBoundingClientRect() : null;
         const candidates = [];
         const modal = current.closest(dialogs) || modalOpen();

@@ -792,7 +792,7 @@ app.whenReady().then(async () => {
         </div>`, {headers: {"Content-Type": "text/html"}}));
     for (const host of Object.keys(fixtures)) {
         await win.loadURL("https://" + host + (host === "www.disneyplus.com" ? "/en-at" : "/"));
-        const providerScript = ["www.netflix.com", "www.primevideo.com"].includes(host)
+        const providerScript = ["www.netflix.com", "www.primevideo.com", "www.disneyplus.com"].includes(host)
             ? [consent, login, navigationScript].join("\n") : script;
         await page.executeJavaScriptInIsolatedWorld(42, [{code: providerScript}]);
         await key("ArrowDown", "one");
@@ -905,6 +905,45 @@ app.whenReady().then(async () => {
             assert(await js("!!window.hubOpened"));
             page.debugger.detach();
             console.log("Disney+ brand hubs, snapping rows, visible columns and explicit OK passed");
+            await js(`history.pushState({}, "", "/en-at/search");
+                document.body.innerHTML = '<input id="query" type="search" style="width:450px">' +
+                    '<div style="display:flex;margin-top:30px">' +
+                    [0,1,2].map(i => '<a id="hit'+i+'" href="/en-at/browse/entity-'+i+
+                        '" style="width:150px;height:80px">Title</a>').join("") + '</div>';
+                document.querySelector("#query").oninput = () => history.replaceState({}, "", "/search?q=test");
+                document.querySelector("#query").focus()`);
+            page.debugger.attach();
+            await typeKeys("query", "Enter");
+            assert(await searchBoard(), "Disney+ search keyboard missing");
+            await typeKeys("query", "Enter", "ArrowRight", "Enter", "Escape");
+            assert(!await searchBoard() && await js('document.activeElement.value === "qw"'));
+            await js('document.querySelector("#query").setAttribute("aria-expanded", "true")');
+            await key("ArrowDown", "query", false);
+            await js('document.querySelector("#query").removeAttribute("aria-expanded")');
+            await typeKeys("hit0", "ArrowDown");
+            await typeKeys("hit1", "ArrowRight");
+            await typeKeys("query", "ArrowUp");
+            await typeKeys("query", "Enter");
+            assert(await searchBoard());
+            await js('history.pushState({}, "", "/en-at/account")');
+            assert(!await searchBoard());
+            await typeKeys("query", "Enter");
+            assert(!await searchBoard() && !await board());
+            await js(`history.pushState({}, "", "/search");
+                document.querySelector("#query").inputMode = "numeric"`);
+            await typeKeys("query", "Enter");
+            assert(!await searchBoard());
+            await js(`document.body.innerHTML = '<input id="search-input" type="text">';
+                document.querySelector("input").focus()`);
+            await typeKeys("search-input", "Enter");
+            assert(await searchBoard());
+            await js('document.querySelector("input").maxLength = 1');
+            assert(!await searchBoard(), "A single-character PIN field must stay native");
+            await js('document.querySelector("input").type = "password"; document.querySelector("input").removeAttribute("maxlength")');
+            await typeKeys("search-input", "Enter");
+            assert(!await searchBoard() && !await board());
+            page.debugger.detach();
+            console.log("Disney+ catalog search, live routing, first result, return and account exclusions passed");
         } else if (host === "www.primevideo.com") {
             await key("ArrowDown", "other");
             await key("ArrowRight", "rental");

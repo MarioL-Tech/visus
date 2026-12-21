@@ -127,7 +127,7 @@ async def install_navigation(process, url):
         await request("Page.enable")
         consent = Path(__file__).with_name("consent.js").read_text()
         script = consent + "\n"
-        if spotify or url in (CLIENTS["netflix"][1], CLIENTS["prime"][1]):
+        if spotify or url in (CLIENTS["netflix"][1], CLIENTS["prime"][1], CLIENTS["disney"][1]):
             script += Path(__file__).with_name("login.js").read_text() + "\n"
         script += Path(__file__).with_name("navigation.js").read_text()
         if spotify:

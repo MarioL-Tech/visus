@@ -143,6 +143,13 @@ scrolls. Press OK to open the highlighted link. A brand link elsewhere
 on the page, such as in the footer, is not treated as a collection tile.
 Left/Right in a numeric PIN field stays under Disney's control.
 
+**Disney+ search:** On a recognized search page, focus the search box
+and press OK. Back or Done keeps the query without submitting it. Down
+from the box goes to the first visible poster in a recognized result
+grid rather than the poster nearest the middle of the box. Expanded
+suggestions keep their own Up/Down controls. Use Menu → Search keyboard
+if the site presents an unrecognized search field.
+
 **Joyn Austria:** Left/Right moves between live channels or on-demand
 titles. Up/Down follows the visible column across recognized rows.
 OK on a row arrow changes pages; OK on a channel or title opens Joyn's

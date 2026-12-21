@@ -1018,6 +1018,13 @@ rows, visible columns, skipping non-tile links, explicit OK and native
 PIN arrows. Verify the signed-in layout and profile controls on the TV;
 marketing buttons are not assumed to be playable titles.
 
+Disney+ guest requests for `/search` and `/en-at/search` returned a
+not-found page. The search keyboard and result navigation are based on
+fixtures, not observed signed-in markup. In the simulated grid, Down
+from a wide search box reached the first poster rather than the middle
+one, and Up returned to the query. Verify the signed-in route, field,
+suggestions and results before relying on this shortcut.
+
 Joyn Austria's guest homepage exposed live channel links with channel_id
 and direct series/film links. A guest Electron check used simulated arrows
 to move from the first live channel to the next, down to a title and back

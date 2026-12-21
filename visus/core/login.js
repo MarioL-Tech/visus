@@ -1,4 +1,4 @@
-// Spotify/Netflix search and sign-in, Prime search only. Edit in place: no copy of
+// Spotify/Netflix search and sign-in, Prime/Disney+ search only. Edit in place: no copy of
 // the field value, no logging, no messages to Core, no automatic submission.
 // Netflix can switch between login and catalog without reloading. Keep the
 // two keyboards' route checks, fields and focus handling independent.
@@ -6,16 +6,23 @@
     const search = mode === "search";
     const netflix = location.origin === "https://www.netflix.com";
     const prime = search && location.origin === "https://www.primevideo.com";
+    const disney = search && location.origin === "https://www.disneyplus.com";
     const spotifyOrigin = search ? "https://open.spotify.com" : "https://accounts.spotify.com";
-    if (window !== top || (!netflix && !prime && location.origin !== spotifyOrigin)) return;
-    const catalog = () => prime ? /^\/(?:search|storefront(?:\/[^/]+)?)?\/?$/.test(location.pathname)
-        : !netflix || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:browse|search)\/?$/i.test(location.pathname);
+    if (window !== top || (!netflix && !prime && !disney && location.origin !== spotifyOrigin)) return;
+    function catalog() {
+        const path = location.pathname;
+        if (disney) return /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?search\/?$/i.test(path);
+        if (prime) return /^\/(?:search|storefront(?:\/[^/]+)?)?\/?$/.test(path);
+        return !netflix || /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:browse|search)\/?$/i.test(path);
+    }
     const login = netflix
         ? () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)
         : () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login(?:\/|$)/i.test(location.pathname);
     // Catalog navigation must never handle arrows inside the keyboard.
     if (netflix && !search) window.visusLoginActive = login;
     const searchFields = prime ? 'input#pv-search-nav[type=search][name=phrase]'
+        : disney ? 'input:is([type=search],[role=searchbox],#search-input,[data-testid="search-input"])' +
+          ':is([type=search],[type=text],:not([type])):not([inputmode=numeric],[autocomplete=one-time-code],[maxlength="1"])'
         : netflix
         ? '.searchInput input[name=searchInput]:is([type=search],[type=text],:not([type]))' +
           ':not([inputmode=numeric],[autocomplete=one-time-code])'
@@ -47,6 +54,7 @@
             .some(visible);
 
     const firstField = () => [...document.querySelectorAll(fields)].find(visible);
+    if (disney) window.visusDisneySearch = el => el.matches(fields) && visible(el) && !blocked();
 
     // Only monitor CSS changes while typing. Catalog pages can change
     // thousands of classes without ever showing a login field.
@@ -127,7 +135,8 @@
         mount.append(host);
         promptChanges.observe(document.body, {subtree:true, attributes:true, childList:search,
             attributeFilter:["style","class","open","aria-modal","hidden","disabled","readonly","type",
-                "name","inputmode","autocomplete","role","aria-hidden","inert","action","method","target","form","id"]});
+                "name","inputmode","autocomplete","role","aria-hidden","inert","action","method","target","form","id",
+                "maxlength","data-testid"]});
         document.addEventListener("transitionend", checkPrompt, true);
         document.addEventListener("animationend", checkPrompt, true);
         draw();
@@ -155,7 +164,7 @@
         // Search is live: providers update the route while typing. Never
         // auto-focus an input, take over catalog keys or reset on URL changes.
         if (search) {
-            if (netflix || prime) window.navigation?.addEventListener("currententrychange", checkPrompt);
+            if (netflix || prime || disney) window.navigation?.addEventListener("currententrychange", checkPrompt);
             window.addEventListener("focusout", () => {
                 if (field) queueMicrotask(() => {
                     if (field && field !== document.activeElement) close();
