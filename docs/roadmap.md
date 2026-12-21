@@ -680,8 +680,11 @@ Test with the TV web player selected as Spotify's playback device.
   1920×1080 instead of shrinking Chrome to 960×1080. The widget and
   dock each returned to the same signed-in process without a split.
   Spotify accepted D-pad navigation after returning.
-- [ ] Repeat with the TV selected as the playback device. This layout
-  check used the fallback widget; Chrome had no local audio stream.
+- [x] Repeated with local playback on the NUC. Both the dock and
+  widget → Now Playing → Open Spotify returned to the same full-size
+  Chrome process. Home and Chrome each measured 1920×1080 while
+  parked. Playback position advanced and PipeWire reported a running
+  Chrome stream in Now Playing and after returning.
 - [ ] Check an ad transition and queue continuity. Confirm by listening
   as well: playback position alone cannot rule out audio gaps.
 - [x] On the signed-in NUC, Right from a playlist track reached Now Playing
