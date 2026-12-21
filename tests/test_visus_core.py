@@ -504,7 +504,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("signal=15", log.getvalue())
         self.assertNotIn("stop-requested", log.getvalue())
 
-    async def test_spotify_signin_ok_never_sends_enter_to_the_page(self):
+    async def test_spotify_signin_ok_activates_page_but_not_through_keyboard(self):
         async def press(button, local=True):
             await self.core.handle("handset.press", {"button": button}, local)
 
@@ -524,6 +524,9 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await press("enter")
             await press("ok")
+            send.assert_awaited_once_with("key", {"key": "Return"})
+            send.reset_mock()
+            await self.core.handle("handset.browser", {"key": "Right"}, True)
             self.assertEqual(self.core.handset.buttons, ["field"])
             with patch.object(self.core, "emit") as emit:
                 await press("ok")

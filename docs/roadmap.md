@@ -16,13 +16,11 @@ of test fixtures and screenshots.
 ## Reported regressions
 
 - [ ] **Current priority: restore the display/on-screen keyboard.** Mario
-  reports Chrome opens in **Sign in with Chrome** and disappears on
-  the first remote press.
-  Treat this as blocking the same Spotify Google sign-in keyboard task:
-  make the dedicated Chrome window stay open first, then ensure its keyboard
-  is usable. Use a legitimate TV-local keyboard path without
-  injecting page scripts into Google, changing provider checks or
-  submitting on OK. Separately record (do not work on yet) that the Spotify
+  confirmed Chrome no longer closes on the first press after the Hyprland
+  fix. OK opened the keyboard even on Continue with Google. Mario chose
+  OK for activation (Enter), Right for the keyboard, Up/Down for focus
+  and Back for dismissal. Done must not submit. Do not inject page scripts
+  into Google or change provider checks. Separately record that the Spotify
   search-bar keyboard also fails. Keep this one task focused: reproduce the
   Google keyboard issue, add a focused test, validate and record remaining
   device checks.
@@ -159,12 +157,17 @@ of test fixtures and screenshots.
     passed before a deliberate Escape. The offline NUC build passed.
     Packaged Lua and handset code matched the sources and the Core unit
     selected the same Hyprland, Chrome and wtype builds used in the test.
-  - **Remaining TV check after authorized activation.** Verify the new
-    Lua is loaded and press Down once on the empty sign-in page. Observe
-    whether focus moves and Chrome stays open. If it still exits, record
-    only the first physical control and the matching PID's lifecycle
-    lines. No credentials, raw keyboard capture or page contents needed.
-    Real G20S behavior on this change and Google acceptance remain open.
+  - **TV check on f4f52ac.** After reboot the running compositor reported
+    resolve_binds_by_sym enabled. Mario confirmed Chrome stayed open.
+  - **Current Spotify Chrome controls.** OK activates the focused control
+    and can submit a form. Right opens the masked keyboard. While the
+    keyboard or menu has focus, OK stays inside that panel. Done inserts
+    text without submitting. The 50 app, Core and overlay tests and offline
+    NUC build passed. Packaged Core and Settings files matched the sources.
+    Nested Hyprland in both repositories and the NixOS Sway browser
+    test passed with disposable Chrome profiles. OK on a dummy Next button
+    opened the next page. Right opened the keyboard, Back dismissed it
+    and Done inserted dummy text without submitting. No real sign-in.
   - **20 December 2026 · Google step, local keyboard fix.** Mario
     confirmed Spotify's own keyboard appears. Its page adapter stops
     at the Google boundary. For Google, stop Spotify and use **Settings →
@@ -172,7 +175,7 @@ of test fixtures and screenshots.
     uses the existing profile and the masked TV overlay. No page scripts,
     debugging, cookies copied, identity changes or security exceptions.
     The managed player still has no Google keyboard. Search is deferred.
-  - **Controls.** In this session G20S OK in D-pad mode or Right opens
+  - **Previous controls (superseded).** In this session G20S OK in D-pad mode or Right opened
     the keyboard. OK selects a key, Back discards and Done inserts without
     Enter. Overlay OK is a private event tied to the current panel ID.
     For Continue with Google or Next, check focus and explicitly choose
@@ -189,9 +192,9 @@ of test fixtures and screenshots.
     suites, including denied phone input and a changed window. Offline
     NUC build passed. Packaged Core and dashboard changes matched source.
   - **Pending TV check after authorized activation.** Verify the Spotify
-    address, focus Continue with Google and use Menu → Send Enter.
+    address, focus Continue with Google and press OK.
     At `https://accounts.google.com` focus the empty field and check
-    OK → Back → OK without entering credentials. Stop on any warning.
+    Right → Back → Right without entering credentials. Stop on any warning.
     Physical G20S, Hyprland focus, real Google acceptance and account
     challenges remain unverified. See [the TV instructions](../visus/APPS.md#spotify-with-google).
   - **20 December 2026 · Display check, unresolved.** Traced Menu →

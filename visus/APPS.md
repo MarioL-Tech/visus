@@ -164,17 +164,17 @@ shared device.
    again with a fresh press. Local F12 remains available. Without phone
    control, use OK as before. Leave Fresh profile alone.
 3. Check that the address bar shows `https://accounts.spotify.com`.
-   Use Down and Up to focus **Continue with Google**. Choose **Menu →
-   Send Enter** (Menu, Down, OK) to activate it. This action can submit a
-   form. Check the focus first. Menu → Toggle pointer enables the air mouse.
+   Use Down and Up to focus **Continue with Google**. Press **OK** to
+   activate it. OK sends Enter and can submit a form, so check focus
+   first. Menu → Toggle pointer enables the air mouse.
    Left goes to the previous page. Back from the page or Home closes
    sign-in and keeps the Spotify profile.
 4. Check for `https://accounts.google.com` and focus the intended field.
-   In this session **G20S OK** in D-pad mode or **Right** opens the masked
-   TV keyboard, even on a button. Visus cannot see which control is focused.
+   Press **Right** to open the masked TV keyboard.
+   Visus cannot see which control is focused.
    Select keys with the arrows and OK. **Done** inserts the draft without
    Enter. **Back** discards it. People nearby can see the keys you select.
-   Check the address and focus again before using **Menu → Send Enter**
+   Check the address and focus again before pressing **OK** on Next
    to continue. A physical keyboard's Enter retains its native behavior.
    Stop at any security warning or unexpected account creation prompt.
    Never use the Visus search keyboard for secrets.

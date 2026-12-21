@@ -226,7 +226,7 @@ FocusScope {
                   view.spotify && view.state.active === "spotify" ?
                       "Spotify is open. Go Home, then Menu → Close Spotify. Return here for Sign in with Chrome or Open original." :
                   view.spotify && view.choices[view.choice] === "signin" ?
-                      "Check the address and field. Up/Down moves focus. OK opens the keyboard. Menu → Send Enter activates a button. Home exits. Google may stay signed in on this TV." :
+                      "Check the address and field. Up/Down moves focus. OK activates or submits. Right opens the keyboard. Home exits. Google may stay signed in on this TV." :
                   view.choices[view.choice] === "signin" ?
                       "Choose Sign in on the official site. Check the address and focused field before typing. Up/Down moves focus. Right opens the masked keyboard. After login, press Home and reopen the app." :
                   view.spotify && view.choices[view.choice] === "original" ?

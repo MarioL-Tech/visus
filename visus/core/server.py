@@ -224,7 +224,7 @@ class Core:
                 await self.finish_spotify_startup()
             if action in ("app.spotifySignIn", "app.chromeSignIn"):
                 self.overlay("show", {"type": "system", "duration": 8000, "title": CLIENTS[self.last_active][0] + " sign-in",
-                    "text": ("↑ ↓ Focus · OK or → Keyboard · Menu → Send Enter to activate · Home exits"
+                    "text": ("↑ ↓ Focus · OK Activate · → Keyboard · Back or Home Exit"
                              if self.last_active == "spotify" else
                              "↑ ↓ Focus · → Keyboard · OK Activate · ← History · Menu Controls · Back or Home Exit")})
             elif action == "app.launch" and self.last_active and self.last_active != "browser":

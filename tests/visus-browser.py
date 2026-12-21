@@ -138,7 +138,7 @@ async def first_input(tv, core, keys, title, marker):
             assert title("first") and focused() == proc.pid
             await tap(code)
             assert apps._first_control, ("no control reached Core", code)
-            if code in (ok, right):
+            if code == right:
                 await tv.wait_for(lambda: keyboard_visible(tv))
                 assert core.handset.buttons == ["field"] and core.overlays.current
                 await tap(back)
@@ -261,7 +261,7 @@ async def signin_back(tv, core, marker):
                     assert focused("second"), ("Down lost Chrome", proc.returncode)
                     await tap(up)
                     assert focused("first")
-                    for opener, cancel in ((ok, back), (menu, escape), (right, escape), (menu, back)):
+                    for opener, cancel in ((right, back), (menu, escape), (right, escape), (menu, back)):
                         await tap(opener)
                         assert core.overlays.current and core.overlays.current["focus"]
                         assert (core.handset.buttons == ["field"]) == (opener != menu)
@@ -269,21 +269,26 @@ async def signin_back(tv, core, marker):
                         assert not core.overlays.current and focused("first")
                     routes = [call.args[1]["key"] for call in dispatch.await_args_list
                               if call.args[0] == "handset.browser"]
-                    assert routes == ["Down", "Up", "Right"], routes
+                    assert routes == ["Down", "Up", "Right", "Right"], routes
                     # Done inserts a dummy q via wtype after the panel has
                     # released focus and the Escape binding is active again.
-                    await tap(ok)
+                    await tap(right)
                     for key in (ok, down, down, down, right, right, right, right, right, ok):
                         await tap(key, .1)
                     await tv.wait_for(lambda: focused("inserted") and not core.overlays.current)
                 print("Hyprland Down/Up, panel dismissal and dummy insertion kept Chrome focused")
+                await tap(down)
+                await tap(down)
+                assert focused("button")
+                await tap(ok)
+                await tv.wait_for(lambda: focused("next-page"))
                 await tap(left)  # Alt+Left must release Alt before Escape.
             elif exit_key == back:
                 await tap(menu)
                 await core.handset.choose(dict(id=core.handset.menu_id, revision=1, component="buttons",
                                                value=core.handset.buttons.index("nextTab")))
             elif exit_key == home:
-                await tap(ok)
+                await tap(right)
                 assert core.overlays.current and core.handset.buttons == ["field"]
             assert apps.signing_in and proc.returncode is None
             await tap(exit_key)
@@ -412,20 +417,17 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
             assert title("inserted"), "masked dummy insertion"
             await keys("Down")
             assert title("button"), "focus button"
-            await keys("Menu")
-            assert core.handset.buttons[1] == "enter"
-            await keys("Down")
             await keys("XF86Select")
             assert title("next-page"), "explicit activation"
-            await keys("XF86Select")
-            assert not title("unexpected-submit"), "OK submitted the provider form"
+            await keys("Right")
+            assert not title("unexpected-submit"), "Right submitted the provider form"
             assert core.overlays.current and core.handset.buttons == ["field"]
             await tv.wait_for(lambda: keyboard_visible(tv))
             old_id = core.handset.menu_id
             await keys("XF86Select")
             await keys("XF86Back")
             assert title("next-page") and not core.overlays.current, "Back must discard"
-            await keys("XF86Select")
+            await keys("Right")
             await tv.wait_for(lambda: keyboard_visible(tv))
             core.emit("signin-ok", private=True, id=old_id)
             await keys("XF86Select")
@@ -458,7 +460,7 @@ os.execv({chrome!r}, [{chrome!r}, "--disable-background-networking",
                 "Spotify sign-in exited after focus", apps.process and apps.process.returncode)
             await keys("Down")
             assert title("second")
-            await keys("XF86Select")
+            await keys("Right")
             await tv.wait_for(lambda: keyboard_visible(tv))
             await keys("XF86Back")
             assert title("second") and not core.overlays.current

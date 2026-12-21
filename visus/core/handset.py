@@ -203,15 +203,24 @@ class Handset:
         apps = self.core.media.apps
         spotify_signin = apps.signing_in and apps.active == "spotify"
         if button == "ok" and spotify_signin:
-            # Chrome is opaque. Never guess whether OK would submit a form.
             # Route overlay OK by ID so a disappearing panel cannot leak Enter.
             layer = self.core.overlay("status", {})["overlay"]
             if layer and layer["focus"]:
                 if layer["id"] == self.menu_id and apps.process is self.menu_browser:
                     self.core.emit("signin-ok", private=True, id=layer["id"])
             else:
-                self.menu_browser = apps.process
-                await self.browser_action("field")
+                # On the page OK activates the focused control. Right opens
+                # the keyboard. Never forward a delayed OK to a new session.
+                process = apps.process
+                async with self.core.media.lock:
+                    if apps.process is not process or not apps.signing_in:
+                        return
+                    if not await self.chrome_window(process):
+                        apps.signin_event("focus-mismatch")
+                        raise ValueError("Chrome lost focus")
+                    layer = self.core.overlay("status", {})["overlay"]
+                    if apps.signing_in and not (layer and layer["focus"]):
+                        await input_event("key", {"key": "Return"})
         elif button == "menu":
             address = None
             if spotify_signin:
