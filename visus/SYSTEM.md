@@ -1,5 +1,16 @@
 # System settings
 
+From Home, open **Menu → Settings**. Back from the Settings grid remembers
+the highlighted category until the dashboard restarts. Returning only
+highlights a tile; it does not reopen a dialog. Leaving from Power resets
+the highlight to Display.
+
+**Menu → Smart Home** opens room and device navigation without launching a
+player. Close any open setup dialog first. **Menu → TV controls…** groups
+HDMI source, input, wake and standby. It starts on **Back to menu**.
+Back from that submenu returns to Quick settings; standby still needs
+separate confirmation. Mute and the volume-key target stay in Quick settings.
+
 `SystemSettings.qml` takes a `category` of `display`, `network` or `system`.
 The dashboard applies the following preferences from the Core snapshot and
 subsequent updates. Read them with `system.preferences` or `system.display`;
@@ -117,7 +128,8 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
 - `python3 -B tests/visus-prompts.py` checks the Jellyfin address editor
   and protected prompts, including Spotify Chrome authorization.
 - `python3 -B tests/visus-settings.py` checks Home Assistant address and
-  masked token entry, cancellation and separate approval.
+  masked token entry, cancellation and separate approval, then a synthetic
+  room and device, Dock return, Settings selection and TV submenu Back.
 - `python3 -B tests/visus-wifi.py` uses a fake wireless adapter and a
   dummy stdin consumer to check password entry and confirmation.
 

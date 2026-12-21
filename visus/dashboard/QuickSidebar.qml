@@ -13,6 +13,7 @@ Rectangle {
 
     readonly property bool confirming: buttons[0] === "cancel"
     readonly property var icons: ({
+        smart: "smart", menu: "back",
         scrollUp: "rewind", scrollDown: "forward", nextTab: "apps",
         field: "remote", enter: "forward", address: "browser",
         tab: "forward", backtab: "rewind", home: "home", settings: "settings", playpause: "play", stop: "stop", keyboard: "search",
@@ -48,7 +49,8 @@ Rectangle {
             Label {
                 x: 20; y: 2; width: parent.width - 104
                 text: drawer.confirming ? "TV standby?" :
-                      drawer.buttons[0] === "address" ? "Browser controls" : "Quick settings"
+                    drawer.buttons[0] === "menu" ? "TV controls" :
+                    drawer.buttons[0] === "address" ? "Browser controls" : "Quick settings"
                 font.pixelSize: Appearance.px(41); font.weight: Font.DemiBold
             }
             Label {

@@ -30,6 +30,8 @@ class Handset:
                 self.core.overlay("dismiss", {"id": self.menu_id, "revision": current["revision"]})
             return
         choices = [("Home", "home"), ("Settings", "settings")]
+        if not self.core.media.active:
+            choices.append(("Smart Home", "smart"))
         if self.core.media.apps.full_browser:
             fields = [("Type in focused field", "field"), ("Next field", "tab"), ("Previous field", "backtab")]
             scroll = [("Scroll down", "scrollDown"), ("Scroll up", "scrollUp")]
@@ -63,13 +65,14 @@ class Handset:
         if page_controls:
             choices += [("Next field", "tab"), ("Previous field", "backtab"), ("Toggle pointer", "pointer")]
         choices += [(target + " mute", "mute"), ("Volume keys: " + target, "target")]
-        choices += [("TV controls…", "television")] if page_controls or self.core.media.apps.full_browser else television
+        choices.append(("TV controls…", "television"))
         if hdmi:
-            choices = television
+            # A second OK must not switch inputs or wake the TV.
+            choices = [("Back to menu", "menu")] + television
         if confirm:
             choices = [("Cancel", "cancel"), ("Put TV in standby", "confirm")]
         result = self.core.overlays.handle("show", {
-            "type": "ui", "title": "TV standby?" if confirm else "Quick settings",
+            "type": "ui", "title": "TV standby?" if confirm else "TV controls" if hdmi else "Quick settings",
             "focus": True, "duration": 20000,
             "components": [{"kind": "grid", "id": "buttons",
                             "items": [label for label, _ in choices]}],
@@ -245,6 +248,9 @@ class Handset:
             self.menu(enter_window=address)
         elif button == "television":
             self.menu(hdmi=True)
+        elif button == "smart":
+            if not self.core.media.active and not self.core.prompt_active():
+                self.core.emit("smart-home", private=True)
         elif button in ("field", "address", "history", "scrollUp", "scrollDown", "nextTab"):
             await self.browser_action(button)
         elif button in ("tab", "backtab"):

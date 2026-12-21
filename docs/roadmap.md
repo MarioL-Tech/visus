@@ -902,9 +902,15 @@ opening Watch. A separate OK then opened Videos.
   tile. Music → Down → Quick launch → Up restored Music. Back from Apps
   restored the original Dock selection from both Disney+ and Settings.
   Both receiver tiles were reachable but not activated.
-- [ ] Test local playback, sharing, Smart Home and Settings without
-  a mouse on the NUC. Review volume and
-  power in quick settings without adding duplicate rows.
+- [x] Home Quick settings now has Smart Home alongside Settings. In
+  private Sway, a synthetic configured home started on All rooms and
+  waited for a separate OK before issuing a stub command. Settings
+  restored Audio after Back but not Power. The TV controls submenu
+  returned to Quick settings without sending an HDMI command.
+- [ ] Check the quick menu on the NUC, including the last row, returning
+  to the Dock and the selected Settings category. Test local playback,
+  sharing and Smart Home without a mouse. Do not send live device commands
+  as part of a navigation check.
 - [ ] Let the optional widget slot show Spotify, an incoming device or
   a pinned household note. Define priority, dismissal and privacy rules.
   Leave it empty when unused. Only show weather with a configured source.

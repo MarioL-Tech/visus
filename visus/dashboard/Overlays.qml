@@ -194,7 +194,13 @@ PanelWindow {
                 return
             }
             switch (event.key) {
-            case Qt.Key_Home: case Qt.Key_Backspace: case Qt.Key_Escape: case Qt.Key_Back: osd.dismiss(); break
+            case Qt.Key_Home: osd.dismiss(); break
+            case Qt.Key_Backspace: case Qt.Key_Escape: case Qt.Key_Back:
+                if (osd.handset[0] === "menu") {
+                    osd.selected = 0
+                    osd.activate(0)
+                } else osd.dismiss()
+                break
             case Qt.Key_Left: osd.move(-1, 0); break
             case Qt.Key_Right: osd.move(1, 0); break
             case Qt.Key_Up: osd.move(0, -1); break

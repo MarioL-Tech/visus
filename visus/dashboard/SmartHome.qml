@@ -14,6 +14,7 @@ FocusScope {
     property bool forgetting: false
     property int field: 0
     property int room: 0
+    property bool initialFocus: true
     property string selectedId: ""
     readonly property var rooms: ["All rooms", "Favorites"].concat(snapshot.entities.map(e => e.room).filter((r, i, a) => a.indexOf(r) === i))
     readonly property var entries: snapshot.entities.filter(e => room === 0 || (room === 1 ? e.favorite : e.room === rooms[room]))
@@ -39,6 +40,10 @@ FocusScope {
         const oldRoom = rooms[room]
         const oldActions = JSON.stringify(actions)
         snapshot = reply
+        // Configured TVs start on room selection rather than credentials.
+        // Later polls must not steal focus or open an action.
+        if (initialFocus && reply.url && !editing) list.currentIndex = 1
+        initialFocus = false
         if (room >= 2) room = Math.max(0, rooms.indexOf(oldRoom, 2))
         if (previous) {
             const index = entries.findIndex(e => e.entity_id === previous)
@@ -88,6 +93,7 @@ FocusScope {
         list.currentIndex = 1
     }
     function choose(index) {
+        initialFocus = false
         if (client.running && client.action !== "status") return
         notice = ""
         list.currentIndex = index
@@ -126,6 +132,7 @@ FocusScope {
         } else choose(list.currentIndex)
     }
     function key(event) {
+        initialFocus = false
         event.accepted = true
         const k = event.key
         if (k === Qt.Key_Home) { closed(true); return }
@@ -264,7 +271,7 @@ FocusScope {
         x: 95; y: 937; width: 1720; color: Appearance.accent
         visible: view.keyboardField < 0
         text: view.notice || (view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
-              view.device ? "↑ ↓   Action      Enter   Apply      Back   Devices" :
-              "↑ ↓   Navigate      ← →   Rooms      Enter   Select      Back   Return      Home   Dashboard")
+              view.device ? "↑ ↓   Action      OK   Apply      Back   Devices" :
+              "↑ ↓   Navigate      ← →   Rooms      OK   Select      Back   Return      Home   Dashboard")
     }
 }

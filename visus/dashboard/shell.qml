@@ -27,10 +27,11 @@ ShellRoot {
     property int dockIndex: 0
     property int preferredColumn: -1
     property int homeChoice: 0
+    property int settingsChoice: 0
     property int tabReturn: 0
     readonly property var dockEntries: shortcuts.concat([
         {title: "Apps", action: "apps"},
-        {title: "Smart Home", icon: "home", action: "smart"},
+        {title: "Smart Home", action: "smart"},
         {title: "Settings", action: "settings"}
     ])
     function chooseDock(index) {
@@ -260,6 +261,11 @@ ShellRoot {
             navigate("home")
             wireless.setSource("AppSettings.qml", { localKeyRequired, spotifyLogin: true })
         }
+        if (e.event === "smart-home" && !activeApp && !photo && !pendingPower && !wireless.item) {
+            if (saving) wakeSaver()
+            nowPlaying = false
+            wireless.setSource("SmartHome.qml", { localKeyRequired })
+        }
         if (e.event === "saver") {
             if (canSave) saving = true
             else message = "Start the screensaver from Home"
@@ -354,7 +360,7 @@ ShellRoot {
         returnPage = row === 1 && (page === "apps" || page === "settings") ? page : "home"
         row = 1
         page = destination
-        selected = 0
+        selected = destination === "settings" ? settingsChoice : 0
         clearPower()
         message = ""
     }
@@ -447,6 +453,9 @@ ShellRoot {
             return
         }
         const from = page
+        // Remember the category, never an action inside it or the power tile.
+        if (from === "settings" && row === 1)
+            settingsChoice = settingsTiles[selected]?.action === "power" ? 0 : selected
         const destination = from === "pick" ? "edit" : from === "edit" ? "apps" :
             from === "audio" ? "settings" : browsing || from === "power" ? returnPage : "home"
         navigate(destination)

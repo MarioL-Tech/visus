@@ -5,7 +5,14 @@ from visus_wayland import run
 
 REPLIES = """
 case "$1" in
-    ha.status) echo '{"entities":[],"url":""}'; exit 0 ;;
+    ha.status)
+        if [ -f configured ]; then
+            echo '{"url":"https://ha.invalid","message":"Connected","entities":[{"name":"Lamp","entity_id":"light.fixture","room":"Office","favorite":true,"available":true,"state":"off","actions":["turn_on"]}]}'
+        else
+            echo '{"entities":[],"url":""}'
+        fi
+        exit 0 ;;
+    ha.control) IFS= read -r line; echo "ha.control $line" >> calls; exit 0 ;;
     ha.configure)
         # Compare stdin in memory. Persist only the result, never the input.
         IFS= read -r line
@@ -38,6 +45,41 @@ async def settings(tv):
     await tv.wait_for(lambda: tv.calls.stat().st_size)
     assert tv.calls.read_text().strip() == "matched", "Expected one dummy payload on stdin only"
     print("Home Assistant address, masked token, cancel, Shift, Save guard and stdin passed")
+    tv.calls.write_text("")
+    await tv.keys("Escape")
+    (tv.calls.parent / "configured").touch()
+    await tv.event("snapshot", preferences=dict(prefs, homeLayout="dock"), active="")
+    await tv.event("navigate", page="home")
+    await tv.keys("Right")
+    await tv.event("smart-home")
+    # Configured: one Down from the room selector opens the first device.
+    await tv.keys("Down", "Return")
+    await asyncio.sleep(1.7)  # status refresh must not execute or reset actions
+    assert not tv.calls.read_text()
+    await tv.keys("Return")
+    await tv.expect("ha.control", {"entity_id": "light.fixture", "command": "turn_on"})
+    await tv.keys("Escape", "Return")
+    await tv.expect("app.launch", {"id": "youtube"})
+
+    await tv.event("navigate", page="settings")
+    await tv.keys("Right", "Return", "Escape", "Escape")  # Audio → Settings → Home
+    await tv.event("navigate", page="settings")
+    await tv.keys("Return", "Return")
+    await tv.expect("volume.control", {"command": "down"})
+    await tv.keys("Escape", "Down", "Down", "Right", "Escape")  # Leave from Power
+    await tv.event("navigate", page="settings")
+    await tv.keys("Return")
+    await tv.expect("system.display", {})
+    await tv.keys("Escape")
+
+    # Back on the HDMI submenu must choose its safe first row, not
+    # execute the highlighted TV command or dismiss the parent menu.
+    panel = dict(id="tv-menu", revision=1, type="ui", focus=True, remainingMs=20000,
+                 components=[dict(kind="grid", id="buttons", items=["Back to menu", "Use Visus HDMI"])])
+    await tv.event("overlay", layers=dict(overlay=panel, handset=["menu", "source"]))
+    await tv.keys("Down", "Escape")
+    await tv.expect("overlay.event", dict(id="tv-menu", revision=1, component="buttons", value=0))
+    print("Configured Smart Home, Dock return, Settings memory, Power reset and HDMI Back passed")
 
 
 run(settings, REPLIES)

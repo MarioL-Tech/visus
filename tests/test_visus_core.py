@@ -287,6 +287,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.core.handle("notification.show", {"type": "confirmation", "text": "Approve?"}, False)
         await self.core.handle("input.key", {"key": "Menu"}, False)
+        await self.menu_choice("TV controls…")
         await self.menu_choice("TV standby…")
         layer = self.core.overlay("status", {})["overlay"]
         ref = {"id": layer["id"], "revision": layer["revision"]}
@@ -767,6 +768,22 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.menu_choice("Toggle pointer")
             run.assert_awaited_once_with("hyprctl", "eval", "visusTogglePointer()")
 
+    async def test_quick_smart_home_only_navigates(self):
+        queue = asyncio.Queue()
+        self.core.subscribers[queue] = True
+        self.core.ha.handle = AsyncMock()
+        await self.core.handle("input.key", {"key": "Menu"}, False)
+        self.assertEqual(self.core.handset.buttons[:3], ["home", "settings", "smart"])
+        self.assertNotIn("standby", self.core.handset.buttons)
+        await self.menu_choice("Smart Home")
+        events = []
+        while not queue.empty():
+            events.append(queue.get_nowait())
+        self.assertIn({"event": "smart-home"}, events)
+        self.core.ha.handle.assert_not_awaited()
+        with self.assertRaises(ValueError):
+            await self.core.handle("handset.press", {"button": "smart"}, True)
+
     async def test_handset_menu_is_not_a_generic_overlay_action(self):
         cec = self.core.hardware["cec"] = AsyncMock()
         cec.handle.return_value = {"available": True, "requested": "standby"}
@@ -781,6 +798,11 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(layers["handset"]), len(layers["overlay"]["components"][0]["items"]))
         with self.assertRaises(ValueError):
             await self.core.handle("overlay.update", dict(id=menu_id, revision=1, patch={"title": "fake"}), False)
+        await self.menu_choice("TV controls…")
+        self.assertEqual(self.core.handset.buttons[0], "menu")
+        await self.menu_choice("Back to menu")
+        cec.handle.assert_not_awaited()
+        await self.menu_choice("TV controls…")
         event = await self.menu_choice("TV standby…")
         cec.handle.assert_not_awaited()
         with self.assertRaises(ValueError):
@@ -788,6 +810,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.menu_choice("Cancel")
         cec.handle.assert_not_awaited()
         await self.core.handle("handset.press", {"button": "menu"}, True)
+        await self.menu_choice("TV controls…")
         await self.menu_choice("TV standby…")
         await self.menu_choice("Put TV in standby")
         cec.handle.assert_awaited_once_with("standby", {})
@@ -816,6 +839,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.launch", {"id": "jellyfin"}, True)
             await self.core.handle("handset.press", {"button": "menu"}, True)
             self.assertNotIn("tab", self.core.handset.buttons)
+            self.assertNotIn("smart", self.core.handset.buttons)
 
     async def test_text_input_uses_utf8_stdin(self):
         with patch("media.asyncio.create_subprocess_exec") as spawn:

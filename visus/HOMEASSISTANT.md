@@ -1,5 +1,11 @@
 # Smart Home on Visus
 
+From Home, use **Menu → Smart Home** or the lightbulb on the Dock.
+A configured TV starts on **All rooms**. Press Up for server settings
+or Down to select a device. OK opens its actions; press OK separately
+to apply one. Back returns to devices, then to the dashboard. Without
+a configured server, the first selection is Home Assistant settings.
+
 No Home Assistant server runs on Visus. If you skip setup, Visus makes no Home Assistant requests.
 
 1. On the existing Home Assistant server, create a dedicated **non-admin** user. Review which devices, scripts and scenes that user can access. Scripts and scenes can trigger more consequential operations than their names suggest. Treat people with TV or paired remote access as trusted users of those controls.
