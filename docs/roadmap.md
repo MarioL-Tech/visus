@@ -661,19 +661,23 @@ what can be tested locally and what needs Mario's real-device validation.
 
 ## 1. Finish Spotify Free and background playback
 
-The local prototype adds a TV sidebar and shelf navigation to the official web player,
+Visus adds a TV sidebar and shelf navigation to the official web player,
 keeps Chrome alive on Home and reads playback metadata through MPRIS.
-The widget and idle flow were exercised with a local audio fixture. This
-does not establish that Spotify Free stays playing in a real session.
+Test with the TV web player selected as Spotify's playback device.
 
 - [x] Tested the Home widget without a local media session on the signed-in
   NUC. Home parked Spotify, Up selected the widget, Right skipped disabled
   play/pause, and OK on the title reopened the same Chrome process and page.
   Spotify Connect playback elsewhere does not verify TV audio.
-- [ ] **Test local playback.** Play a track through the TV web player,
-  press Home, browse Settings, wait through a track change and an ad, then
-  reopen Spotify. Confirm uninterrupted audio, the same queue and position,
-  one browser process and no repeat login.
+- [x] Tested local playback on the signed-in NUC. Playback time advanced
+  after Home, held steady during widget Pause, and advanced again after
+  Resume. Now Playing displayed artwork and progress. Chrome's audio
+  stream was running in Settings.
+- [x] Observed a natural track change on Home. The widget updated and
+  Now Playing showed the new artwork. Open Spotify restored the same
+  Chrome process and page with playback advancing on the new track.
+- [ ] Check an ad transition and queue continuity. Confirm by listening
+  as well: playback position alone cannot rule out audio gaps.
 - [x] On the signed-in NUC, Right from a playlist track reached Now Playing
   directly, Left restored the same row, and Back restored the original mix
   card. The music panel used about a quarter of the screen.
