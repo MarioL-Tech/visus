@@ -103,8 +103,12 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   `--idle` to wait for the real one-minute idle delay.
 - `python3 -B tests/visus-saver.py` adds grim and checks a private Wayland
   pointer, repeated and held keys, compositor wake commands and safe
-  activation after wake. `python3 -B tests/visus-music.py --idle` also
-  needs dbus-next and waits for the real one-minute saver delay.
+  activation after wake.
+- `python3 -B tests/visus-music.py` also needs dbus-next. A mock player
+  withdraws and restores playback controls in Now Playing. The test
+  checks the fallback artwork and that OK still opens Spotify rather
+  than skipping a track. Add `--idle` for the real one-minute saver delay.
+  This does not simulate Spotify's ad policy or verify audible playback.
 - `python3 -B tests/visus-prompts.py` checks the Jellyfin address editor
   and protected prompts, including Spotify Chrome authorization.
 - `python3 -B tests/visus-settings.py` checks Home Assistant address and

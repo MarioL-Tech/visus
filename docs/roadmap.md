@@ -685,8 +685,20 @@ Test with the TV web player selected as Spotify's playback device.
   Chrome process. Home and Chrome each measured 1920×1080 while
   parked. Playback position advanced and PipeWire reported a running
   Chrome stream in Now Playing and after returning.
-- [ ] Check an ad transition and queue continuity. Confirm by listening
-  as well: playback position alone cannot rule out audio gaps.
+- [x] Observed automatic progression in Now Playing on the NUC. At a
+  song boundary Chrome briefly reported Stopped with previous, next and
+  pause unavailable. On the next one-second sample the new song was
+  playing with controls restored. Artwork changed and focus moved to
+  Open Spotify. A second natural track change updated the artwork and
+  progress again. Neither transition showed an ad. A short Stopped
+  state is not evidence of an ad.
+- [x] In the offline [music test](../tests/visus-music.py), withdrawing
+  all transport controls while Next was selected left only Open Spotify.
+  The fallback headphones rendered without artwork, and restoring
+  controls did not redirect OK to a skip.
+- [ ] Observe a real ad break and return to music. Compare the next
+  track with Spotify's queue and check for audible gaps by listening;
+  MPRIS playback position alone cannot establish either.
 - [x] On the signed-in NUC, Right from a playlist track reached Now Playing
   directly, Left restored the same row, and Back restored the original mix
   card. The music panel used about a quarter of the screen.
