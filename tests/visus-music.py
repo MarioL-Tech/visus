@@ -124,8 +124,19 @@ async def music(tv):
     await expect("app.launch", {"id": "spotify"})
     await keys("Left", "Left", "Return")
     await expect("spotify.control", {"pid": 111, "command": "playpause"})
-    # Chrome advertised both skips during an actual Spotify ad. From
-    # Open, one step left must reach pause, never Next.
+    # Chrome advertised both skips during an actual Spotify ad. If one
+    # was selected, the transition itself must not send a command.
+    for direction in ("Right", "Left"):
+        await keys(direction)
+        controls[111](True, "Advertisement")
+        await keys("Return")
+        await expect("spotify.control", {"pid": 111, "command": "playpause"})
+        controls[111](True, "Resumed")
+        await keys(direction, "Return")
+        command = "next" if direction == "Right" else "previous"
+        await expect("spotify.control", {"pid": 111, "command": command})
+        await keys("Left" if direction == "Right" else "Right")
+    # From Open, one step left must reach pause, never Next.
     controls[111](True, "Advertisement")
     await keys("Right", "Right", "Left", "Return")
     await expect("spotify.control", {"pid": 111, "command": "playpause"})
