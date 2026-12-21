@@ -1053,7 +1053,7 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
 | [ ] YouTube | Check account pairing, queue, playback and relaunch on the NUC. Keep the native TV layout. |
-| [ ] Jellyfin | [Saved Desktop preference and subtitle regression](../tests/visus-jellyfin.py) on a disposable server. Still check a historical profile and subtitle rendering on the NUC. |
+| [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the NUC. A historical profile upgrade remains untested. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
 | [ ] Local video and music | Test long libraries, unsupported formats, resume, playback controls and audio handoff to/from Spotify. |
 
@@ -1065,6 +1065,12 @@ MPRIS held at 10.344 s across two paused samples and advanced to 12.346 s
 after resume. Back stopped playback and returned to details. A second
 Back restored the poster. Home left no active or background player.
 This did not verify sound or physical receiver key delivery.
+
+On the NUC, a later playback check showed two distinct English subtitle
+cues over moving video after a ten-second seek, with a clear interval
+between them. Back returned to details, then to the same highlighted
+second poster. Home closed the player. The existing subtitle selection
+and volume were left unchanged.
 
 In a second NUC check, paused forward and rewind moved MPRIS from
 5.713 s to 15.713 s and back to 5.712 s. Resume advanced playback.
