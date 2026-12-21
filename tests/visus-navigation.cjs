@@ -601,7 +601,8 @@ app.whenReady().then(async () => {
         </div>`, {headers: {"Content-Type": "text/html"}}));
     for (const host of Object.keys(fixtures)) {
         await win.loadURL("https://" + host + "/");
-        await page.executeJavaScriptInIsolatedWorld(42, [{code: script}]);
+        const providerScript = host === "www.netflix.com" ? [consent, login, navigationScript].join("\n") : script;
+        await page.executeJavaScriptInIsolatedWorld(42, [{code: providerScript}]);
         await key("ArrowDown", "one");
         await key("ArrowRight", "two");
         assert(await js('document.querySelector("#lane").scrollLeft > 0'));
@@ -631,6 +632,55 @@ app.whenReady().then(async () => {
         if (host === "www.netflix.com") {
             await js('document.querySelector("#language").focus()');
             await key("ArrowDown", "language", false);
+            await js(`document.body.innerHTML = '<div class="profiles-gate-container" style="display:flex;gap:12px">' +
+                '<a class="profile-link" id="adult" href="/browse">One</a>' +
+                '<button id="edit">Edit</button><a class="profile-link" id="kids" href="/browse">Two</a></div>' +
+                '<button id="manage">Manage profiles</button>';
+                document.querySelector("#adult").focus()`);
+            await key("ArrowRight", "kids");
+            await key("ArrowLeft", "adult");
+            await key("ArrowDown", "manage");
+            await js(`{
+                const shelf = n => '<div class="slider" style="display:flex;width:400px;margin-bottom:20px">' +
+                    '<span class="handle handlePrev" role="button" tabindex="0" id="prev'+n+'" style="width:40px">‹</span>' +
+                    '<div style="overflow:hidden;width:320px"><div class="sliderContent" style="display:flex;transition:transform .15s">' +
+                    [0,1,2,3].map(i => '<div class="title-card" style="flex:none;width:160px;height:96px">' +
+                        '<a style="display:block;height:96px" href="/watch/'+n+i+'" id="film'+n+i+'">Title</a></div>').join("") +
+                    '</div></div><span class="handle handleNext" role="button" tabindex="0" id="next'+n+'" style="width:40px">›</span></div>';
+                document.body.innerHTML = shelf(1) + shelf(2);
+                window.turns = 0;
+                document.querySelectorAll(".handle").forEach(handle => handle.onclick = () => {
+                    window.turns++;
+                    handle.closest(".slider").querySelector(".sliderContent").style.transform =
+                        handle.matches(".handleNext") ? "translateX(-320px)" : "none";
+                });
+                document.querySelector("#film10").focus();
+            }`);
+            page.focus();
+            page.debugger.attach();
+            await browserKey("ArrowRight", 39, "film11");
+            await browserKey("ArrowRight", 39, "next1");
+            assert.equal(await js("window.turns"), 0);
+            await browserKey("Enter", 13, "film12");
+            assert(await js(`(() => {
+                const repeat = new KeyboardEvent("keydown", {key:"Enter", repeat:true, bubbles:true, cancelable:true});
+                document.activeElement.dispatchEvent(repeat);
+                return repeat.defaultPrevented;
+            })()`), "Holding OK after paging must not start a film");
+            await browserKey("ArrowRight", 39, "film13");
+            await browserKey("ArrowDown", 40, "film21");
+            await browserKey("ArrowUp", 38, "film13");
+            await browserKey("ArrowLeft", 37, "film12");
+            await browserKey("ArrowLeft", 37, "prev1");
+            await browserKey("Enter", 13, "film11");
+            assert.equal(await js("window.turns"), 2);
+            await browserKey("ArrowRight", 39, "next1");
+            await browserKey("Enter", 13, "next1");
+            await js('document.querySelector("#film20").focus()');
+            await js('new Promise(resolve => setTimeout(resolve, 350))');
+            assert.equal(await js("document.activeElement.id"), "film20", "Respect a new provider focus");
+            page.debugger.detach();
+            console.log("Netflix profiles, explicit carousel paging and visible columns passed");
         } else if (host === "www.disneyplus.com") {
             await js('document.querySelector("#pin").focus()');
             await key("ArrowLeft", "pin", false);

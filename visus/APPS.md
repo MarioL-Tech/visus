@@ -92,6 +92,12 @@ known. Left from the first poster enters a visible left navigation menu
 when Visus recognizes its links. Up/Down stays in that menu and Right
 returns to the poster. OK activates the site's focused link.
 
+**Netflix:** On a recognized profile picker, Left/Right moves between
+profiles rather than edit buttons. On supported sliding rows, move to
+the side arrow and press OK once to change pages. Visus highlights the
+first visible poster going forward or the last going back. Press OK again
+to open it. Up/Down counts columns on the visible page of each row.
+
 If OK opens a detail view by adding a history entry in the same document,
 Back can return to the same poster, including after a short loading delay.
 A new key or pointer press cancels pending restoration. Full reloads,

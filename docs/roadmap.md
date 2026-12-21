@@ -855,6 +855,13 @@ All four offline catalogs also kept Right on the last poster beside an
 unrelated Search button. A repeated Back during a delayed redraw preserved
 the original poster. Check actual carousel controls and held Back on the NUC.
 
+The Netflix fixture adds profile links interleaved with edit controls and
+two independently translated title rows. It checks explicit OK to page in
+both directions, focus after the transition, held OK, visible-column
+navigation and respecting a new focus chosen by the provider. These are
+simulated layouts, not evidence that the signed-in site still uses these
+selectors or exposes keyboard-focusable carousel controls.
+
 - [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
   Check whether the provider exposes a usable left menu, whether Back
   reloads the document and whether the same poster remains highlighted.
