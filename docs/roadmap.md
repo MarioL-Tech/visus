@@ -831,10 +831,16 @@ Tested Now Playing with generated Chrome media in headless Sway at 1080p
 and 4K: local cover, progress, pause/resume, previous/next when supported,
 long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
 
-- [ ] Verify and document audio handoff. The prototype closes Spotify when
-  another streaming client or local playback starts. Decide whether to
-  pause and retain the queue instead. Never resume unexpectedly or mix
-  audio with a film or incoming stream.
+- [x] Implemented pause-and-retain [audio handoff](../visus/APPS.md).
+  In nested Hyprland a real Chrome playing a silent fixture paused before
+  a second Chrome opened. Home restored the original process and position.
+  An external Play request was re-paused. Local mpv exited naturally and
+  Spotify stayed paused. No provider account or real film was used.
+- [ ] On the NUC verify the queue and paused position across a streaming
+  app and local playback. Check Home, Stop, natural exit and explicit
+  resume. Listen for overlap, including when another device asks Spotify
+  to play; a reactive pause cannot prove silence. Incoming video still
+  requires explicitly stopping Spotify.
 
 ## 2. Simplify Home and finish the screensaver
 

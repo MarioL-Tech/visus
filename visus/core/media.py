@@ -70,6 +70,70 @@ async def input_event(name, data):
         raise ValueError()
 
 
+async def stop_watch(watch):
+    if watch.returncode is None:
+        try:
+            watch.terminate()
+        except ProcessLookupError:
+            pass
+    await watch.wait()
+
+
+async def confirm_pause(watch, player, state=None):
+    async with asyncio.timeout(3):
+        if state is None:
+            state = (await watch.stdout.readline()).strip()
+        if state == b"Playing":
+            await run("playerctl", "-p", player, "pause")
+            state = (await watch.stdout.readline()).strip()
+        if state != b"Paused":
+            raise RuntimeError("Spotify did not confirm pause")
+
+
+async def pause_spotify(pid):
+    """Subscribe before pausing and keep the same watch during the film."""
+    player = f"chromium.instance{pid}"
+    owner = await run("busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                      "org.freedesktop.DBus", "NameHasOwner", "s", "org.mpris.MediaPlayer2." + player)
+    if owner == "b false":
+        return None  # No local media session to retain.
+    if owner != "b true":
+        raise RuntimeError("Cannot identify Spotify")
+    watch = await asyncio.create_subprocess_exec(
+        "playerctl", "-p", player, "--follow", "status", stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+    try:
+        await confirm_pause(watch, player)
+    except BaseException:
+        await stop_watch(watch)
+        raise
+    return watch
+
+
+async def move_spotify(pid, *, hide):
+    # The dashboard is a layer. Two ordinary clients on its workspace
+    # would tile or compete for fullscreen. Move only our exact window.
+    destination = '"name:visus-music"' if hide else "hl.get_active_workspace().id"
+    expected = 'w.workspace.name == "visus-music" and not w.workspace.visible' if hide else (
+        "w.workspace.id == hl.get_active_workspace().id")
+    command = f"""
+        local w
+        for _, candidate in ipairs(hl.get_windows({{mapped=true}})) do
+            if candidate.pid == {pid} then
+                if w then error("Multiple windows") end
+                w = candidate
+            end
+        end
+        if not w then error("Missing player") end
+        hl.dispatch(hl.dsp.window.move({{window=w, workspace={destination}, follow=false}}))
+        if not w.workspace or not ({expected}) then
+            error("Player did not move")
+        end
+    """
+    if await run("hyprctl", "eval", command) != "ok":
+        raise RuntimeError("Cannot move Spotify")
+
+
 def resolve_file(folder, name):
     suffixes = FORMATS[folder]
     if not isinstance(name, str) or Path(name).name != name or name.startswith("."):
@@ -83,6 +147,9 @@ def resolve_file(folder, name):
 class Media:
     def __init__(self, runtime):
         self.apps = Apps()
+        self.held = None
+        self.guard = None
+        self.watch = None
         self.parked = False
         self.player = None
         self.title = ""
@@ -130,8 +197,88 @@ class Media:
         await asyncio.wait_for(process.wait(), 4)
         self.apps.signin_event("window-closed")
 
+    async def hold_music(self):
+        """Under media.lock, separate paused Spotify from the foreground client."""
+        if self.apps.active != "spotify" or self.apps.signing_in:
+            return
+        pid = self.apps.process.pid
+        watch = await pause_spotify(pid)
+        if not watch:
+            await self.apps.close()
+            self.parked = False
+            return
+        try:
+            await move_spotify(pid, hide=True)
+        except BaseException:
+            await stop_watch(watch)
+            raise
+        self.held, self.apps = self.apps, Apps()
+        self.watch = watch
+        self.guard = asyncio.create_task(self.guard_music(self.held, watch))
+        self.parked = False
+
+    async def guard_music(self, held, watch):
+        # Another controller can ask Chrome to play even when hidden.
+        # Re-pause just that session; never send a global toggle.
+        try:
+            while held.active and (line := await watch.stdout.readline()):
+                if line.strip() == b"Playing":
+                    await confirm_pause(watch, f"chromium.instance{held.process.pid}", b"Playing")
+        except (OSError, RuntimeError, TimeoutError):
+            pass
+        async with self.lock:
+            if self.held is held:
+                # Do not keep an uncontrolled browser behind another player.
+                await stop_watch(watch)
+                await held.close()
+                self.held = None
+                self.watch = None
+                self.guard = None
+
+    async def stop_guard(self):
+        self.guard.cancel()
+        await asyncio.gather(self.guard, return_exceptions=True)
+        # A failed launch can cancel the task before it ever starts.
+        await stop_watch(self.watch)
+        self.watch = None
+        self.guard = None
+
+    async def restore_music(self):
+        if not self.held:
+            return
+        await self.apps.close()
+        await self.stop_guard()
+        self.apps, self.held = self.held, None
+        self.parked = True
+        if self.apps.active:
+            try:
+                await move_spotify(self.apps.process.pid, hide=False)
+            except (OSError, RuntimeError, TimeoutError):
+                # Never leave an invisible player behind after a compositor error.
+                await self.apps.close()
+
+    async def launch(self, data):
+        await self.stop_player()
+        if data["id"] == "spotify":
+            await self.restore_music()
+        else:
+            await self.hold_music()
+        try:
+            await self.apps.handle("launch", data)
+        except BaseException:
+            await self.restore_music()
+            raise
+        self.parked = False
+
     async def home(self, keep_music=False):
         await self.stop_player()
+        if self.held:
+            if keep_music:
+                await self.restore_music()
+                return
+            await self.stop_guard()
+            await self.held.close()
+            self.held = None
         self.parked = keep_music and self.apps.active == "spotify" and not self.apps.signing_in
         if not self.parked:
             if self.apps.signing_in and self.apps.active == "spotify":
@@ -144,12 +291,20 @@ class Media:
 
     async def play(self, data):
         file = resolve_file(data["folder"], data["file"])
-        await self.home()
-        self.player = await asyncio.create_subprocess_exec(
-            "mpv", "--no-config", "--fullscreen", "--force-window=yes", "--hwdec=auto-safe",
-            "--input-conf=/etc/visus/mpv-input.conf", "--input-ipc-server=" + str(self.socket),
-            "--", str(file), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL)
+        if self.apps.signing_in:
+            await self.home()
+        await self.hold_music()
+        await self.stop_player()
+        try:
+            await self.apps.close()
+            self.player = await asyncio.create_subprocess_exec(
+                "mpv", "--no-config", "--fullscreen", "--force-window=yes", "--hwdec=auto-safe",
+                "--input-conf=/etc/visus/mpv-input.conf", "--input-ipc-server=" + str(self.socket),
+                "--", str(file), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL)
+        except BaseException:
+            await self.restore_music()
+            raise
         self.title = file.name
 
     async def control(self, command):
@@ -177,7 +332,8 @@ class Media:
             await run("playerctl", "-p", f"chromium.instance{self.apps.process.pid}", *mpris)
         elif self.active:
             try:
-                await run("playerctl", *mpris)
+                exclude = ["--ignore-player", f"chromium.instance{self.held.process.pid}"] if self.held else []
+                await run("playerctl", *exclude, *mpris)
             except RuntimeError:
                 await run("wtype", "-s", "65", "-k", fallback, "-s", "20")
         else:

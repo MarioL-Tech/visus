@@ -66,6 +66,15 @@ whether a power request is awaiting confirmation. Pairing management and
   forward, rewind, previous, next or stop. mpv uses local IPC; other clients
   use MPRIS then key fallback. Support depends on the client. Local media.play
   requires folder Videos or Music and a single supported filename, not a URL.
+- During a switch away from local Spotify, Core watches the exact
+  Chromium MPRIS instance, requests pause only if playing, and waits
+  for Paused before launching the next player. The Spotify window
+  moves to the hidden `visus-music` workspace. It is not exposed as
+  a controllable widget while another player owns the screen. Foreground
+  media commands exclude that instance. An outside Play request triggers
+  another pause; this is reactive, not audio isolation. If the watcher
+  fails, Core closes the hidden player. Incoming phone video still
+  requires stopping Spotify first.
 - power takes command reboot or poweroff. It displays a time-limited request;
   it does not execute systemctl. Local F12 confirms phone requests, Back
   cancels. The phone key allowlist cannot send F12. logind still decides.

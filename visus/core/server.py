@@ -113,6 +113,10 @@ class Core:
         while True:
             self.photos.expire()
             self.media.apps.report_signin_exit()
+            if self.media.held and not self.media.active and not self.media.lock.locked():
+                # The foreground browser or mpv may have exited on its own.
+                async with self.media.lock:
+                    await self.media.home(keep_music=True)
             active = self.media.active
             navigation = self.media.apps.navigation
             if navigation and navigation.done() and not self.media.lock.locked():
@@ -197,7 +201,10 @@ class Core:
 
     async def playback(self, action, data):
         async with self.media.lock:
-            if action == "app.launch" and original_player(data) and self.media.apps.active == "spotify":
+            if action == "app.launch" and original_player(data) and (
+                    self.media.apps.active == "spotify" or self.media.held):
+                raise ValueError("Stop Spotify first")
+            if self.media.held and action == "app.reset" and data.get("id") == "spotify":
                 raise ValueError("Stop Spotify first")
             if action == "spotify.control":
                 if (not self.media.spotify_pid or data.get("pid") != self.media.spotify_pid
@@ -208,14 +215,14 @@ class Core:
                     action == "media.control" and data.get("command") == "stop"):
                 self.photos.close()
             if action == "app.home" or (action == "media.control" and data.get("command") == "stop"):
-                await self.media.home(keep_music=action == "app.home")
+                await self.media.home(keep_music=action == "app.home" or self.media.held is not None)
                 layer = self.overlays.handle("status", {})["overlay"]
                 if layer:
                     self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
                 self.pairing.code = ""
                 self.emit("navigate", private=True, page="home")
             elif action in ("app.spotifySignIn", "app.chromeSignIn"):
-                if self.media.active or self.media.spotify_pid or self.photos.phase:
+                if self.media.active or self.media.spotify_pid or self.media.held or self.photos.phase:
                     raise ValueError("Stop playback before sign-in")
                 self.browser_starting = True
                 try:
@@ -228,13 +235,11 @@ class Core:
                     await self.media.home(keep_music=True)
                     self.emit("navigate", private=True, page=app)
                 elif app in CLIENTS:
-                    await self.media.stop_player()
                     self.browser_starting = app == "browser"
                     try:
-                        await self.media.apps.handle("launch", data)
+                        await self.media.launch(data)
                     finally:
                         self.browser_starting = False
-                    self.media.parked = False
                 else:
                     raise ValueError()
             elif action == "media.play":
@@ -282,7 +287,7 @@ class Core:
                         or self.media.lock.locked() or self.prompt_active()
                         or self.overlay("status", {})["overlay"]):
                     raise ValueError("Receiver unavailable")
-                if group == "video" and self.media.spotify_pid:
+                if group == "video" and (self.media.spotify_pid or self.media.held):
                     raise ValueError("Stop music before streaming")
                 self.photos.open(video=group == "video")
             elif action == "close":
@@ -318,7 +323,12 @@ class Core:
             self.emit("shortcuts", shortcuts=data["ids"])
             return {"shortcuts": data["ids"]}
         if group in ("app", "media") or name == "spotify.control":
-            return await self.playback(name, data)
+            try:
+                return await self.playback(name, data)
+            except (OSError, RuntimeError, TimeoutError):
+                if name in ("app.launch", "media.play") and self.media.apps.active == "spotify":
+                    self.notify("system", "Could not switch players · Stop Spotify and try again")
+                raise
         if name == "handset.type":
             await self.handset.type_text(data)
             return {"ok": True}

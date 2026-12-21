@@ -247,8 +247,10 @@ player has one isolated, empty signal for showing the approval screen;
 it cannot supply a URL or authorize sign-in.
 
 Run `python3 -B tests/visus-browser.py --spotify-return` with the browser
-test dependencies plus KWin, Hyprland and xkbcli. This uses a private
-Wayland session, F12 approval and a loopback dummy cookie, not an account.
+test dependencies plus KWin, Hyprland, xkbcli, busctl, playerctl and mpv
+with Wayland SHM. It uses private Wayland and D-Bus sessions, F12 approval
+and a loopback dummy cookie, not an account. A silent WAV exercises
+Chrome's MPRIS pause, switching to a second Chrome and local mpv playback.
 
 [Google's browser guidance](https://support.google.com/accounts/answer/7675428)
 lists several possible reasons for rejection. The cause on Visus is unknown.
@@ -272,8 +274,21 @@ D-pad selection. Check the browser focus outline before pressing OK.
 
 Home leaves the official Spotify web player running. Press Up, then OK on
 the track to see Now Playing. Select Open Spotify to return to the same
-browser, or Back for Home. Stop closes Spotify; starting another player
-also closes it. Close Spotify before resetting the profile.
+browser, or Back for Home. Stop on Spotify closes it. Close Spotify
+before resetting its profile or receiving a video from a phone.
+
+Opening another app or playing a local file pauses the TV's Spotify
+session first. Browsing local folders alone doesn't pause it. Home,
+Stop on the other player, or the end of a film brings the paused player
+back to the widget. Select Play yourself to resume. Opening Spotify
+directly also leaves playback paused. The queue and position stay in
+the original browser, not in Visus storage.
+
+If Chrome has no local media session (for example, playback is on a
+different device), Visus closes that window as before. If a local session
+cannot confirm pause, the switch is cancelled. Stop Spotify explicitly
+and retry. Losing control of a hidden player can also close it; queue
+retention isn't guaranteed after a browser exit or reboot.
 
 Home covers the display as a Wayland layer, not a second tiled window.
 Spotify keeps its full viewport underneath. The offline `--spotify-return`

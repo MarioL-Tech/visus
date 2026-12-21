@@ -308,8 +308,11 @@ async def signin_back(tv, core, marker):
 async def spotify_return(tv, core):
     """Local only: the managed player must see a fresh HttpOnly cookie."""
     import apps
+    import io
+    import wave
     server = web.Application()
     returned = asyncio.Event()
+    signed_in = asyncio.Event()
     async def player(request):
         if request.cookies.get("fixture") == "yes":
             returned.set()
@@ -317,6 +320,10 @@ async def spotify_return(tv, core):
             <div id="main"><main><button data-testid="login-button">Login</button></main></div>
             <script>
               if (typeof window.visusLoginPrompt !== "undefined") document.body.replaceChildren();
+              const audio = new Audio("/silence.wav");
+              window.addEventListener("keydown", e => {
+                if (e.key === "F8") audio.play();
+              });
               const ready = setInterval(() => {
                 if (document.querySelector("#visus-login:not([hidden])")) {
                   clearInterval(ready);
@@ -327,7 +334,20 @@ async def spotify_return(tv, core):
     async def signin(request):
         reply = web.Response(text="Synthetic sign-in")
         reply.set_cookie("fixture", "yes", max_age=600, httponly=True)
+        signed_in.set()
         return reply
+
+    body = io.BytesIO()
+    with wave.open(body, "wb") as stream:
+        stream.setparams((1, 2, 8000, 0, "NONE", ""))
+        stream.writeframes(bytes(8000 * 2 * 60))
+    (tv.root / "Music").mkdir(exist_ok=True)
+    (tv.root / "Music/test.wav").write_bytes(body.getvalue())
+
+    async def silence(request):
+        return web.Response(body=body.getvalue(), content_type="audio/wav")
+
+    server.router.add_get("/silence.wav", silence)
     server.router.add_get("/", player)
     server.router.add_get("/signin", signin)
     runner = web.AppRunner(server, access_log=None)
@@ -352,7 +372,9 @@ async def spotify_return(tv, core):
                 win = json.loads(subprocess.check_output(["hyprctl", "-j", "activewindow"], env=tv.env))
                 return win.get("pid") == clients.process.pid and win.get("title", "").startswith("Fixture ready")
 
-            await tv.wait_for(ready)
+            async with asyncio.timeout(15):
+                while not ready():
+                    await asyncio.sleep(.15)
             await tap(106)  # Right: sidebar
             await tap(353)  # OK: request only
             await tv.wait_for(lambda: (tv.root / "apps-loaded").exists())
@@ -360,6 +382,7 @@ async def spotify_return(tv, core):
             assert not clients.active and not returned.is_set()
             await tv.keys("F12")
             await tv.wait_for(lambda: clients.signing_in and clients._signin_helper is None)
+            await asyncio.wait_for(signed_in.wait(), 12)
             assert clients.navigation is None
             from aiohttp.web import HTTPForbidden
             try:
@@ -372,7 +395,7 @@ async def spotify_return(tv, core):
             for _ in range(core.handset.buttons.index("returnSpotify")):
                 await tap(108, .15)  # Down
             await tap(353)  # OK
-            await asyncio.wait_for(returned.wait(), 6)
+            await asyncio.wait_for(returned.wait(), 12)
             assert clients.active == "spotify" and not clients.signing_in and clients.navigation
             print("Isolated sidebar → local approval → ordinary Chrome → managed player cookie passed")
             await check_parked_layout(tv, core)
@@ -412,6 +435,59 @@ async def check_parked_layout(tv, core):
         await tv.wait_for(lambda: not home() and query("activewindow").get("pid") == pid)
         assert full_player()
     print("Spotify and Home retained full geometry and restored focus")
+    import apps
+    def music(prop):
+        return subprocess.run(["playerctl", "-p", f"chromium.instance{pid}", prop],
+                              env=tv.env, capture_output=True, timeout=3, text=True).stdout.strip()
+
+    await tv.keys("F8")
+    await tv.wait_for(lambda: music("status") == "Playing")
+    await tv.wait_for(lambda: float(music("position") or 0) > .4)
+    with patch.dict(apps.CLIENTS, youtube=("YouTube", apps.CLIENTS["spotify"][1])):
+        await core.handle("app.home", {}, True)
+        await tv.wait_for(home)
+        await core.handle("app.launch", {"id": "youtube"}, True)
+        other = core.media.apps.process.pid
+        await tv.wait_for(lambda: query("activewindow").get("pid") == other)
+        await asyncio.sleep(.5)
+        pair = {w["pid"]: w for w in query("clients") if w["mapped"]}
+        assert pair[pid]["workspace"]["name"] == "visus-music"
+        assert pair[other]["workspace"]["name"] != "visus-music"
+        assert pair[other]["size"] == size
+        assert music("status") == "Paused"
+        position = float(music("position"))
+        assert position > .4
+        # A foreground command must never fall through to parked music.
+        await core.handle("media.control", {"command": "playpause"}, False)
+        assert music("status") == "Paused"
+        assert abs(float(music("position")) - position) < .1
+        # Simulate another MPRIS client asking the hidden player to play.
+        subprocess.run(["playerctl", "-p", f"chromium.instance{pid}", "play"], env=tv.env, check=True)
+        await asyncio.sleep(.4)
+        await tv.wait_for(lambda: music("status") == "Paused")
+        position = float(music("position"))
+        await core.handle("app.home", {}, True)
+        await tv.wait_for(home)
+        await tv.wait_for(full_player)
+        await core.handle("app.launch", {"id": "spotify"}, True)
+        await tv.wait_for(lambda: not home() and query("activewindow").get("pid") == pid)
+        assert full_player()
+        assert music("status") == "Paused"
+        assert abs(float(music("position")) - position) < .1
+        print("Isolated Spotify → second Chrome → Home → same player, paused position and focus passed")
+
+    # Already paused: mpv must not toggle the original session. Let the
+    # short local fixture finish by itself rather than pressing Home.
+    await core.handle("media.play", {"folder": "Music", "file": "test.wav"}, True)
+    movie = core.media.player
+    await tv.wait_for(lambda: query("activewindow").get("pid") == movie.pid)
+    assert music("status") == "Paused"
+    assert await asyncio.wait_for(movie.wait(), 8) == 0
+    await tv.wait_for(home)
+    await tv.wait_for(full_player)
+    assert core.media.spotify_pid == pid and music("status") == "Paused"
+    assert abs(float(music("position")) - position) < .1
+    print("Local mpv natural exit restored paused Spotify without resuming")
 
 
 async def browser(tv):
@@ -432,6 +508,10 @@ async def browser(tv):
         ["env", "VISUS_SHELL=" + str(DASHBOARD / "shell.qml"), "bash", "-eu", str(DASHBOARD.parent / "wake-key.sh")]) + ' "$@"')
     if HYPRLAND:
         await start_hyprland(tv, script)
+        if RETURN:
+            mpv = shutil.which("mpv")
+            assert mpv
+            script("mpv", f'exec {shlex.quote(mpv)} --ao=null --vo=wlshm --length=3 "$@"')
     else:
         sway_bindings(tv, script)
 
@@ -487,7 +567,11 @@ elif args[-1] == {(CORE / "browser.html").as_uri()!r}:
     args.insert(-1, {sample.as_uri()!r})
 else:
     sys.exit(1)
-os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + {str(tv.root / "no-bus")!r}
+if {RETURN!r}:
+    assert os.environ["DBUS_SESSION_BUS_ADDRESS"] == {tv.env["DBUS_SESSION_BUS_ADDRESS"]!r}
+    os.environ["PULSE_SERVER"] = "unix:" + {str(tv.root / "no-audio")!r}
+else:
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + {str(tv.root / "no-bus")!r}
 slow = os.path.join(os.environ["HOME"], "slow-start")
 if os.path.exists(slow):
     import time

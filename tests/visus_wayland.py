@@ -52,7 +52,17 @@ echo "$1 $2" >> calls""",
     calls.touch()
     os.mkfifo(root / "events")
     (root / "config").write_text("output * mode 1920x1080\nxwayland disable\n")
-    start("dbus-daemon", "--session", "--nofork", "--address=" + env["DBUS_SESSION_BUS_ADDRESS"])
+    bus_config = "--session"
+    if kwin:
+        # Chrome needs MPRIS, not desktop portals or a keyring. Omit
+        # service activation directories on this disposable session bus.
+        bus_config = "--config-file=" + str(root / "session.conf")
+        (root / "session.conf").write_text("""<busconfig>
+          <type>session</type><listen>unix:tmpdir=/tmp</listen>
+          <policy context="default"><allow send_destination="*"/>
+          <allow receive_sender="*"/><allow own="*"/></policy>
+        </busconfig>""")
+    start("dbus-daemon", bus_config, "--nofork", "--address=" + env["DBUS_SESSION_BUS_ADDRESS"])
     if kwin:
         # A virtual parent for nested Hyprland. The packaged Sway advertises
         # an older xdg_wm_base than Hyprland's Wayland backend requires.
