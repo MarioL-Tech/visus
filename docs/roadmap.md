@@ -666,7 +666,11 @@ keeps Chrome alive on Home and reads playback metadata through MPRIS.
 The widget and idle flow were exercised with a local audio fixture. This
 does not establish that Spotify Free stays playing in a real session.
 
-- [ ] **Test the signed-in flow first.** Play a track on a Free account,
+- [x] Tested the Home widget without a local media session on the signed-in
+  NUC. Home parked Spotify, Up selected the widget, Right skipped disabled
+  play/pause, and OK on the title reopened the same Chrome process and page.
+  Spotify Connect playback elsewhere does not verify TV audio.
+- [ ] **Test local playback.** Play a track through the TV web player,
   press Home, browse Settings, wait through a track change and an ad, then
   reopen Spotify. Confirm uninterrupted audio, the same queue and position,
   one browser process and no repeat login.
