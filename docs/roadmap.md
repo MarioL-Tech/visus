@@ -769,8 +769,9 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   and bind picker results and desktop Send to the same pairing. Synthetic
   browser events cover cancellation, replacement, blur, a different
   pairing and successful fresh photo/video sends. No native OS picker
-  was opened. Next: check the old control session while a new pairing
-  response is in flight.
+  was opened. Suspend old controls while a new pairing link resolves;
+  test rejection, malformed response and successful replacement with
+  disposable browser storage.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

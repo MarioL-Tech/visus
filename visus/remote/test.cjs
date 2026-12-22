@@ -13,6 +13,7 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const types = { html: 'text/html', js: 'application/javascript', css: 'text/css',
   webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
 const calls = [];
+let finishPair;
 let backgroundReads = false;
 let revoked = false;
 let cancelStatus = 503;
@@ -42,6 +43,11 @@ async function serve(request) {
     }
     calls.push([url.pathname, request.headers.get('authorization'), await request.json()]);
     if (revoked) return new Response('Unauthorized', { status: 401 });
+    if (url.pathname === '/api/v1/pair' && calls.at(-1)[2].code === 'delayed') {
+      const result = await new Promise(resolve => { finishPair = resolve; });
+      if (result === 'expired') return new Response('Expired', {status:401});
+      return Response.json({token: result === 'accepted' ? 'replacement-test-token' : ''});
+    }
     if (url.pathname === '/api/v1/pair') return Response.json({ token: 'test-token' });
     if (url.pathname === '/api/v1/video/offer') return Response.json({ id: 'test-video', chunk: 98304 });
     if (url.pathname === '/api/v1/video/status') return Response.json({ phase: 'receiving' });
@@ -96,6 +102,33 @@ async function run() {
   await win.loadURL(origin + '/#pair=fake_-code');
   await waitFor('!document.querySelector("main").hidden');
   assert.equal(await js('location.hash'), '');
+  assert.deepEqual(calls.shift(), ['/api/v1/pair', null, { code: 'fake_-code' }]);
+  await expect('remote.state');
+  // A fresh link may open with an existing valid pairing in browser storage.
+  for (const result of ['expired', 'invalid', 'accepted']) {
+    await win.loadURL(origin + '/?reload=' + result + '#pair=delayed');
+    await waitFor('pairing');
+    assert(await js("$('main').hidden && $('#power').hidden && $('#pair').hidden"), 'Old controls visible');
+    assert.equal(await js('location.hash'), '');
+    await js("action('input.key', {key:'Return'}); true");
+    for (let i = 0; i < 100 && !finishPair; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(calls.splice(0), [['/api/v1/pair', null, { code: 'delayed' }]]);
+    finishPair(result);
+    finishPair = null;
+    await waitFor('!pairing && !$("main").hidden');
+    if (result === 'accepted') {
+      await waitFor('!checking');
+      assert.deepEqual(calls.shift(), ['/api/v1/action', 'Bearer replacement-test-token',
+        {action: 'remote.state', data: {}}]);
+      assert(await js("token === 'replacement-test-token' && localStorage.getItem(storageKey) === token"));
+    } else {
+      assert(await js("token === 'test-token' && localStorage.getItem(storageKey) === token"));
+      assert(await js("$('#status').textContent.includes('Invalid')"));
+    }
+    assert.deepEqual(calls, []);
+  }
+  await win.loadURL(origin + '/?reset=1#pair=fake_-code');
+  await waitFor('!pairing && !$("main").hidden');
   assert.deepEqual(calls.shift(), ['/api/v1/pair', null, { code: 'fake_-code' }]);
   await expect('remote.state');
   await win.loadURL(origin + '/');

@@ -17,7 +17,7 @@ function message(text, error = false) {
 }
 
 function showControls() {
-  $('#pair').hidden = Boolean(token);
+  $('#pair').hidden = pairing || Boolean(token);
   $('main').hidden = $('#power').hidden = $('#active').hidden = !token;
   $('#device-id').textContent = '';
   $('#device-id').hidden = true;
@@ -77,14 +77,21 @@ async function pair(code) {
     message('Invalid link. Scan a new code on the TV.', true);
     return;
   }
+  // A new link can arrive in a browser with an older valid pairing.
+  // Don't let either identity issue controls until the reply settles.
+  const previous = token;
   pairing = true;
+  token = null;
+  interruptInput();
+  showControls();
   message('Pairing…');
   const reply = await post('pair', { code });
   pairing = false;
-  if (!reply) return;
-  const key = reply.result?.token;
+  const key = reply?.result?.token;
   if (typeof key !== 'string' || !/^[\x21-\x7e]+$/.test(key)) {
-    message('Invalid pairing response.', true);
+    token = previous;
+    showControls();
+    if (reply) message('Invalid pairing response.', true);
     return;
   }
   token = key;
