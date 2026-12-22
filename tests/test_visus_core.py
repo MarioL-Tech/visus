@@ -599,6 +599,33 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(self.core.assistant.key)
             queue = asyncio.Queue()
             self.core.subscribers[queue] = True
+            # A stale but well-formed ticket must never tell the owner to
+            # select a mood. Replaying a cancelled link cannot reopen the TV.
+            stale = await self.core.handle("assistant.link", {}, True)
+            await self.core.handle("assistant.cancel", {}, True)
+            async def reject(raw):
+                rejected = await asyncio.create_subprocess_exec(*check, self.pair.origin, self.root / "cert",
+                    stdin=-1, stdout=-1, stderr=-1, env=env)
+                try:
+                    output, error = await asyncio.wait_for(rejected.communicate(raw), 4)
+                finally:
+                    if rejected.returncode is None:
+                        rejected.kill()
+                        await rejected.wait()
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertFalse(output, "TV directions appeared without a connected offer")
+                self.assertTrue(all(ticket["link"].encode() not in error for ticket in (stale, fresh)))
+                self.assertIsNone(self.core.films)
+
+            fresh = await self.core.handle("assistant.link", {}, True)
+            line = json.dumps(fresh).encode() + b"\n"
+            for raw in (json.dumps(stale).encode() + b"\n", b'{"error":"unavailable"}\n',
+                        line * 2, line.rstrip(), b" " * 1024 + line,
+                        b'{"expiresIn":90,' + line[1:]):
+                await reject(raw)
+                self.assertTrue(self.core.assistant.key)
+                self.assertTrue(queue.empty())
+            await self.core.handle("assistant.cancel", {}, True)
             read, write = os.pipe()
             try:
                 sender = await asyncio.create_subprocess_exec(*client, stdout=write, stderr=-1, env=env)
@@ -610,6 +637,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             try:
                 self.assertEqual(await asyncio.wait_for(sender.wait(), 3), 0)
                 offer = await asyncio.wait_for(queue.get(), 4)
+                self.assertIn(b"Connection check only", await asyncio.wait_for(receiver.stdout.readline(), 2))
+                self.assertIn(b"Ask Actuarius", await asyncio.wait_for(receiver.stdout.readline(), 2))
                 await self.core.handle("assistant.ask", {"id": offer["filmOffer"], "mood": 3}, True)
                 output, error = await asyncio.wait_for(receiver.communicate(), 4)
                 self.assertEqual(receiver.returncode, 0, error)

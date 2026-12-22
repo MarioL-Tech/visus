@@ -97,6 +97,36 @@ IDs and a positive test callback alone do **not** establish trust.
 Relay must enforce the two private approvals before issuing a release.
 No adapter may interpret a TV selection as either decision.
 
+### Starting one optional session
+
+The private owner starts each session. There is no background listener
+to enable on the computer and **no live ChatGPT command yet**. The
+walkthrough below exercises the following path with disposable trust:
+
+1. Authenticate privately and enroll the target before asking for a link.
+   The owner-local `visusctl assistant.link` writes one ticket to a pipe.
+   Close the writer immediately. Never forward the Core socket. Across
+   machines the handoff itself needs a separately authenticated, confidential
+   channel; an anonymous pipe only covers the local end.
+2. The trusted host reads `link, tls = await actuarius.private_link(pipe,
+   origin, certificate)` with a binary pipe and independently trusted
+   destination. Supply these to `films.run_once` with the already bound
+   channel, IDs and clock above. Do not retry. The connection checker uses
+   the same reader but always declines; it consumes its own ticket.
+3. Wait for **Ask Actuarius** on the TV. OK on a mood is always offline.
+   The extra action expires after 90 seconds. Private Ask and Show decisions
+   are separate. Stop or Back cancels a pending request; Home exits.
+   The owner can also end the session with local `visusctl assistant.cancel`.
+
+Real operation still needs Relay to authenticate the owner and enrolled
+adapter, bind the session to this TV and pairing, propagate logout or
+revocation, and authorize an isolated provider turn with no history, tools
+or account data in the prompt. The model must never see tickets or audience
+labels. Only private review of the exact cards and audience may release
+them. The synthetic browser driver and debug binary are not substitutes.
+
+### Transport regression
+
 From the repository root with Python 3.11+, aiohttp and OpenSSL:
 
 ```sh
@@ -148,7 +178,9 @@ bash tests/visus-film-tour.sh "$relay" --mode all
 This is an automated walkthrough, not a live account connection. The
 launcher starts a separate loopback network, a headless TV and a private
 owner browser on a different display. The owner fixture signs in via a
-one-use code piped to stdin. Do not copy codes or open another review.
+one-use code piped to stdin. After enrollment the real local Visus client
+issues a TV link through a separate pipe to the adapter. Neither pipe
+crosses a physical network. Do not copy codes or open another review.
 Only the optional TV preview is saved. Use a new directory outside the
 repository and remove it after viewing.
 

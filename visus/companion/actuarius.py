@@ -4,9 +4,11 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import ipaddress
 import json
+import os
 import re
 import secrets
 import ssl
+import stat
 
 import aiohttp
 
@@ -146,12 +148,38 @@ def link_headers(link, origin):
     return {"Authorization": "Bearer " + link["link"]}
 
 
+async def private_link(pipe, origin, certificate):
+    """Consume one owner-supplied link; never derive trust from the pipe."""
+    if not stat.S_ISFIFO(os.fstat(pipe.fileno()).st_mode):
+        raise ValueError("A private pipe is required")
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_verify_locations(cafile=certificate)
+    tls.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    check_target(origin, tls)
+    reader = asyncio.StreamReader(limit=1024)
+    transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+        lambda: asyncio.StreamReaderProtocol(reader), pipe)
+    try:
+        async with asyncio.timeout(90):
+            line = await reader.readline()
+            if len(line) > 1024 or not line.endswith(b"\n") or await reader.read(1):
+                raise ValueError("Expected one Visus link")
+    finally:
+        transport.close()
+    try:
+        link = json.loads(line.decode("utf-8"), object_pairs_hook=unique)
+        link_headers(link, origin)
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid Visus link") from None
+    return link, tls
+
+
 async def refuse_redirect(*_):
     # aiohttp ws_connect follows HTTP redirects unless stopped by a trace.
     raise ValueError("Visus redirects are not allowed")
 
 
-async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, review):
+async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, review, connected=None):
     """Use a private WSS link or a same-machine Unix fixture, never both.
 
     The private host must authorize the actual mood before any provider turn.
@@ -170,10 +198,10 @@ async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, r
         return await recommend(mood, preference, turn=turn, origin=origin, tls=tls,
                                invitation=invitation, review=decide)
 
-    return await _broker(socket, link, origin, tls, request)
+    return await _broker(socket, link, origin, tls, request, connected=connected)
 
 
-async def _broker(socket, link, origin, tls, request):
+async def _broker(socket, link, origin, tls, request, *, connected=None):
     check_target(origin, tls)
     if (socket is None) == (link is None):
         raise ValueError("Select exactly one broker transport")
@@ -195,6 +223,8 @@ async def _broker(socket, link, origin, tls, request):
             # A handshake exception may retain Authorization in request_info.
             raise ConnectionError("Visus connection failed; check trust and obtain a fresh link") from None
         async with ws:
+            if connected is not None:
+                connected()
             first = await ws.receive()
             if first.type != aiohttp.WSMsgType.TEXT:
                 return "withdrawn"

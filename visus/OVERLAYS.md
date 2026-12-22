@@ -166,8 +166,11 @@ The bearer can receive one selected mood and then request a display grant
 including the audience labels. **Only give it to the trusted owner broker.**
 Core enforces scope but cannot verify that a person reviewed the text.
 
-On the computer, pass the ticket as `link=` to `listen_once`. Configure the
-private IPv4 HTTPS origin and certificate trust separately. The client
+On the computer, `await actuarius.private_link(pipe, origin, certificate)`
+reads one bounded JSON line followed by EOF from the private binary pipe.
+It returns the ticket and a TLS context for the [scoped film adapter](companion/films.md).
+Supply the private IPv4 HTTPS origin and certificate trust independently.
+The pipe is not authentication. The client
 uses `wss://<host>:8789/api/v1/assistant/link` and an Authorization bearer
 header. No redirects, browser origins, URL credentials or automatic reconnect.
 A link cannot submit cards or access phone APIs. Neither a presentation
@@ -189,7 +192,7 @@ The broker has 210 seconds for the request. After a successful turn it
 sends the literal `invite` once on the same connection to begin the
 review grant (at most 90 seconds, capped by the remaining request time).
 Delivery still requires verified HTTPS. Back
-(`assistant.withdraw` with that ID), Home, timeout or disconnect ends
+(`assistant.withdraw` with that ID), Stop, Home, timeout or disconnect ends
 the request and invalidates any unused grant. This cannot recall data
 already sent to a provider or retract displayed cards. Do not retry.
 Never forward the general Core socket or the Relay owner session between
@@ -205,14 +208,17 @@ python3 -B companion/check_link.py "$VISUS_ORIGIN" "$TRUSTED_PEM"
 Run from the Visus module directory. The trusted sender must supply the
 ticket on stdin, not a file or terminal. Use an independently verified
 public TV certificate or dedicated LAN root in PEM format, never the TV
-private key. The check does not use or change browser trust. Select a mood
+private key. Close the sending end after the one ticket. The check does
+not use or change browser trust. Wait for the **Connection check only**
+prompt after the verified WebSocket handshake. Select a mood
 and press Down → Ask Actuarius → OK. The checker declines immediately
 without printing the mood, making a model request or sending a card.
 The button disappears. A successful check is not an authenticated Relay
 login. There is no permanent TV-to-computer pairing or automated ticket
 delivery.
 
-The private owner host must supply three operations to `recommend`:
+The separate callback example `listen_once` is not a Relay connection.
+For this example the private owner host must supply three operations to `recommend`:
 
 1. `turn` submits a mood and optional short preference to a dedicated
    Actuarius room and returns the final event and turn. Use a fresh room

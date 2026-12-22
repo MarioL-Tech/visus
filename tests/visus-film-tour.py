@@ -22,6 +22,7 @@ VISUS = DASHBOARD.parent
 sys.path[:0] = [str(VISUS / "core"), str(VISUS / "companion")]
 from server import Core
 from transport import application
+import actuarius
 import films
 
 
@@ -39,7 +40,7 @@ class TourCore(Core):
 
     async def handle(self, name, data, local):
         self.actions.append(name)
-        if name not in ("assistant.ask", "assistant.withdraw", "overlay.event", "overlay.dismiss"):
+        if name not in ("assistant.link", "assistant.ask", "assistant.withdraw", "overlay.event", "overlay.dismiss"):
             raise AssertionError("Unexpected dashboard action")
         result = await super().handle(name, data, local)
         if name == "overlay.event":
@@ -81,7 +82,7 @@ async def television(tv):
             core.emit("preferences", preferences=dict(homeLayout="dock", animations=False,
                                                        wallpaper="solid", saver=0, timeout=0))
             await wait_for_dock(tv)
-            yield core, ssl.create_default_context(cafile=str(cert))
+            yield core
         finally:
             await remote.cleanup()
             await local.cleanup()
@@ -186,16 +187,39 @@ async def details(tv, core, trace):
     mark("explicit second-card OK → details only; Back restored selection then dismissed")
 
 
-async def walk(tv, core, tls, channel, owner, mode, target, pairing):
+async def connect_tv(tv, origin):
+    # Exercise the actual owner-local client. The private host receives
+    # only a single ticket, never a forwarded Core control socket.
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as pipe:
+        with os.fdopen(write, "wb") as output:
+            sender = await asyncio.create_subprocess_exec(
+                str(tv.root / "visusctl"), "assistant.link", stdout=output,
+                stderr=asyncio.subprocess.DEVNULL, env=tv.env)
+        try:
+            async with asyncio.timeout(5):
+                link, tls = await actuarius.private_link(pipe, origin, tv.root / "cert")
+                if await sender.wait():
+                    raise RuntimeError("Link not issued")
+                return link, tls
+        finally:
+            if sender.returncode is None:
+                sender.kill()
+                await sender.wait()
+
+
+async def walk(tv, core, channel, owner, mode, target, pairing):
     devices = (await core.pairing.local("status"))["devices"]
     assert len(devices) == 1
     trace = Trace(channel, devices[0]["id"])
-    link = await Core.handle(core, "assistant.link", {}, True)
+    link, tls = await connect_tv(tv, core.pairing.origin)
     task = asyncio.create_task(films.run_once(
         trace, link=link, origin=core.pairing.origin, tls=tls, target_id=target,
         pairing_id=pairing, now_ms=lambda: time.time_ns() // 1000000))
     try:
         await tv.wait_for(lambda: core.films and core.films.id)
+        assert core.actions == ["assistant.link"]
+        mark("one-use owner pipe → connected TV offer")
         await tv.keys("Down")
         await tv.wait_for(lambda: pixels(tv, "122,955 310x52") > 7000)
         assert not trace.requests
@@ -257,7 +281,8 @@ PanelWindow {
         else:
             await offline(tv)
         assert core.actions.count("assistant.ask") == 1
-        assert set(core.actions) <= {"assistant.ask", "assistant.withdraw", "overlay.event", "overlay.dismiss"}
+        assert core.actions.count("assistant.link") == 1
+        assert set(core.actions[1:]) <= {"assistant.ask", "assistant.withdraw", "overlay.event", "overlay.dismiss"}
         assert not core.media.active and not (tv.root / "calls").read_bytes()
         mark("no playback or replay")
     finally:
@@ -323,7 +348,7 @@ async def tour(tv, relay, driver, mode, preview_dir):
     if preview_dir and mode == "approve":
         preview_dir.mkdir(mode=0o700)
         tv.preview = preview_dir
-    async with television(tv) as (core, tls):
+    async with television(tv) as core:
         await enter(tv, core)
         scenario = {"back": "hold-ask", "home": "hold-ask",
                     "focus": "hold-ask", "window": "hold-ask", "audience": "hold-show",
@@ -332,7 +357,7 @@ async def tour(tv, relay, driver, mode, preview_dir):
         with relay.browser_launcher(origin=origin) as (adapter, code):
             async with private_owner(driver, code, scenario) as owner:
                 channel = relay.Channel(adapter, relay.TARGET, relay.PAIR, origin)
-                await walk(tv, core, tls, channel, owner, mode, relay.TARGET, relay.PAIR)
+                await walk(tv, core, channel, owner, mode, relay.TARGET, relay.PAIR)
 
 
 def main():
