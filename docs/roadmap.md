@@ -1322,8 +1322,11 @@ still needed; never pass the invitation to the model.
 **Apps → Ask AI · offline fallback.** The TV now offers four moods and
 16 curated films with details. No AI, browsing history, catalog query,
 provider claim or playback request is involved. The local view uses
-animated ribbons, an orbiting light, a focus-following glow, staggered
-posters and a detail transition from the selected card. The ordinary
+four illustrated panoramas that change with focus, an orbiting light,
+staggered posters and a detail transition from the selected card. The
+sunset, lake, city and planet scenes and 16 film illustrations are
+original offline artwork, not official posters. No external card fields
+select these assets. The ordinary
 external Picks overlay keeps its existing timing. The mood picker
 does not yet send requests to Actuarius. Test on the NUC for frame
 pacing, power use and sofa readability before treating it as finished.

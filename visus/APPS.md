@@ -25,8 +25,12 @@ press Down twice, Right twice, then OK. Choose a mood with Left/Right
 and press OK for four curated films. OK opens the highlighted film’s
 details. Back restores the card, then the mood, then the Apps tile.
 No request is sent to an assistant or streaming service, and no title
-starts playback. Availability is unknown. The animated sky, orbit,
-card entrances and detail zoom follow Settings → Display → Animations.
+starts playback. Availability is unknown. The landscape transitions,
+camera movement, card entrances and detail zoom follow Settings →
+Display → Animations. The four backgrounds and 16 original film
+illustrations in `dashboard/scenes/` are packaged locally, not fetched
+from streaming providers. Film art is numbered in shelf order, starting
+at zero. Keep it aligned with the titles in `dashboard/AskAI.qml`.
 
 Run `python3 -B tests/visus-picks.py` with the private Wayland test
 dependencies and grim. It checks both motion settings, four moods,

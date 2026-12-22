@@ -13,6 +13,11 @@ Rectangle {
     property bool more: false
     property bool details: false
     property bool cinematic: false
+    // Only the offline picker supplies a shelf. Never resolve a URL from overlay data.
+    property int shelf: -1
+    function illustration(i) {
+        return shelf >= 0 && shelf < 4 ? Qt.resolvedUrl("scenes/film-" + (shelf * 4 + i) + ".jpg") : ""
+    }
     readonly property bool motion: cinematic && Appearance.animations
     color: "#fa08090d"
     onOverlayChanged: { index = 0; more = false; details = false }
@@ -118,6 +123,7 @@ Rectangle {
                     Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: 130 } }
                     // Original fallback artwork. No model-supplied image sources.
                     Canvas {
+                        visible: artwork.status !== Image.Ready
                         anchors.fill: parent
                         onPaint: {
                             const c = getContext("2d")
@@ -132,6 +138,7 @@ Rectangle {
                     }
                     // The sun rises behind the silhouette as focus lands.
                     Rectangle {
+                        visible: artwork.status !== Image.Ready
                         x: 106 + card.index * 41 - radius
                         y: 199 - radius + (view.cinematic && !card.chosen ? 62 : 0)
                         radius: 72 - card.index * 8
@@ -142,6 +149,7 @@ Rectangle {
                         }
                     }
                     Canvas {
+                        visible: artwork.status !== Image.Ready
                         anchors.fill: parent
                         onPaint: {
                             const c = getContext("2d")
@@ -160,7 +168,22 @@ Rectangle {
                             }
                         }
                     }
+                    Item {
+                        anchors.fill: parent; clip: true
+                        visible: artwork.status === Image.Ready
+                        Image {
+                            id: artwork
+                            anchors.fill: parent
+                            source: view.illustration(card.index)
+                            scale: card.chosen ? 1.075 : 1
+                            Behavior on scale {
+                                enabled: view.motion
+                                NumberAnimation { duration: 620; easing.type: Easing.OutCubic }
+                            }
+                        }
+                    }
                     Copy {
+                        visible: artwork.status !== Image.Ready
                         x: 25; y: 33; width: parent.width - 50
                         text: card.modelData.text; font.weight: Font.Bold
                         font.pixelSize: Appearance.px(41); wrapMode: Text.Wrap
@@ -213,12 +236,16 @@ Rectangle {
         anchors.fill: parent; color: "#ce030814"
         MouseArea { anchors.fill: parent; onClicked: view.details = false }
         Rectangle {
-            anchors.centerIn: parent; width: 1130; height: 542; radius: 34
+            anchors.centerIn: parent; width: view.cinematic ? 1390 : 1130; height: 542; radius: 34
             scale: .32 + .68 * parent.reveal
             anchors.horizontalCenterOffset: (1 - parent.reveal) * (view.index - 1.5) * 378
             color: "#112139"; border.color: "#689cd4f0"
+            Image {
+                x: 32; y: 37; width: 360; height: 468
+                visible: view.cinematic; source: view.illustration(view.index)
+            }
             Column {
-                x: 64; y: 56; width: parent.width - 128; spacing: 20
+                x: view.cinematic ? 448 : 64; y: 56; width: parent.width - x - 64; spacing: 20
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.text ?? ""
                     font.pixelSize: Appearance.px(46); font.weight: Font.DemiBold
@@ -233,7 +260,7 @@ Rectangle {
                     text: view.cards[view.index]?.reason ?? "No further details available."
                 }
             }
-            Copy { x: 64; y: 443; text: "OK or Back to return"; color: "#a7c7df" }
+            Copy { x: view.cinematic ? 448 : 64; y: 443; text: "OK or Back to return"; color: "#a7c7df" }
         }
     }
 }

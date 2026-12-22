@@ -15,8 +15,13 @@ async def picks(tv):
         pattern = b"".join(b"[%c-%c]" % (c - 2, min(255, c + 1)) for c in bytes.fromhex(color))
         return len(re.findall(pattern, region(box)))
 
+    # Compare broad colour signatures, not moving stars or text.
+    def palette(box):
+        data = region(box).split(b"\n", 3)[-1]
+        return tuple(round(sum(data[c::3]) * 3 / len(data) / 10) for c in range(3))
+
     def mood(index):
-        return pixels(f"{190 + index * 390},425 360x250", "83f7d1") > 900
+        return pixels(f"{98 + index * 432},664 427x248", "83f7d1") > 900
 
     tv.start("wtype", "-s", "45000")
     for size in (100, 80):
@@ -27,25 +32,29 @@ async def picks(tv):
         await tv.wait_for(lambda: mood(0))
         # The orbit moves without input; disabled animations must freeze it.
         await asyncio.sleep(.6)
-        orbit = region("870,40 180x180")
+        orbit = region("100,60 90x90")
         await asyncio.sleep(.38)
-        assert (orbit != region("870,40 180x180")) == (size == 100)
+        assert (orbit != region("100,60 90x90")) == (size == 100)
+        scenes = set()
         rows = set()
         for i in range(4):
             if i:
                 await tv.keys("Right")
             await tv.wait_for(lambda: mood(i))
+            await asyncio.sleep(.45)
+            scenes.add(palette("1250,170 450x340"))
             await tv.keys("Return")
             await tv.wait_for(lambda: pixels("210,255 360x500", "83f7d1") > 4000)
             await asyncio.sleep(.45)
-            rows.add(pixels("245,315 235x90", "eff6ff"))
+            rows.add(palette("245,315 255x325"))
             await tv.keys("Right", "Return")
-            await tv.wait_for(lambda: pixels("420,305 1000x330", "112139") > 200000)
+            await tv.wait_for(lambda: pixels("705,305 890x360", "112139") > 200000)
             await tv.keys("Escape")
             await tv.wait_for(lambda: pixels("590,255 360x500", "83f7d1") > 4000)
             await tv.keys("Escape")
             await tv.wait_for(lambda: mood(i))
-        assert len(rows) == 4, "Each mood needs different suggestions"
+        assert len(scenes) == 4, "Each mood needs its own backdrop"
+        assert len(rows) == 4, "Each mood needs distinct film art"
         await tv.keys("Escape", "Return")
         await tv.wait_for(lambda: mood(0))
         # Back during the staggered entrance must not reopen the row later.

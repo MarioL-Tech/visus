@@ -43,42 +43,58 @@ FocusScope {
     }
 
     readonly property bool motion: visible && Appearance.animations
-    readonly property int spotlight: browsing ? picks.index : mood
+    readonly property var scenes: ["daybreak", "stillwater", "afterdark", "orbit"]
+    readonly property var themes: ["Comedy", "Feel-good", "Mystery", "Adventure"]
+    readonly property var leads: [
+        "Fast jokes, unlikely heroes and a little chaos.",
+        "Gentle stories for a slower evening.",
+        "Follow the clues. Question the obvious.",
+        "New worlds, impossible odds and a long way home."
+    ]
+    function artwork(i) { return Qt.resolvedUrl("scenes/" + scenes[i] + ".jpg") }
+    Rectangle { anchors.fill: parent; color: "#060815" }
+    // Fade the upper layers over the previous scene. Leave the base opaque
+    // so rapid direction changes never expose a black frame.
+    Repeater {
+        model: 4
+        Image {
+            required property int index
+            anchors.centerIn: parent
+            width: parent.width; height: parent.height
+            source: view.artwork(index)
+            fillMode: Image.PreserveAspectCrop
+            visible: opacity > 0
+            opacity: view.mood >= index ? 1 : 0
+            Behavior on opacity { enabled: view.motion; NumberAnimation { duration: 480; easing.type: Easing.InOutSine } }
+            scale: view.browsing ? 1.16 : 1.035
+            Behavior on scale { enabled: view.motion; NumberAnimation { duration: 820; easing.type: Easing.OutQuart } }
+            transform: Translate {
+                SequentialAnimation on x {
+                    running: view.motion && !picks.details && view.mood === index
+                    loops: Animation.Infinite
+                    NumberAnimation { to: -28; duration: 8000; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 28; duration: 12000; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 0; duration: 8000; easing.type: Easing.InOutSine }
+                }
+            }
+        }
+    }
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: "#111734" }
-            GradientStop { position: .65; color: "#080f21" }
-            GradientStop { position: 1; color: "#070910" }
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: "#e0060815" }
+            GradientStop { position: .39; color: "#88060815" }
+            GradientStop { position: .69; color: "transparent" }
         }
     }
-    // The ribbons and halo are rasterized once. Animate texture positions,
-    // not the canvas paint loop, on the little TV computer.
-    Current {
-        width: 2180; height: 900; x: -180; y: 58
-        step: view.spotlight; drift: view.motion && !picks.details
-        opacity: .46
-    }
-    Current {
-        width: 2180; height: 850; x: -60; y: -86; rotation: 180
-        step: 3 - view.spotlight; drift: view.motion && !picks.details
-        opacity: .25
-    }
-    Canvas {
-        width: 780; height: 780
-        x: -20 + view.spotlight * 390; y: 155
-        Behavior on x {
-            enabled: view.motion
-            NumberAnimation { duration: 440; easing.type: Easing.OutCubic }
-        }
-        onPaint: {
-            const c = getContext("2d")
-            const light = c.createRadialGradient(390, 390, 0, 390, 390, 390)
-            light.addColorStop(0, "#855eff")
-            light.addColorStop(.46, "#356d95")
-            light.addColorStop(1, "transparent")
-            c.fillStyle = light
-            c.fillRect(0, 0, width, height)
+    Rectangle {
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#44060815" }
+            GradientStop { position: .35; color: "transparent" }
+            GradientStop { position: .65; color: "#bf060815" }
+            GradientStop { position: .89; color: "#060815" }
         }
     }
     Repeater {
@@ -108,39 +124,95 @@ FocusScope {
         anchors.fill: parent
         enabled: !view.browsing
         opacity: view.browsing ? 0 : 1
-        scale: view.browsing ? 1.12 : 1
-        Behavior on opacity { enabled: view.motion; NumberAnimation { duration: 160 } }
+        scale: view.browsing ? 1.07 : 1
+        Behavior on opacity { enabled: view.motion; NumberAnimation { duration: 180 } }
         Behavior on scale { enabled: view.motion; NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
         Item {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 60; width: 140; height: width
+            x: 108; y: 68; width: 70; height: width
             Rectangle {
                 anchors.fill: parent; radius: width / 2
-                color: "#25565bae"; border.color: "#608b9bff"; border.width: 2
+                color: "#322f3761"; border.color: "#8cdbedff"; border.width: 2
                 RotationAnimation on rotation {
                     running: view.motion && !view.browsing; loops: Animation.Infinite
                     from: 0; to: 360; duration: 5400
                 }
-                Rectangle { x: 63; y: -7; width: 14; height: 14; radius: 7; color: "#8affed" }
-                Rectangle { x: 65; y: 135; width: 10; height: 10; radius: 5; color: "#dec1ff" }
+                Rectangle { x: 30; y: -5; width: 10; height: 10; radius: 5; color: "#8affed" }
+                Rectangle { x: 31; y: 66; width: 8; height: 8; radius: 4; color: "#dec1ff" }
             }
             Glyph {
-                anchors.centerIn: parent; width: 84; name: "spark"; tint: "#bdb5ff"
+                anchors.centerIn: parent; width: 42; name: "spark"; tint: "#edeeff"
                 rotation: view.mood * 90
                 Behavior on rotation { enabled: view.motion; NumberAnimation { duration: 540; easing.type: Easing.OutBack } }
             }
         }
-        Caption { y: 223; text: "What are you in the mood for?"; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold }
-        Caption { y: 320; text: "AI not connected  ·  Browse handpicked films offline"; color: "#c5bfff" }
+        Text {
+            x: 203; y: 81; text: "Ask AI"; color: "white"
+            font.pixelSize: Appearance.px(36); font.weight: Font.Bold
+        }
+        Rectangle {
+            x: 358; y: 81; width: 284; height: 46; radius: 23
+            color: "#3310182b"; border.color: "#65dedfff"
+            Caption { anchors.verticalCenter: parent.verticalCenter; text: "Offline  ·  Curated picks"; font.pixelSize: Appearance.px(22) }
+        }
+        Repeater {
+            model: 4
+            Item {
+                id: hero
+                required property int index
+                readonly property bool chosen: view.mood === index
+                x: 112; y: 261; width: 1160; height: 300
+                // Slide the new headline in without drawing two titles over one another.
+                visible: chosen
+                opacity: chosen ? 1 : 0
+                Behavior on opacity { enabled: view.motion; NumberAnimation { duration: 220 } }
+                transform: Translate {
+                    x: hero.chosen ? 0 : hero.index < view.mood ? -95 : 95
+                    Behavior on x { enabled: view.motion; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+                }
+                Text {
+                    color: "#b1ffed"; text: "0" + (hero.index + 1) + "    /    " + view.themes[hero.index].toUpperCase()
+                    font.pixelSize: Appearance.px(25); font.letterSpacing: 4; font.weight: Font.Bold
+                }
+                Text {
+                    x: -6; y: 48; width: parent.width; text: view.shelves[hero.index].title
+                    color: "white"; font.pixelSize: Appearance.px(108); font.weight: Font.Bold
+                    font.letterSpacing: -3; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 70
+                }
+                Text {
+                    y: 199; text: view.leads[hero.index]; color: "#f0effb"
+                    font.pixelSize: Appearance.px(34)
+                }
+            }
+        }
+        Text {
+            x: 112; y: 601; text: "Choose your mood"; color: "white"
+            font.pixelSize: Appearance.px(32); font.weight: Font.DemiBold
+        }
         Row {
-            x: 195; y: 435; spacing: 40
+            x: 1636; y: 618; spacing: 10
+            Repeater {
+                model: 4
+                Rectangle {
+                    required property int index
+                    width: view.mood === index ? 68 : 20; height: 7; radius: 4
+                    color: view.mood === index ? Appearance.accent : "#69ffffff"
+                    Behavior on width { enabled: view.motion; NumberAnimation { duration: 270; easing.type: Easing.OutCubic } }
+                }
+            }
+        }
+        Row {
+            x: 112; y: 676; spacing: 32
             Repeater {
                 model: view.shelves
-                Panel {
+                Item {
                     id: tile
                     required property int index
                     required property var modelData
-                    width: 350; height: 228
-                    highlighted: view.mood === index
+                    readonly property bool highlighted: view.mood === index
+                    width: 400; height: 225
+                    clip: true
+                    scale: highlighted ? 1.045 : 1
+                    Behavior on scale { enabled: view.motion; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                     property real arrival: 1
                     Component.onCompleted: if (view.motion) entrance.start()
                     SequentialAnimation {
@@ -151,22 +223,40 @@ FocusScope {
                     }
                     opacity: Math.max(.001, arrival)
                     transform: Translate { y: (1 - tile.arrival) * 112 }
-                    Glyph {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 42; width: 76; name: modelData.icon
-                        tint: tile.highlighted ? Appearance.accent : "#b7acff"
-                        scale: tile.highlighted ? 1.17 : .88
-                        Behavior on scale { enabled: view.motion; NumberAnimation { duration: 350; easing.type: Easing.OutBack } }
+                    Image {
+                        anchors.fill: parent; source: view.artwork(tile.index)
+                        scale: tile.highlighted ? 1.14 : 1
+                        Behavior on scale { enabled: view.motion; NumberAnimation { duration: 750; easing.type: Easing.OutQuart } }
                     }
-                    Caption { y: 149; text: modelData.title; font.weight: Font.DemiBold }
-                    MouseArea { anchors.fill: parent; onClicked: view.choose(index) }
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#11060711" }
+                            GradientStop { position: .34; color: "transparent" }
+                            GradientStop { position: .95; color: "#ef060815" }
+                        }
+                    }
+                    Rectangle {
+                        x: 22; y: 20; width: 54; height: 54; radius: 27; color: "#aa060815"
+                        Glyph { anchors.centerIn: parent; width: 32; name: tile.modelData.icon; tint: "white" }
+                    }
+                    Text {
+                        x: 26; y: 156; width: 354; text: tile.modelData.title; color: "white"
+                        font.pixelSize: Appearance.px(31); font.weight: Font.DemiBold
+                    }
+                    Rectangle {
+                        anchors.fill: parent; color: tile.highlighted ? "transparent" : "#36050919"
+                        border.color: tile.highlighted ? Appearance.accent : "#30ffffff"
+                        border.width: tile.highlighted ? 5 : 1
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: view.choose(tile.index) }
                 }
             }
         }
-        Caption { y: 760; text: "No viewing history used. Streaming availability hasn’t been checked."; color: Appearance.muted }
-        Caption { y: 924; text: "← →  Choose a mood      OK  Show films      Back  Apps" }
+        Text { x: 112; y: 970; text: "← →   Browse      OK   Show films      Back   Apps"; color: "#e5e8fb"; font.pixelSize: Appearance.px(26) }
+        Text { anchors.right: parent.right; anchors.rightMargin: 112; y: 970; text: "No viewing history used"; color: Appearance.muted; font.pixelSize: Appearance.px(25) }
         MouseArea {
-            x: 1760; y: 60; width: 96; height: 96
+            x: 1730; y: 55; width: 96; height: 96
             onClicked: view.closed(false)
             Glyph { anchors.centerIn: parent; width: 42; name: "close" }
         }
@@ -174,8 +264,9 @@ FocusScope {
 
     Picks {
         id: picks
-        color: "#55050a16"
+        color: "#9a050a16"
         cinematic: true
+        shelf: view.mood
         anchors.fill: parent
         enabled: view.browsing
         visible: opacity > 0
