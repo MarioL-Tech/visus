@@ -144,7 +144,27 @@ details locally; selection is not sent back to the assistant.
 
 [`companion/actuarius.py`](companion/actuarius.py) runs on the trusted
 computer, not the TV. It is an integration library, not a deployed service.
-Apps → Ask AI still works offline and does not contact Relay.
+Apps → Ask AI still works offline. A separate **Ask Actuarius** action
+appears only for a connected one-shot broker. The dashboard never holds
+a Relay credential or calls a provider.
+
+The local trial runs a disposable TV and trusted computer together.
+`listen_once` connects to `/api/v1/assistant/films` on Core's same-user
+Unix socket, **not** its HTTPS listener. Only one broker or legacy invitation
+can be active. A private dashboard event advertises a fresh offer ID for
+90 seconds. The local `assistant.ask` action requires the ID and a mood
+index (0–3). Only the index goes to the broker; no room, history, account
+or arbitrary prompt comes from the TV. Even a paired remote can navigate
+to the button. The owner must separately authorize the mood before a turn.
+
+The broker has 210 seconds for the request. After a successful turn it
+sends the literal `invite` once on the same connection to begin the
+90-second review grant. Delivery still requires verified HTTPS. Back
+(`assistant.withdraw` with that ID), Home, timeout or disconnect ends
+the request and invalidates any unused grant. This cannot recall data
+already sent to a provider or retract displayed cards. Do not retry.
+Never forward the general Core socket or the Relay owner session between
+machines. A dedicated authenticated cross-machine link is not implemented.
 
 The private owner host must supply three operations to `recommend`:
 
@@ -168,12 +188,17 @@ resends or offline queue. Treat unknown outcomes as possibly delivered.
 The callbacks in the test simulate the broker and owner, not live permissions.
 
 [`companion/review.py`](companion/review.py) supplies the optional desktop
-`review` callback. Use it **only on the private owner computer**, on the
+`authorize` and `review` callbacks. Use them **only on the private owner computer**, on the
 main thread of an already authenticated Actuarius session. The dialog does
 not authenticate anyone. Never run it on a shared or mirrored desktop.
 The host must cancel the pending task if the owner session ends. It must
 serialize invitations even though the dialog refuses concurrent reviews.
-There is no new web endpoint or permanent connection to Relay.
+There is no new network listener or permanent connection to Relay.
+
+**Ask once** permits one turn with the displayed mood and optional private
+viewing preference. Decline, Escape or 22 seconds without a decision sends
+nothing. Do not type sensitive information: Relay stores the prompt and
+the provider sees the room context. This is not consent to show the answer.
 
 The dialog shows the target, paired browser labels, disclosure warning
 and exact plain-text film cards. Scroll to the bottom, check the text and
@@ -198,7 +223,7 @@ unshare --map-current-user --net --keep-caps bash -ec '
 ```
 
 For interactive testing add `--desktop` after the Relay path in the command
-above. This replaces the simulated decision with the Tk window, still
+above. This replaces the two simulated decisions with Tk windows, still
 using a disposable receiver and fictional provider. It needs a private
 local display accessible from the network namespace. The normal test
 remains headless. Neither test calls a live model.

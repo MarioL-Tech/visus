@@ -228,6 +228,140 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 actuarius.suggestions(reply)
 
+    async def test_film_broker(self):
+        path = "/api/v1/assistant/films"
+        sock = str(self.root / "film.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        private, phone = asyncio.Queue(), asyncio.Queue()
+        self.core.subscribers.update({private: True, phone: False})
+        async with aiohttp.ClientSession("http://localhost", connector=aiohttp.UnixConnector(path=sock)) as owner:
+            async def offer():
+                return (await asyncio.wait_for(private.get(), 2))["filmOffer"]
+
+            async def http(name, data):
+                return await owner.post("/api/v1/action", json={"action": name, "data": data})
+
+            self.assertEqual((await owner.get(path)).status, 409)
+            async with await self.tls_client() as sender:
+                self.pair.issue()
+                sender.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+                self.assertEqual((await sender.get(path)).status, 404)
+                with patch("transport.same_user", return_value=False):
+                    self.assertEqual((await owner.get(path)).status, 403)
+                async with owner.ws_connect(path) as broker:
+                    first = await offer()
+                    self.assertTrue(first)
+                    self.assertEqual((await owner.get(path)).status, 409)
+                    self.assertEqual((await http("assistant.invite", {})).status, 409)
+                    for action in ("assistant.ask", "assistant.withdraw"):
+                        with self.assertRaises(web.HTTPForbidden):
+                            await self.core.handle(action, {"id": first, "mood": 1}, False)
+                    for data in ({"id": first, "mood": True}, {"id": first, "mood": 4},
+                                 {"id": first, "mood": 1, "prompt": "not allowed"}):
+                        self.assertEqual((await http("assistant.ask", data)).status, 400)
+                    ask = {"id": first, "mood": 1}
+                    self.pair.issue()
+                    self.assertEqual((await http("assistant.ask", ask)).status, 409)
+                    self.pair.code = ""
+                    self.assertEqual((await http("assistant.ask", ask)).status, 200)
+                    self.assertEqual(await broker.receive_json(timeout=2), {"mood": 1})
+                    self.assertEqual((await http("assistant.ask", ask)).status, 409)
+                    self.assertFalse(self.core.assistant.key)
+                    await broker.send_str("invite")
+                    grant = await broker.receive_json(timeout=2)
+                    self.assertTrue(phone.empty())
+                    self.assertEqual((await http("assistant.withdraw", {"id": first})).status, 200)
+                    self.assertEqual(await offer(), "")
+                    sender.headers["Authorization"] = "Bearer " + grant["token"]
+                    reply = await sender.post("/api/v1/assistant/picks", json={"cards": [
+                        {"title": "Snow Moon", "reason": "A gentle mystery."}]})
+                    self.assertEqual(reply.status, 401)
+                async with owner.ws_connect(path) as broker:
+                    second = await offer()
+                    self.assertNotEqual(first, second)
+                    self.assertEqual((await http("assistant.withdraw", {"id": first})).status, 409)
+                    self.assertEqual((await http("assistant.ask", ask)).status, 409)
+                    await broker.send_str("invite")  # cannot skip TV selection
+                    self.assertEqual(await offer(), "")
+                    self.assertFalse(self.core.assistant.key)
+                async with owner.ws_connect(path) as broker:
+                    third = await offer()
+                    await http("assistant.ask", {"id": third, "mood": 3})
+                    self.assertEqual(await broker.receive_json(timeout=2), {"mood": 3})
+                    await broker.send_str("invite")
+                    await broker.receive_json(timeout=2)
+                self.assertEqual(await offer(), "")
+                self.assertFalse(self.core.assistant.key)
+                async with owner.ws_connect(path):
+                    expired = await offer()
+                    self.core.films.limit(0)
+                    self.assertEqual(await offer(), "")
+                    self.assertEqual((await http("assistant.ask", {"id": expired, "mood": 0})).status, 409)
+                self.assertTrue(phone.empty())
+
+    async def test_film_request(self):
+        sock = str(self.root / "core.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        queue = asyncio.Queue()
+        self.core.subscribers[queue] = True
+        async with await self.tls_client():
+            tls = ssl.create_default_context(cafile=str(self.root / "cert"))
+            turn = AsyncMock()
+            review = AsyncMock()
+
+            async def begin(authorize):
+                task = asyncio.create_task(actuarius.listen_once(sock, authorize=authorize, turn=turn,
+                    origin=self.pair.origin, tls=tls, review=review))
+                event = await asyncio.wait_for(queue.get(), 2)
+                identifier = event["filmOffer"]
+                self.assertTrue(identifier)
+                await self.core.handle("assistant.ask", {"id": identifier, "mood": 2}, True)
+                return task, identifier
+
+            authorize = AsyncMock(return_value=None)
+            task, _ = await begin(authorize)
+            self.assertEqual(await asyncio.wait_for(task, 2), "declined")
+            authorize.assert_awaited_once_with("Keep me guessing")
+            turn.assert_not_awaited()
+            self.assertFalse((await asyncio.wait_for(queue.get(), 2))["filmOffer"])
+
+            async def reply(body):
+                self.assertIn("Keep me guessing", body["message"])
+                self.assertIn("No horror", body["message"])
+                text = '{"cards":[{"title":"Snow Moon","reason":"A gentle mystery."}]}'
+                return "settled", dict(body, state="succeeded", reply=text,
+                                       replies=[dict(bot_id="a", name="Actuarius", text=text)])
+
+            opened = asyncio.Event()
+            closed = asyncio.Event()
+
+            async def pending(_):
+                opened.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    closed.set()
+
+            authorize.return_value = "No horror"
+            turn.side_effect = reply
+            review.side_effect = pending
+            task, identifier = await begin(authorize)
+            await asyncio.wait_for(opened.wait(), 2)
+            await self.core.handle("assistant.withdraw", {"id": identifier}, True)
+            self.assertEqual(await asyncio.wait_for(task, 2), "withdrawn")
+            self.assertTrue(closed.is_set())
+            self.assertFalse(self.core.assistant.key)
+            self.assertFalse((await asyncio.wait_for(queue.get(), 2))["filmOffer"])
+            self.assertIsNone(self.core.overlays.current)
+
+            review.side_effect = None
+            review.return_value = True
+            task, _ = await begin(authorize)
+            self.assertEqual(await asyncio.wait_for(task, 2), "accepted")
+            self.assertEqual(self.core.overlays.current["components"][0]["text"], "Snow Moon")
+            self.assertIsNone(self.core.films)
+            self.assertFalse(self.core.assistant.key)
+
     async def test_unix_owner(self):
         sock = str(self.root / "core.sock")
         await web.UnixSite(await self.runner(True), sock).start()

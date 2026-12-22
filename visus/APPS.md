@@ -20,17 +20,24 @@ Dock press Down twice, then Right and OK. A [paired computer](remote/README.md#s
 can request a silent live presentation. Only approve a sender you
 recognize. Back stops the session.
 
-**Apps → Ask AI** is currently an offline film guide. From the Dock,
+**Apps → Ask AI** defaults to an offline film guide. From the Dock,
 press Down twice, Right twice, then OK. Choose a mood with Left/Right
 and press OK for four curated films. OK opens the highlighted film’s
 details. Back restores the card, then the mood, then the Apps tile.
-No request is sent to an assistant or streaming service, and no title
+This sends no request to an assistant or streaming service, and no title
 starts playback. Availability is unknown. The landscape transitions,
 camera movement, card entrances and detail zoom follow Settings →
 Display → Animations. The four backgrounds and 16 original film
 illustrations in `dashboard/scenes/` are packaged locally, not fetched
 from streaming providers. Film art is numbered in shelf order, starting
 at zero. Keep it aligned with the titles in `dashboard/AskAI.qml`.
+
+Only while the [local broker trial](OVERLAYS.md#actuarius-companion-trial)
+is listening, **Down → Ask Actuarius → OK** requests the selected mood.
+OK on the mood itself still opens offline films. Back withdraws a pending
+request and restores the mood. The owner has to allow the turn privately
+and then review any suggestions before sharing. Neither action can be
+approved on the TV. No broker starts automatically on the NUC.
 
 Run `python3 -B tests/visus-picks.py` with the private Wayland test
 dependencies and grim. It checks both motion settings, four moods,

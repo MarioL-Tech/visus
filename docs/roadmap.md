@@ -1339,8 +1339,8 @@ Quickshell with a temporary HTTPS origin accepted four fictional titles.
 Right → OK selected the second card; Back twice closed details and the row
 without playback. TLS tests cover competing sends, cancellation during a
 read, expiry, prompt priority and separation from phone credentials.
-No live model or NUC test. The on-TV request UI and external adapter are
-still needed; never pass the invitation to the model.
+No live model or NUC test of the external invitation. Never pass the
+invitation to the model.
 
 **Apps → Ask AI · offline fallback.** The TV now offers four moods and
 16 curated films with details. No AI, browsing history, catalog query,
@@ -1351,7 +1351,7 @@ sunset, lake, city and planet scenes and 16 film illustrations are
 original offline artwork, not official posters. No external card fields
 select these assets. The ordinary
 external Picks overlay keeps its existing timing. The mood picker
-does not yet send requests to Actuarius. Test on the NUC for frame
+does not automatically send requests to Actuarius. Test on the NUC for frame
 pacing, power use and sofa readability before treating it as finished.
 The private 1080p and packaged virtual 4K checks covered all four rows,
 details and Back during the staggered entrance. The orbit moved at
@@ -1368,6 +1368,7 @@ Frame pacing, power use and sofa readability remain unmeasured.
 - [ ] Connect opaque artwork IDs to a trusted poster source, never model-supplied
   paths or URLs. Test the illustrated fallback, long text and empty results.
   Verify focus return over real players on the NUC.
+
 **22 December 2026 · [Actuarius companion trial](../visus/OVERLAYS.md#actuarius-companion-trial).**
 A disposable Relay, Pi with simulated provider responses, private review
 fixture and real loopback TLS receiver passed in a network namespace.
@@ -1383,9 +1384,18 @@ and Escape declined. Separate small and large display tests covered long
 text, timeout, cancellation and audience changes. This is a local review
 callback, not authentication or a deployed owner session.
 
-- [ ] Bind review to an authenticated Actuarius owner session. Connect the
-  serialized invitation broker and TV request UI using the
-  one-time invitation. Do not give the AI a full phone token. Separate
+**One-shot TV request · isolated trial.** A local Unix broker temporarily
+adds Down → Ask Actuarius to the mood picker. Only the mood index leaves
+the picker. The private computer asks before a turn and again before
+sharing. Packaged Dock → Unwind → broker → disposable Relay with simulated
+provider → TLS → second card details → Back passed using simulated owner
+decisions. A separate Xvfb run exercised both private dialogs and refusal.
+No permanent service, LAN broker, live model, or NUC request test.
+
+- [ ] Bind both decisions to an authenticated Actuarius owner session and
+  design a dedicated authenticated connection between the NUC and trusted
+  computer. Do not forward the general Core socket, share Relay credentials
+  with the TV or give the AI a phone token. Separate
   recommendation requests, presentation, user selection and launch permission.
 - [ ] Start catalog lookup with the external Jellyfin server, read-only and
   opt-in. Respect the current profile and parental limits. Ask before

@@ -1,5 +1,6 @@
 """Trusted computer only. No listener, credentials on disk or TV-side imports."""
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 import json
 import re
@@ -103,3 +104,63 @@ async def recommend(mood, preference, *, turn, origin, tls, invitation, review):
             # The TV may already have accepted the row. Never resend.
             pass
         return "unknown"
+
+
+async def listen_once(socket, *, authorize, turn, origin, tls, review):
+    """Local trial only. Never forward the TV's general Unix socket to a PC.
+
+    The private host must authorize the actual mood before any provider turn.
+    TV selection alone is not consent: it could come from a paired remote.
+    """
+    async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=str(socket))) as client:
+        async with client.ws_connect("http://localhost/api/v1/assistant/films",
+                                     max_msg_size=16384) as ws:
+            first = await ws.receive()
+            if first.type != aiohttp.WSMsgType.TEXT:
+                return "withdrawn"
+            index = first.json()["mood"]
+            if type(index) is not int or index not in range(len(MOODS)):
+                raise ValueError("Invalid TV mood")
+            mood = MOODS[index]
+            grant = asyncio.get_running_loop().create_future()
+            sending = False
+
+            @asynccontextmanager
+            async def invitation():
+                await ws.send_str("invite")
+                yield await grant
+
+            async def watch():
+                # Read throughout review so Back, broker expiry or disconnect
+                # closes the private dialog instead of leaving a stale decision.
+                async for message in ws:
+                    if grant.done() or message.type != aiohttp.WSMsgType.TEXT:
+                        break
+                    grant.set_result(message.json())
+
+            async def decide(preview):
+                nonlocal sending
+                sending = await review(preview) is True and not ws.closed
+                return sending
+
+            async def work():
+                async with asyncio.timeout(25):
+                    preference = await authorize(mood)
+                if preference is None:
+                    return "declined"
+                return await recommend(mood, preference, turn=turn, origin=origin, tls=tls,
+                                       invitation=invitation, review=decide)
+
+            reader = asyncio.create_task(watch())
+            attempt = asyncio.create_task(work())
+            try:
+                await asyncio.wait((reader, attempt), return_when=asyncio.FIRST_COMPLETED)
+                # Successful consumption also closes the socket. Only the HTTPS
+                # response distinguishes acceptance from a lost connection.
+                if attempt.done() or sending:
+                    return await attempt
+                return "withdrawn"
+            finally:
+                for task in (reader, attempt):
+                    task.cancel()
+                await asyncio.gather(reader, attempt, return_exceptions=True)

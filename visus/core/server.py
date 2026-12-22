@@ -44,6 +44,7 @@ class Core:
     def __init__(self, runtime, config):
         self.pairing = Pairing(config / "devices.json")
         self.assistant = AssistantInvite(self.pairing)
+        self.films = None
         self.overlays = Overlays()
         self.media = Media(runtime)
         self.ha = HomeAssistant()
@@ -82,6 +83,7 @@ class Core:
                 "photo": self.photos.snapshot(),
                 "spotifyPid": self.media.spotify_pid,
                 "remoteEnabled": self.remote_enabled,
+                "filmOffer": self.films.id if self.films else "",
                 "shortcuts": self.favorites(), "preferences": systeminfo.preferences(),
                 "layers": self.overlay("status", {})}
 
@@ -89,14 +91,21 @@ class Core:
         now = time.monotonic()
         return self.power_deadline > now or (bool(self.pairing.code) and self.pairing.expiry > now)
 
+    def film_busy(self):
+        return (self.photos.phase or self.prompt_active() or self.browser_starting
+                or self.media.apps.full_browser or (self.films and self.media.active)
+                or self.media.lock.locked()
+                or self.overlay("status", {})["overlay"])
+
     def present_picks(self, data):
         row = assistant_row(data)
-        if (self.photos.phase or self.prompt_active() or self.browser_starting
-                or self.media.apps.full_browser or self.media.lock.locked()
-                or self.overlay("status", {})["overlay"]):
+        if self.film_busy() or (self.films and self.films.ws.closed):
             raise web.HTTPConflict()
         # No await between the final authorization check and consumption.
-        self.assistant.cancel()
+        if self.films:
+            self.films.finish()
+        else:
+            self.assistant.cancel()
         self.overlay("show", row)
 
     def overlay(self, action, data):
@@ -169,6 +178,8 @@ class Core:
             if layer and layer["id"] == self.handset.menu_id:
                 self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
         self.last_active = self.media.active
+        if self.last_active and self.films and self.films.chosen:
+            self.films.finish()
         self.last_spotify = self.media.spotify_pid
         self.emit("active", active=self.last_active, spotifyPid=self.last_spotify, fullBrowser=self.media.apps.full_browser)
 
@@ -294,12 +305,28 @@ class Core:
                 raise web.HTTPForbidden()
         if not local and name not in REMOTE:
             raise web.HTTPForbidden()
+        if local and name in ("assistant.ask", "assistant.withdraw"):
+            session = self.films
+            if not session or not session.id or data.get("id") != session.id:
+                raise web.HTTPConflict()
+            if name == "assistant.ask":
+                await session.choose(data)
+            elif set(data) == {"id"}:
+                session.finish()
+            else:
+                raise ValueError()
+            return {}
         if local and name in ("assistant.invite", "assistant.cancel"):
             if data:
                 raise ValueError("No parameters expected")
             if name == "assistant.cancel":
-                self.assistant.cancel()
+                if self.films:
+                    self.films.finish()
+                else:
+                    self.assistant.cancel()
                 return {}
+            if self.films:
+                raise web.HTTPConflict()
             if not self.pairing.origin:
                 raise ValueError("Requires the private HTTPS listener")
             return self.assistant.issue()

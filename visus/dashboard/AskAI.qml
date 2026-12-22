@@ -1,9 +1,16 @@
 import QtQuick
 
-// Local recommendations only. No account, viewer history or model request.
+// OK on a mood always opens offline films. A broker can offer one extra action.
 FocusScope {
     id: view
     signal closed(bool goHome)
+    signal ask(int mood)
+    signal withdraw()
+    property string offer: ""
+    property bool waiting: false
+    property bool asking: false
+    onOfferChanged: asking = false
+    onWaitingChanged: asking = waiting
     property int mood: 0
     property bool browsing: false
     readonly property var shelves: [
@@ -29,17 +36,27 @@ FocusScope {
             ["Interstellar", 2014, "A pilot travels beyond the solar system to find a new home for humanity. Huge landscapes meet a very personal race against time."]]}
     ]
     function choose(index) {
+        if (waiting) return
+        asking = false
         mood = index
         browsing = true
     }
     Keys.onPressed: event => {
         event.accepted = true
+        const back = [Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape].includes(event.key)
+        const ok = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key)
         if (event.key === Qt.Key_Home) closed(true)
         else if (browsing) picks.keyPress(event)
-        else if ([Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape].includes(event.key)) closed(false)
+        else if (waiting) {
+            if (back) withdraw()
+        } else if (asking) {
+            if (back || event.key === Qt.Key_Up) asking = false
+            else if (ok && !event.isAutoRepeat) ask(mood)
+        } else if (back) closed(false)
+        else if (event.key === Qt.Key_Down && offer) asking = true
         else if (event.key === Qt.Key_Left) mood = Math.max(0, mood - 1)
         else if (event.key === Qt.Key_Right) mood = Math.min(shelves.length - 1, mood + 1)
-        else if (!event.isAutoRepeat && [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key)) choose(mood)
+        else if (!event.isAutoRepeat && ok) choose(mood)
     }
 
     readonly property bool motion: visible && Appearance.animations
@@ -152,7 +169,11 @@ FocusScope {
         Rectangle {
             x: 358; y: 81; width: 218; height: 46; radius: 23
             color: "#3310182b"; border.color: "#65dedfff"
-            Caption { anchors.verticalCenter: parent.verticalCenter; text: "Offline picks"; font.pixelSize: Appearance.px(24) }
+            Caption {
+                anchors.verticalCenter: parent.verticalCenter
+                text: view.asking ? "Actuarius" : "Offline picks"
+                font.pixelSize: Appearance.px(24)
+            }
         }
         Repeater {
             model: 4
@@ -207,7 +228,7 @@ FocusScope {
                     readonly property bool highlighted: view.mood === index
                     width: 400; height: 225
                     clip: true
-                    scale: highlighted ? 1.045 : 1
+                    scale: highlighted && !view.asking ? 1.045 : 1
                     Behavior on scale { enabled: view.motion; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                     property real arrival: 1
                     Component.onCompleted: if (view.motion) entrance.start()
@@ -242,11 +263,31 @@ FocusScope {
                     }
                     Rectangle {
                         anchors.fill: parent; color: tile.highlighted ? "transparent" : "#36050919"
-                        border.color: tile.highlighted ? Appearance.accent : "#30ffffff"
+                        border.color: tile.highlighted ? (view.asking ? "#96ffffff" : Appearance.accent) : "#30ffffff"
                         border.width: tile.highlighted ? 5 : 1
                     }
                     MouseArea { anchors.fill: parent; onClicked: view.choose(tile.index) }
                 }
+            }
+        }
+        Rectangle {
+            visible: !!view.offer
+            x: 112; y: 944; width: Math.max(350, label.implicitWidth + 120); height: 76; radius: 38
+            color: view.asking ? Appearance.accent : "#c11c2942"
+            Glyph {
+                x: 28; anchors.verticalCenter: parent.verticalCenter; width: 34
+                name: "spark"; tint: view.asking ? "#101525" : Appearance.accent
+            }
+            Text {
+                id: label
+                x: 82; anchors.verticalCenter: parent.verticalCenter
+                color: view.asking ? "#101525" : "white"
+                font.pixelSize: Appearance.px(27); font.weight: Font.DemiBold
+                text: view.waiting ? "Waiting for Actuarius  ·  Back to cancel" : "Ask Actuarius"
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: if (view.waiting) view.withdraw(); else view.ask(view.mood)
             }
         }
         MouseArea {

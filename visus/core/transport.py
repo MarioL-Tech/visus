@@ -61,6 +61,67 @@ class AssistantInvite:
             raise web.HTTPUnauthorized()
 
 
+class FilmSession:
+    """One trusted Unix connection, one TV choice and at most one invitation."""
+
+    def __init__(self, core):
+        self.core = core
+        self.ws = web.WebSocketResponse(heartbeat=10, timeout=1, max_msg_size=64)
+        self.id = ""
+        self.chosen = False
+        self.timer = None
+
+    def limit(self, seconds):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = asyncio.get_running_loop().call_later(seconds, self.finish)
+
+    def finish(self):
+        if self.core.films is not self:
+            return
+        if self.timer:
+            self.timer.cancel()
+        self.core.films = None
+        self.core.assistant.cancel()
+        self.core.emit("films", private=True, filmOffer="")
+        if self.ws.prepared and not self.ws.closed:
+            asyncio.create_task(self.ws.close())
+
+    async def choose(self, data):
+        if set(data) != {"id", "mood"} or type(data["mood"]) is not int or data["mood"] not in range(4):
+            raise ValueError("Choose a film mood")
+        if self.chosen or self.ws.closed or self.core.film_busy():
+            raise web.HTTPConflict()
+        self.chosen = True
+        self.limit(210)  # owner decision, inference and review
+        await self.ws.send_json({"mood": data["mood"]})
+
+    async def serve(self, request):
+        core = self.core
+        if (core.films or not core.pairing.origin
+                or core.assistant.deadline > time.monotonic()):
+            raise web.HTTPConflict()
+        core.assistant.cancel()  # Discard an expired legacy invitation.
+        core.films = self
+        try:
+            await self.ws.prepare(request)
+            if core.films is not self:
+                await self.ws.close()
+                return self.ws
+            self.id = secrets.token_hex(16)
+            self.limit(90)
+            core.emit("films", private=True, filmOffer=self.id)
+            async for message in self.ws:
+                if (core.films is not self or not self.chosen or message.data != "invite"
+                        or core.assistant.key or core.film_busy()):
+                    break
+                self.limit(90)
+                await self.ws.send_json(core.assistant.issue())
+        finally:
+            self.finish()
+        return self.ws
+
+
 class Pairing:
     def __init__(self, path):
         self.generation = 0
@@ -199,6 +260,9 @@ def application(core, assets, local=False):
             raise ValueError()
         return obj
 
+    async def film_broker(request):
+        return await FilmSession(core).serve(request)
+
     async def assistant_picks(request):
         data = await body(request)
         # A grant can expire, be replaced or be used while reading the body.
@@ -288,6 +352,8 @@ def application(core, assets, local=False):
             pass
         finally:
             core.subscribers.pop(queue, None)
+            if local and core.films and core.films.chosen and not any(core.subscribers.values()):
+                core.films.finish()
             if ws:
                 reader.cancel()
                 await asyncio.gather(reader, return_exceptions=True)
@@ -300,6 +366,7 @@ def application(core, assets, local=False):
     app.router.add_get("/api/v1/events", events)
     if local:
         app.router.add_get("/api/v1/watch", events)
+        app.router.add_get("/api/v1/assistant/films", film_broker)
     else:
         async def connection_check(request):
             return web.Response(text="Visus HTTPS reached. This check grants no access. "

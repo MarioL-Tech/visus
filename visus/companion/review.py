@@ -4,6 +4,7 @@ No credentials, provider, listener or TV access here. Run this file directly
 for a local, fictional preview that cannot transmit anything.
 """
 import asyncio
+from contextlib import contextmanager
 import math
 import threading
 import time
@@ -118,18 +119,77 @@ class Review:
         return self.decision and time.monotonic() < self.deadline
 
 
-async def review(preview, *, demo=False):
-    """Call on the main thread of the authenticated private owner host."""
+@contextmanager
+def private_window():
     if not _active.acquire(blocking=False):
-        return False
+        yield None
+        return
     try:
         window = tk.Tk()
         try:
-            return await Review(window, preview, demo=demo).wait()
+            yield window
         finally:
             window.destroy()
     finally:
         _active.release()
+
+
+async def review(preview, *, demo=False):
+    """Call on the main thread of the authenticated private owner host."""
+    with private_window() as window:
+        if window is None:
+            return False
+        return await Review(window, preview, demo=demo).wait()
+
+
+async def authorize(mood):
+    """Separate consent for one provider turn, never for sharing its reply."""
+    with private_window() as window:
+        if window is None:
+            return None
+        decision = asyncio.get_running_loop().create_future()
+        deadline = time.monotonic() + 22
+
+        def finish(value=None):
+            if not decision.done():
+                decision.set_result(value)
+
+        window.title("Actuarius · Film request")
+        window.configure(bg=INK, padx=26, pady=20)
+        window.protocol("WM_DELETE_WINDOW", finish)
+        window.bind("<Escape>", lambda _: finish())
+        tk.Label(window, text="VISUS    /    REQUEST FROM A SHARED TV", font=("Sans", -14, "bold"),
+                 bg=INK, fg=MINT).pack(anchor="w")
+        tk.Label(window, text=mood, font=("Sans", -26, "bold"), bg=INK, fg=TEXT).pack(anchor="w", pady=8)
+        tk.Label(window, bg=INK, fg=MUTED, font=("Sans", -16), justify="left", wraplength=500,
+                 text="A paired remote could have chosen this mood. Send it and your optional preference "
+                      "to Actuarius? Relay stores the turn. The provider may receive prior room context. "
+                      "Sharing the reply requires another decision.").pack(anchor="w")
+        tk.Label(window, bg=INK, fg=TEXT, font=("Sans", -15),
+                 text="Viewing preference (optional, 240 characters)").pack(anchor="w", pady=(16, 5))
+        value = tk.StringVar(window)
+        entry = tk.Entry(window, textvariable=value, bg=PANEL, fg=TEXT, exportselection=False,
+                         insertbackground=MINT, font=("Sans", -16), relief="flat")
+        entry.pack(fill="x", ipady=8)
+        buttons = tk.Frame(window, bg=INK)
+        buttons.pack(fill="x", pady=(18, 0))
+        style = dict(font=("Sans", -15, "bold"), relief="flat", padx=16, pady=9)
+        decline = tk.Button(buttons, text="Decline", command=finish, bg=PANEL, fg=TEXT, **style)
+        decline.pack(side="left")
+        decline.focus_set()
+        text = tk.Label(buttons, bg=INK, fg=MUTED, font=("Sans", -14))
+        text.pack(side="left", padx=14)
+        allow = tk.Button(buttons, text="Ask once", command=lambda: finish(value.get().strip()),
+                          bg=MINT, fg=INK, **style)
+        allow.pack(side="right")
+        while time.monotonic() < deadline:
+            text.configure(text=f"{math.ceil(deadline - time.monotonic())} s remaining")
+            allow.configure(state="normal" if len(value.get()) <= 240 else "disabled")
+            window.update()
+            if decision.done():
+                return decision.result() if time.monotonic() < deadline else None
+            await asyncio.sleep(.05)
+        return None
 
 
 if __name__ == "__main__":

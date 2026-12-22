@@ -1,9 +1,9 @@
-"""Exercise the local Ask AI fallback with no assistant, model or library."""
+"""Exercise offline Ask AI and a one-shot broker stub with no model or library."""
 import asyncio
 import re
 import subprocess
 
-from visus_wayland import run
+from visus_wayland import run, wait_for_dock
 
 
 async def picks(tv):
@@ -23,18 +23,23 @@ async def picks(tv):
     def mood(index):
         return pixels(f"{98 + index * 432},664 427x248", "83f7d1") > 900
 
-    tv.start("wtype", "-s", "45000")
+    tv.start("wtype", "-s", "90000")
     for size in (100, 80):
         await tv.event("snapshot", preferences=dict(homeLayout="dock", animations=size == 100,
                        wallpaper="solid", textSize=size, saver=0, timeout=0),
                        active="", spotifyPid=0, remoteEnabled=False)
+        if size == 100:
+            await wait_for_dock(tv)
         await tv.keys("Down", "Down", "Right", "Right", "Return")
         await tv.wait_for(lambda: mood(0))
         # The orbit moves without input; disabled animations must freeze it.
         await asyncio.sleep(.6)
         orbit = region("100,60 90x90")
-        await asyncio.sleep(.38)
-        assert (orbit != region("100,60 90x90")) == (size == 100)
+        if size == 100:
+            await tv.wait_for(lambda: orbit != region("100,60 90x90"))
+        else:
+            await asyncio.sleep(.5)
+            assert orbit == region("100,60 90x90")
         scenes = set()
         rows = set()
         for i in range(4):
@@ -63,7 +68,32 @@ async def picks(tv):
         assert mood(0)
         assert not tv.calls.read_text(), "Offline picks must not send requests or launch media"
         await tv.keys("Escape", "Escape")
-    print("Ask AI: four offline moods, card focus, details, Back and Apps restoration passed")
+        await tv.keys("Down", "Down", "Right", "Right", "Return")
+        await tv.wait_for(lambda: mood(0))
+        # A local broker can offer one extra action below the mood row.
+        await tv.event("films", filmOffer="first")
+        await tv.keys("Right", "Down")
+        await tv.wait_for(lambda: pixels("122,955 310x52", "83f7d1") > 7000)
+        assert not tv.calls.read_text()
+        await tv.keys("Up", "Return")
+        await tv.wait_for(lambda: pixels("210,255 360x500", "83f7d1") > 4000)
+        assert not tv.calls.read_text(), "OK on a mood must still be offline"
+        await tv.keys("Escape", "Down", "Return", "Return")
+        await tv.expect("assistant.ask", {"id": "first", "mood": 1})
+        await tv.keys("Escape")
+        await tv.expect("assistant.withdraw", {"id": "first"})
+        await tv.wait_for(lambda: mood(1))
+        await tv.event("films", filmOffer="second")
+        await tv.keys("Down", "Return")
+        await tv.expect("assistant.ask", {"id": "second", "mood": 1})
+        await tv.event("films", filmOffer="")
+        await tv.wait_for(lambda: mood(1))
+        await tv.event("films", filmOffer="third")
+        await tv.keys("Down", "Return")
+        await tv.expect("assistant.ask", {"id": "third", "mood": 1})
+        await tv.keys("Home")
+        await tv.expect("assistant.withdraw", {"id": "third"})
+    print("Ask AI: offline moods, details, broker opt-in, Back and Home cancellation passed")
 
 
 run(picks)

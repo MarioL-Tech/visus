@@ -1,6 +1,5 @@
 """Optional offline interoperability test. Run only with a trusted Relay checkout."""
 import asyncio
-from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
@@ -59,13 +58,12 @@ class Trial(tv.CoreTest):
                 self.assertTrue(any(event == "delta" for event, _ in events))
                 return events[-1]
 
-            @asynccontextmanager
-            async def invitation():
-                grant = await core.handle("assistant.invite", {}, True)
-                try:
-                    yield grant
-                finally:
-                    await core.handle("assistant.cancel", {}, True)
+            async def authorize(mood):
+                self.assertEqual(mood, "Unwind")
+                self.assertFalse((state / "payload").exists())
+                if desktop:
+                    return await owner_authorize(mood)
+                return "gentle comedy"
 
             async def review(preview):
                 self.assertEqual(preview.cards, tuple((c["title"], c["reason"]) for c in cards))
@@ -74,8 +72,16 @@ class Trial(tv.CoreTest):
                     return await owner_review(preview)
                 return True  # Simulated private owner only in this isolated test.
 
-            result = await tv.actuarius.recommend("Unwind", "gentle comedy", turn=turn,
-                origin=core.pairing.origin, tls=tls, invitation=invitation, review=review)
+            socket_path = str(self.root / "core.sock")
+            await tv.web.UnixSite(await self.runner(True), socket_path).start()
+            events = asyncio.Queue()
+            core.subscribers[events] = True
+            async with asyncio.TaskGroup() as group:
+                task = group.create_task(tv.actuarius.listen_once(socket_path, authorize=authorize,
+                    turn=turn, origin=core.pairing.origin, tls=tls, review=review))
+                offer = await asyncio.wait_for(events.get(), 3)
+                await core.handle("assistant.ask", {"id": offer["filmOffer"], "mood": 1}, True)
+            result = task.result()
             if desktop and result == "declined":
                 self.assertIsNone(core.overlays.current)
                 self.assertFalse(core.assistant.key)
@@ -87,7 +93,9 @@ class Trial(tv.CoreTest):
             self.assertEqual(shown["duration"], 30000)
             self.assertFalse(core.assistant.key or core.media.active or core.pairing.devices)
             prompt = (state / "payload").read_text()
-            self.assertTrue("gentle comedy" in prompt and "Unwind" in prompt)
+            self.assertIn("Unwind", prompt)
+            if not desktop:
+                self.assertIn("gentle comedy", prompt)
             self.assertFalse(token in prompt or core.pairing.origin in prompt)
             if desktop:
                 print("Accepted by the disposable receiver. No real TV contacted.")
@@ -99,7 +107,7 @@ if __name__ == "__main__":
     desktop = "--desktop" in sys.argv
     if desktop:
         sys.argv.remove("--desktop")
-        from review import review as owner_review
+        from review import authorize as owner_authorize, review as owner_review
     relay = Path(sys.argv.pop(1)).resolve()
     os.chdir(relay)
     sys.path.insert(0, str(relay / "tests"))

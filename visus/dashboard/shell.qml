@@ -18,6 +18,15 @@ ShellRoot {
     property date now: new Date()
     property string pendingPower: ""
     property bool localKeyRequired: true
+    property string filmOffer: ""
+    property string filmRequest: ""
+    onFilmOfferChanged: filmRequest = ""
+    function withdrawFilm() {
+        const id = filmRequest
+        if (!id) return
+        filmOffer = ""
+        if (online) send("assistant.withdraw", {id})
+    }
 
     // Focus rows: top navigation, page content, shortcuts/audio, power.
     property int row: 1
@@ -261,6 +270,9 @@ ShellRoot {
         id: request
         Process {
             onExited: (code, status) => {
+                if (command[1] === "assistant.ask" && (code || status) &&
+                        root.filmRequest === JSON.parse(command[2]).id) root.withdrawFilm()
+                if (command[1] === "assistant.withdraw") { destroy(); return }
                 if ((code !== 0 || status !== 0) && !root.pendingPower) root.message = "Action unavailable"
                 destroy()
             }
@@ -270,8 +282,10 @@ ShellRoot {
         if (e.event === "heartbeat") return
         if (e.event === "snapshot") {
             localKeyRequired = e.remoteEnabled !== false
+            filmOffer = e.filmOffer ?? ""
             online = true
         }
+        if (e.event === "films") filmOffer = e.filmOffer ?? ""
         if (e.preferences) Appearance.apply(e.preferences)
         if (e.photo !== undefined) photo = e.photo
         if (e.shortcuts) pinned = e.shortcuts
@@ -319,7 +333,9 @@ ShellRoot {
         }
         onExited: {
             root.fullBrowser = false
+            root.withdrawFilm()
             root.online = false
+            root.filmOffer = ""
             root.photo = null
             root.activeApp = ""
             root.spotifyPid = 0
@@ -540,7 +556,12 @@ ShellRoot {
         case "smart": wireless.setSource("SmartHome.qml", { localKeyRequired }); break
         case "clients": wireless.setSource("AppSettings.qml", { localKeyRequired }); break
         case "remote": wireless.setSource("Remote.qml"); break
-        case "assistant": wireless.setSource("AskAI.qml"); break
+        case "assistant":
+            wireless.setSource("AskAI.qml", {
+                offer: Qt.binding(() => root.filmOffer),
+                waiting: Qt.binding(() => !!root.filmRequest)
+            })
+            break
         case "photo": case "video": case "screen":
             if (action !== "photo" && spotifyPid) message = "Stop Spotify before sharing"
             else if (localKeyRequired) send(action + ".open")
@@ -919,11 +940,18 @@ ShellRoot {
             Loader {
                 id: wireless
                 anchors.fill: parent
+                onItemChanged: if (!item) root.withdrawFilm()
                 onLoaded: item.forceActiveFocus()
                 onStatusChanged: if (status === Loader.Error) root.message = "Cannot open this section"
                 Connections {
                     target: wireless.item
                     ignoreUnknownSignals: true
+                    function onAsk(mood) {
+                        if (!root.online || !root.filmOffer || root.filmRequest) return
+                        root.filmRequest = root.filmOffer
+                        root.send("assistant.ask", {id: root.filmOffer, mood})
+                    }
+                    function onWithdraw() { root.withdrawFilm() }
                     function onOpenWifi() { wireless.setSource("Wireless.qml", {wifi:true}) }
                     function onPreferencesChangedByUser(values) { Appearance.apply(values) }
                     function onClosed(goHome) {
