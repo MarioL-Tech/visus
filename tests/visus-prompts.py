@@ -46,6 +46,33 @@ visus_g20s.SOCKET = "test.sock"
 sys.exit(0 if visus_g20s.request() else 1)
 """)
     helper.chmod(0o700)
+    jellyfin = tv.calls.parent / "visus-jellyfin-approval"
+    jellyfin.write_text(f"""#!{sys.executable} -B
+import sys
+sys.path.insert(0, {str(DASHBOARD.parent)!r})
+import visus_g20s
+visus_g20s.JELLYFIN_SOCKET = "server.sock"
+sys.exit(0 if len(sys.argv) == 1 and visus_g20s.request("jellyfin") else 1)
+""")
+    jellyfin.chmod(0o700)
+    holds = asyncio.Queue()
+
+    async def server_hold(reader, writer):
+        writer.write(b"ready\n")
+        await writer.drain()
+        holds.put_nowait((reader, writer))
+
+    server_listener = await asyncio.start_unix_server(server_hold, str(tv.calls.parent / "server.sock"))
+    tv.stack.callback(server_listener.close)
+
+    async def pending():
+        return await asyncio.wait_for(holds.get(), 3)
+
+    async def cancelled(reader, writer):
+        assert await asyncio.wait_for(reader.read(), 3) == b""
+        writer.close()
+        assert not tv.calls.read_text(), "Cancelled hold saved a server"
+
     attempts = asyncio.Queue()
     async def connected(reader, writer):
         writer.write(b"ready\n")
@@ -135,7 +162,37 @@ sys.exit(0 if visus_g20s.request() else 1)
     await keys("Down", "Down", *(["Right"] * 8), "Return")  # Done
     await keys("Return", "Return")
     assert not tv.calls.read_text(), "Editing or OK saved a protected server"
-    await keys("F12")
+    reader, writer = await pending()
+    assert holds.empty() and attempts.empty()
+    await keys("x", "BackSpace")  # Even a change back to the same URL disarms.
+    await cancelled(reader, writer)
+    for wrong in (b"spotify\n", b"phone\n", b"share\n", b"revoke\n", b""):
+        await keys("Return")
+        _, writer = await pending()
+        writer.write(wrong)
+        await writer.drain()
+        writer.close()
+        await asyncio.sleep(.35)
+        assert not tv.calls.read_text(), "Another purpose approved Jellyfin"
+    await keys("Return")
+    reader, writer = await pending()
+    await keys("Down", "Escape")
+    await cancelled(reader, writer)
+    await keys("Return")
+    reader, writer = await pending()
+    await tv.reconnect()
+    await cancelled(reader, writer)
+    await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
+    await keys("Return")
+    reader, writer = await pending()
+    await event("active", active="mpv")
+    await cancelled(reader, writer)
+    await event("active", active="")
+    await keys("Return")
+    _, writer = await pending()
+    writer.write(b"jellyfin\n")
+    await writer.drain()
+    writer.close()
     await saved("reviewed")
     await keys("Escape")
 
@@ -245,9 +302,28 @@ sys.exit(0 if visus_g20s.request() else 1)
     assert not tv.calls.read_text(), "Open editor missed the new local approval requirement"
     await event("snapshot", preferences=prefs, remoteEnabled=False, active="")
     await keys("Return")
-    assert not tv.calls.read_text(), "Open confirmation silently lost its F12 requirement"
+    assert not tv.calls.read_text(), "Open confirmation lost its local approval requirement"
+    reader, writer = await pending()
+    await keys("Escape")
+    await cancelled(reader, writer)
+    await keys("Return", "Return")
+    reader, writer = await pending()
     await keys("F12")
     await saved("cleared")
+    await cancelled(reader, writer)
+    await keys("Return")
+    _, writer = await pending()
+    writer.write(b"jellyfin\n")
+    await writer.drain()
+    writer.close()
+    await saved("cleared")
+    await keys("Return")
+    reader, writer = await pending()
+    await keys("Home")
+    await cancelled(reader, writer)
+    assert holds.empty()
+    server_listener.close()
+    await server_listener.wait_closed()
     listener.close()
     assert attempts.empty()
     await asyncio.wait_for(listener.wait_closed(), 3)

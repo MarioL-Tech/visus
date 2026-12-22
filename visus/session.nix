@@ -85,6 +85,9 @@ let
   revokeApproval = pkgs.writeShellScriptBin "visus-revoke-approval" ''
     exec ${receiver} --request-revoke
   '';
+  jellyfinApproval = pkgs.writeShellScriptBin "visus-jellyfin-approval" ''
+    exec ${receiver} --request-jellyfin
+  '';
   approvalSocket = name: {
     wantedBy = [ "sockets.target" ];
     socketConfig = {
@@ -143,6 +146,7 @@ let
       phoneApproval
       shareApproval
       revokeApproval
+      jellyfinApproval
       browserInput
       wtype
       systemd
@@ -176,6 +180,8 @@ in
   systemd.services."visus-share-approval@" = approvalService "photo or video offer" "--serve-share";
   systemd.sockets.visus-revoke-approval = approvalSocket "revoke";
   systemd.services."visus-revoke-approval@" = approvalService "remove one remote pairing" "--serve-revoke";
+  systemd.sockets.visus-jellyfin-approval = approvalSocket "jellyfin";
+  systemd.services."visus-jellyfin-approval@" = approvalService "Jellyfin server address" "--serve-jellyfin";
 
   programs.hyprland.enable = true;
   # Let greetd restart the TV session. start-hyprland would replace the TV

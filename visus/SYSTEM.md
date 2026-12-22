@@ -227,6 +227,16 @@ helper only accepts the sharing reply. Back declines, F12 accepts, and
 losing focus or replacing the offer cancels a pending check. Run
 `python3 -B tests/visus-share-approval.py` for the private socket test.
 
+## Physical Jellyfin server confirmation
+
+The Applications editor uses `visus-jellyfin-approval` and the separate
+`/run/visus-jellyfin-approval.sock` with the shared receiver lock. No URL
+is sent to this helper. Only a fresh Jellyfin reply while the same address
+is under review can save or clear it. A changed draft, opening the keyboard,
+Back, loss of focus or watch interruption disarms the check. Local F12
+remains available. Test with `python3 -B tests/visus-prompts.py` in the
+private Wayland fixture, never against a real server or account.
+
 ## Physical Chrome sign-in confirmation
 
 Spotify, Prime Video, Disney+ and Joyn use the same physical hold.

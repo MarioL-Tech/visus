@@ -493,9 +493,14 @@ all consent, account selection and real-device validation.
     the draft and Done returns it to the editor for review. In both repos,
     private Sway/Quickshell tests entered dummy URLs, rejected an overlay
     during editing and checked discard and explicit save. With phone
-    control enabled, repeated OK could not save. With it disabled, a
-    separate OK was required. Only a command stub received the dummy URL.
-    Search keyboard regression tests and the local TV host build passed.
+    control enabled, repeated OK could not save. A dedicated G20S hold
+    can now confirm the reviewed address, with local F12 as a fallback.
+    The private prompt fixture checked address edits, focus and watch
+    loss, wrong replies and fresh approval. With phone control disabled,
+    a separate OK was required. Only a command stub received the dummy URL.
+    A disposable layout check fitted a 512-character address at 1080p.
+    Next offline check: keep a regression for the five approval clients
+    accepting only their own replies, including the Jellyfin client.
     Real-device layout, server connection and physical approval are pending.
   - **Home Assistant.** OK on either setup field opens an address keyboard
     or a separate masked token editor. `tests/visus-settings.py` passed
@@ -544,7 +549,7 @@ all consent, account selection and real-device validation.
     agent tests also reject a queued reply after cancellation or release.
     No real pairing or server is needed.
   - **Keyboard still needed.** With phone access enabled, local F12 protects
-    Jellyfin server changes, profile resets, Home Assistant configuration
+    profile resets, Home Assistant configuration
     and power actions. Removing all paired browsers needs F12 twice.
     Individual browser removal already supports a dedicated physical hold.
     Do not substitute ordinary remote OK for a local approval.
@@ -1230,10 +1235,12 @@ uses Relay's disposable socketpair enrollment and private test session
 with Core's loopback WSS and HTTPS endpoints. Logout, revocation or TV
 Back at either approval sent no cards. Back also invalidated late owner
 decisions. Both approvals delivered the exact fictional row once and
-Relay received the matching receipt. A separate 66-case socketpair
-check exercised both stages and all three completion orders: clean EOF,
-truncation, invalid lengths, duplicate replies, cancel, bad JSON, wrong
-target, valid reply followed by EOF and transport failure. Zero POSTs.
+Relay received the matching receipt. Per Visus copy, these seven disposable
+checks are separate from the three offline Relay binary checks with fake TV
+delivery. Relay's `tests/film_fixture.py::adapter_orders` exercises the
+Python channel and adapter with a synthetic peer and fake POST: two stages
+× three callback orders × twelve outcomes = 72 cases, zero POSTs. The
+earlier 66-case count predates timeout coverage.
 This tests neither a production enrollment nor a live provider.
 
 - [ ] Bind both decisions to an authenticated Actuarius owner session.

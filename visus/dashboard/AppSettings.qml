@@ -16,6 +16,43 @@ FocusScope {
     property int choice: 0
     readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
     onInControlChanged: if (!inControl && dialog === "reset") choice = 0
+    readonly property bool serverPrompt: inControl && localKeyRequired && dialog === "server" &&
+        !editingAddress && !request.running
+    onServerPromptChanged: if (!serverPrompt) cancelServerHold()
+    function cancelServerHold() {
+        if (!serverHold.armed) return
+        serverHold.armed = false
+        serverHold.address = ""
+        notice = ""
+        if (serverHold.running) serverHold.running = false
+    }
+    Process {
+        id: serverHold
+        command: ["visus-jellyfin-approval"]
+        property string address: ""
+        property bool armed: false
+        property bool pending: false
+        property bool ready: false
+        stdout: SplitParser {
+            onRead: line => {
+                if (line !== "ready" || !serverHold.armed || !view.serverPrompt) return
+                serverHold.ready = true
+                view.notice = "Hold G20S OK for 2–6 seconds, then release to " +
+                    (serverHold.address ? "save" : "clear") + " the server.   Back   Cancel"
+            }
+        }
+        onExited: (code, status) => {
+            pending = false
+            const reviewed = address
+            const accepted = ready && code === 0 && status === 0 && reviewed === server.text.trim()
+            address = ""
+            ready = false
+            if (!armed || !view.serverPrompt) return
+            armed = false
+            if (accepted) view.call("app.server", {url: reviewed})
+            else view.notice = "No confirmation. OK to retry, F12 to save, or Back to cancel."
+        }
+    }
     readonly property bool chromePrompt: inControl && localKeyRequired &&
         dialog === "app" && canSignIn && choices[choice] === "signin" &&
         !!selected?.installed && !request.running
@@ -112,17 +149,29 @@ FocusScope {
             return
         }
         if (localKeyRequired && !localKey && ((dialog === "app" && choices[choice] === "signin") ||
-                dialog === "server" || (dialog === "reset" && choice === 1))) {
+                (dialog === "reset" && choice === 1))) {
             notice = "Press F12 on the TV keyboard to confirm"
             return
         }
         if (!dialog) { select(list.currentIndex); return }
         if (dialog === "server") {
+            if (!inControl || editingAddress) return
             const url = server.text.trim()
             if (url && !/^https?:\/\/[a-zA-Z0-9._:\[\]-]+(\/[a-zA-Z0-9._~\/-]*)?$/.test(url)) {
                 notice = "Use http:// or https:// without credentials, query or fragment."
                 return
             }
+            if (localKeyRequired && !localKey) {
+                if (!serverPrompt || serverHold.pending) return
+                notice = "Release OK and wait for the G20S prompt…"
+                serverHold.address = url
+                serverHold.ready = false
+                serverHold.pending = true
+                serverHold.armed = true
+                serverHold.running = true
+                return
+            }
+            cancelServerHold()
             call("app.server", {url: url})
         } else if (dialog === "app") {
             if (choices[choice] === "reset" && canReset) { choice = 0; dialog = "reset" }
@@ -268,6 +317,15 @@ FocusScope {
             x: 190; y: 550; width: 1540; height: 110; highlighted: true; visible: view.dialog === "server" && !view.editingAddress
             TextInput {
                 id: server
+                onTextChanged: view.cancelServerHold()
+                // TextInput normally consumes Home as a cursor command.
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Home) {
+                        event.accepted = true
+                        view.cancelServerHold()
+                        view.closed(true)
+                    }
+                }
                 anchors.fill: parent; anchors.margins: 28; maximumLength: 512
                 color: "white"; font.pixelSize: Appearance.px(38); clip: true; selectByMouse: true
                 Keys.onDownPressed: event => {
@@ -280,6 +338,13 @@ FocusScope {
                 Keys.onReturnPressed: event => { if (!event.isAutoRepeat) view.accept() }
                 Keys.onEnterPressed: event => { if (!event.isAutoRepeat) view.accept() }
             }
+        }
+        Text {
+            x: 190; y: 680; width: 1540; height: 235
+            visible: serverHold.armed
+            color: "white"; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
+            font.pixelSize: Appearance.px(32); fontSizeMode: Text.Fit; minimumPixelSize: 22
+            text: serverHold.address || "Clear the saved address and choose a server in Jellyfin"
         }
         SearchKeyboard {
             id: addressBoard
@@ -322,7 +387,7 @@ FocusScope {
         text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
               request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
               "OK   Start G20S confirmation      F12   Open Chrome      Back   Cancel" : view.dialog === "server" ?
-              "↓   Keyboard      " + (view.localKeyRequired ? "Local F12" : "OK") + "   Save      Back   Cancel" :
+              "↓   Keyboard      " + (view.localKeyRequired ? "OK   Start G20S confirmation      F12" : "OK") + "   Save      Back   Cancel" :
               "")
     }
 }

@@ -139,6 +139,7 @@ SOCKET = "/run/visus-spotify-approval.sock"
 PHONE_SOCKET = "/run/visus-phone-approval.sock"
 SHARE_SOCKET = "/run/visus-share-approval.sock"
 REVOKE_SOCKET = "/run/visus-revoke-approval.sock"
+JELLYFIN_SOCKET = "/run/visus-jellyfin-approval.sock"
 HOLD_US = 2_000_000
 
 
@@ -215,7 +216,8 @@ def serve(channel, *, purpose):
 
 
 def request(purpose="spotify"):
-    sockets = {"spotify": SOCKET, "phone": PHONE_SOCKET, "share": SHARE_SOCKET, "revoke": REVOKE_SOCKET}
+    sockets = {"spotify": SOCKET, "phone": PHONE_SOCKET, "share": SHARE_SOCKET,
+               "revoke": REVOKE_SOCKET, "jellyfin": JELLYFIN_SOCKET}
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(17)
         channel.connect(sockets[purpose])
@@ -236,7 +238,7 @@ if __name__ == "__main__":
             # Keep the original unsuffixed Spotify command names.
             if len(sys.argv) != 2:
                 sys.exit(1)
-            command = re.fullmatch(r"--(request|serve)(?:-(phone|share|revoke))?", sys.argv[1])
+            command = re.fullmatch(r"--(request|serve)(?:-(phone|share|revoke|jellyfin))?", sys.argv[1])
             if not command:
                 sys.exit(1)
             purpose = command[2] or "spotify"

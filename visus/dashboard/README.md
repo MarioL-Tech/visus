@@ -72,7 +72,9 @@ retain their original grid or list navigation.
   for example when other sessions are open. Press Enter twice to confirm a
   restart or shutdown, or Back to cancel. With phone access configured,
   use local F12 instead of the second Enter. The same key protects revocation,
-  Jellyfin server changes, profile resets and HA configuration. For
+  profile resets and HA configuration. For the [Jellyfin server](../APPS.md),
+  review the address, tap OK, wait for the prompt, then hold physical
+  G20S OK for 2–6 seconds and release, or use local F12. For
   [phone pairing](../remote/README.md), use a fresh physical G20S hold
   after the connection check or local F12.
 - The launcher uses [Core](../CORE.md). Keep

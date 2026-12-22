@@ -11,6 +11,13 @@ on stdin rather than exposing the address in the command line. The address
 is still visible for review on the TV. Paired action responses omit the
 saved server even when another command returns application status.
 
+With phone control enabled, tap OK after reviewing the address, release
+and wait for the G20S prompt. Check the full address or the explicit
+clear message. Hold **physical G20S OK for 2–6 seconds**, then release
+within 15 seconds of the prompt. Local F12 still works. Back, editing,
+focus loss or a Core disconnect cancels the hold. A phone can start
+the prompt but cannot approve it. This does not authorize profile resets.
+
 ### Local files and device sharing
 
 From any Dock tile, press **Down** to jump to the Videos tile in Apps.
