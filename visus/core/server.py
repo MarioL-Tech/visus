@@ -265,9 +265,10 @@ class Core:
                 raise ValueError("Stop Spotify first")
             if action == "spotify.control":
                 if (not self.media.spotify_pid or data.get("pid") != self.media.spotify_pid
-                        or data.get("command") not in ("previous", "playpause", "next", "stop")):
+                        or data.get("command") not in ("previous", "playpause", "next", "stop", "play", "pause")):
                     raise ValueError("Background player changed")
-                action = "media.control"
+                if data["command"] not in ("play", "pause"):
+                    action = "media.control"
             switching = action in ("app.home", "app.launch", "media.play") or (
                 action == "media.control" and data.get("command") == "stop")
             if switching:
@@ -303,6 +304,10 @@ class Core:
             elif action == "media.play":
                 await self.media.play(data)
                 self.notify("media", self.media.title)
+            elif action == "spotify.control":
+                # The icon expressed a direction, not a toggle. Another
+                # controller may have reached that state during the wait.
+                await self.media.spotify_command(data["command"])
             elif action == "media.control":
                 # Chrome advertises seeking, but YouTube TV can pause instead.
                 # Only the viewer knows whether the timeline has focus.

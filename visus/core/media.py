@@ -343,6 +343,9 @@ class Media:
             raise
         self.title = file.name
 
+    async def spotify_command(self, *args):
+        await run("playerctl", "-p", f"chromium.instance{self.apps.process.pid}", *args)
+
     async def control(self, command, *, keys_blocked):
         if command == "stop":
             await self.home()
@@ -365,7 +368,7 @@ class Media:
                     writer.close()
         elif self.apps.active == "spotify":
             # Never send synthetic keys to the dashboard or another player.
-            await run("playerctl", "-p", f"chromium.instance{self.apps.process.pid}", *mpris)
+            await self.spotify_command(*mpris)
         elif self.active:
             target = self.control_target
             try:

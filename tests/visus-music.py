@@ -49,7 +49,7 @@ async def music(tv):
     await keys("Right", "Right", "Up", "Right")
     await focus(1)
     await keys("Return")
-    await expect("spotify.control", {"pid": 222, "command": "playpause"})
+    await expect("spotify.control", {"pid": 222, "command": "pause"})
     controls[222](False)
     await focus(0)
     await keys("Right")
@@ -108,7 +108,7 @@ async def music(tv):
     await event("photo", photo=None)
     await focus(1)
     await keys("Return")
-    await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    await expect("spotify.control", {"pid": 111, "command": "pause"})
     await keys("Left", "Return")
     await focus(None)  # Now Playing
     # Simulate the same player losing controls between tracks, with no artwork.
@@ -128,14 +128,14 @@ async def music(tv):
     await keys("Return")
     await expect("app.launch", {"id": "spotify"})
     await keys("Left", "Left", "Return")
-    await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    await expect("spotify.control", {"pid": 111, "command": "pause"})
     # Chrome advertised both skips during an actual Spotify ad. If one
     # was selected, the transition itself must not send a command.
     for direction in ("Right", "Left"):
         await keys(direction)
         controls[111](True, "Advertisement")
         await keys("Return")
-        await expect("spotify.control", {"pid": 111, "command": "playpause"})
+        await expect("spotify.control", {"pid": 111, "command": "pause"})
         controls[111](True, "Resumed")
         await keys(direction, "Return")
         command = "next" if direction == "Right" else "previous"
@@ -144,9 +144,9 @@ async def music(tv):
     # From Open, one step left must reach pause, never Next.
     controls[111](True, "Advertisement")
     await keys("Right", "Right", "Left", "Return")
-    await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    await expect("spotify.control", {"pid": 111, "command": "pause"})
     await keys("Left", "Return")
-    await expect("spotify.control", {"pid": 111, "command": "playpause"})
+    await expect("spotify.control", {"pid": 111, "command": "pause"})
     # A song can have the same title.
     controls[111](True, "Advertisement", "Fixture artist")
     await keys("Right", "Return")
@@ -242,7 +242,7 @@ async def delayed_widget(tv):
                 await tv.wait_for(waiting.exists)
             except AssertionError as error:
                 raise AssertionError(f"Dispatch-{layout}-{cause}") from error
-            assert waiting.read_text().splitlines() == ["next" if skip else "playpause"]
+            assert waiting.read_text().splitlines() == ["next" if skip else "pause"]
             if cause == "repeat":
                 await tv.keys("Return", "Return")
             elif cause == "folder":
@@ -286,7 +286,7 @@ async def delayed_widget(tv):
                 except AssertionError as error:
                     raise AssertionError(f"Withdrawal-{layout}-{cause}") from error
                 withdrawn.unlink()
-            expected = ["next" if skip else "playpause"]
+            expected = ["next" if skip else "pause"]
             if cause == "stop":
                 expected.append("stop")
             assert waiting.read_text().splitlines() == expected
@@ -297,7 +297,7 @@ async def delayed_widget(tv):
                 await widget_key(tv, "Up", 0)
                 await widget_key(tv, "Right", 1)
                 await tv.keys("Return")
-            command = "stop" if cause == "stop" else "playpause"
+            command = "stop" if cause == "stop" else "pause"
             await tv.expect("spotify.control", {"pid": 4242, "command": command})
             waiting.unlink()
     print("Widget duplicate OK, folder, sharing, replacement, reconnect, Stop priority and recovery passed")
@@ -325,7 +325,7 @@ async def changed_playback(tv):
             await tv.keys("Left", "Return")  # Now Playing
         elif mode == "stop":
             await tv.keys("Escape", "Right", "Right")
-        command = "stop" if mode == "stop" else "playpause"
+        command = {"pause": "pause", "metadata": "play", "play": "play", "stop": "stop"}[mode]
         delay.touch()
         await tv.keys("Return")
         await tv.wait_for(waiting.exists)
@@ -336,6 +336,7 @@ async def changed_playback(tv):
             withdrawn.unlink()
             assert not tv.calls.read_text(), "Obsolete toggle dispatched"
             delay.unlink()
+            command = "play" if mode == "pause" else "pause"
             await tv.keys("Return")
         else:
             # Let the same-status metadata change or the pause before Stop
@@ -351,7 +352,9 @@ DELAY = """
 if [ "$1" = spotify.control ] && [ -f delay ]; then
     trap 'touch withdrawn; exit 1' TERM
     case "$2" in
-        *playpause*) echo playpause ;;
+        *playpause*) echo unexpected ;;
+        *pause*) echo pause ;;
+        *play*) echo play ;;
         *next*) echo next ;;
         *stop*) echo stop ;;
         *) echo unexpected ;;

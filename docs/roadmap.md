@@ -753,8 +753,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   The private MPRIS fixture covers both directions, a same-state title
   change, explicit Stop and fresh input on Home and Now Playing. This
   only covers commands that have not yet reached Core.
-  Next: check a toggle already waiting inside Core and compare explicit
-  play/pause intent with the existing targeted player command.
+  Once in Core, a queued toggle could still invert the requested state.
+  Send the direction shown by the widget rather than a toggle. A private
+  two-player MPRIS test with playerctl received Pause and Play on the
+  intended instance only, including when already paused or playing.
+  This tests command delivery, not actual Spotify playback.
+  Next: check phone input already held when a modal opens. Keep ordinary
+  ordered presses, including Pause before Home, distinct from repeats.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

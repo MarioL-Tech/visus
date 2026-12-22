@@ -93,6 +93,11 @@ itself or remove the requirement for local approval.
   The local Spotify widget's `spotify.control` requests use these checks
   too, in addition to the parked player PID. A fresh press after returning
   Home can still control that browser.
+  Home and Now Playing send `play` or `pause` according to the icon at
+  activation. Core targets that operation at the parked Chromium instance
+  even if another controller has since reached the requested state. The
+  older local `playpause` command and the phone's separate generic toggle
+  still toggle. The phone cannot call `spotify.control`.
   Core rejects both dashboard commands while sharing is open or a phone
   power confirmation is pending. Opening a receiver invalidates requests
   still waiting for the lock, even if the receiver closes again.

@@ -298,7 +298,13 @@ ShellRoot {
             if (pendingMedia || activeApp) return
             message = ""
         }
-        const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(data)] })
+        // Keep the focus action named playpause, but send the exact intent
+        // shown by its icon. Core might have to wait behind another command.
+        const toggle = name === "spotify.control" && data.command === "playpause"
+        if (toggle && !canToggleMusic) return
+        const payload = toggle
+            ? {pid: data.pid, command: music.isPlaying ? "pause" : "play"} : data
+        const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(payload)] })
         if (name === "spotify.control") call.widgetCommand = data.command
         if (media) pendingMedia = call
         call.running = true

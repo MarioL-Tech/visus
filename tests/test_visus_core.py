@@ -1799,10 +1799,38 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("forward", self.core.handset.buttons)
             self.assertIn("rewind", self.core.handset.buttons)
 
+    async def test_widget_play_and_pause_are_explicit(self):
+        media = self.core.media
+        media.apps.current = "spotify"
+        browser = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.parked = True
+        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+            for command in ("pause", "play"):
+                data = {"pid": browser.pid, "command": command}
+                with self.assertRaises(web.HTTPForbidden):
+                    await self.core.handle("spotify.control", data, False)
+                with self.assertRaises(ValueError):
+                    await self.core.handle("spotify.control", dict(data, pid=1234), True)
+                with self.assertRaises((ValueError, KeyError)):
+                    await self.core.handle("media.control", {"command": command}, False)
+                send.assert_not_awaited()
+                async with media.lock:
+                    waiting = asyncio.create_task(self.core.handle("spotify.control", data, True))
+                    await asyncio.sleep(0)
+                    self.assertFalse(waiting.done())
+                await asyncio.wait_for(waiting, 1)
+                send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", command)
+                send.reset_mock()
+                media.parked = False
+                with self.assertRaises(ValueError):
+                    await self.core.handle("spotify.control", data, True)
+                media.parked = True
+                send.assert_not_awaited()
+
     async def test_spotify_widget_waiting_on_handoff(self):
         media = self.core.media
         with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
-            for command in ("playpause", "previous", "next", "stop"):
+            for command in ("playpause", "play", "pause", "previous", "next", "stop"):
                 with self.subTest(command=command):
                     send.reset_mock()
                     browser = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
