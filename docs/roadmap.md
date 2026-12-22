@@ -852,7 +852,9 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
 ## 2. Simplify Home and finish the screensaver
 
 **22 December 2026 · Home and Settings.** Dock and Classic use the local
-mountain panorama with a moving sky. Pins show names on focus rather than
+mountain panorama without a second wave over the sky. The ridge sits above
+the Dock and moves slightly with focus unless animations are off.
+Pins show names on focus rather than
 repeating every label. Apps and Settings no longer repeat generic subtitles
 or permanent key guides. Nine original light illustrations distinguish
 Settings categories. Display shows a layout preview, Audio has one volume
