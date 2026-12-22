@@ -1358,6 +1358,13 @@ details and Back during the staggered entrance. The orbit moved at
 100% text size with animations on and stayed still at 80% with them off.
 The packaged one-time HTTPS suggestion flow still passed separately.
 
+**22 December 2026 · Offline picker on the NUC.** Remote navigation and
+TV snapshots confirmed all four landscapes and 16 illustrated cards.
+Opening Jurassic Park under Take me away showed its details. Back restored
+the third card, then the fourth mood. Exiting restored Ask AI in Apps
+and Settings on the Dock. No playback or external assistant was involved.
+Frame pacing, power use and sofa readability remain unmeasured.
+
 - [ ] Connect opaque artwork IDs to a trusted poster source, never model-supplied
   paths or URLs. Test the illustrated fallback, long text and empty results.
   Verify focus return over real players on the NUC.
