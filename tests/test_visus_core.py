@@ -2099,6 +2099,98 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.core.handle("overlay.event", event, True)
         return event
 
+    async def test_dashboard_media_during_sharing(self):
+        media, receiver = self.core.media, self.core.photos
+        self.pair.origin = "https://visus.test"
+        self.pair.devices = {"fixture": "2026-01-01"}
+        file = {"folder": "Music", "file": "fixture.flac"}
+        with patch("apps.Apps._status", return_value={}), patch.object(media, "play", new_callable=AsyncMock) as play:
+            for kind, data in (("photo", {"width": 1, "height": 1}), ("video", {"bytes": 64}),
+                               ("screen", {"format": "rgb24-deflate-960x540"})):
+                for phase in ("waiting", "offered"):
+                    with self.subTest(kind=kind, phase=phase):
+                        await self.core.handle(kind + ".open", {}, True)
+                        if phase == "offered":
+                            receiver.offer("fixture", "Test", data)
+                        snapshot = receiver.snapshot()
+                        try:
+                            with self.assertRaises(ValueError):
+                                await self.core.handle("media.play", file, True)
+                            self.assertEqual(receiver.snapshot(), snapshot)
+                            play.assert_not_awaited()
+                        finally:
+                            receiver.close()
+            await self.core.handle("media.play", file, True)
+            play.assert_awaited_once_with(file)
+
+    async def test_widget_during_photo_approval(self):
+        media, receiver = self.core.media, self.core.photos
+        media.apps.current = "spotify"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.parked = True
+        self.pair.origin = "https://visus.test"
+        self.pair.devices = {"fixture": "2026-01-01"}
+        await self.core.handle("photo.open", {}, True)
+        receiver.offer("fixture", "Test", {"width": 1, "height": 1})
+        snapshot = receiver.snapshot()
+        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+            for command in ("playpause", "stop"):
+                with self.subTest(command=command):
+                    with self.assertRaises(ValueError):
+                        await self.core.handle("spotify.control", {"pid": 4242, "command": command}, True)
+                    self.assertEqual(receiver.snapshot(), snapshot)
+                    self.assertEqual(media.spotify_pid, 4242)
+                    send.assert_not_awaited()
+            await self.core.handle("photo.close", {"id": snapshot["id"]}, True)
+            await self.core.handle("spotify.control", {"pid": 4242, "command": "playpause"}, True)
+            send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", "play-pause")
+
+    async def test_dashboard_media_during_power_request(self):
+        media = self.core.media
+        self.core.subscribers[asyncio.Queue()] = True
+        media.apps.current = "spotify"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.parked = True
+        data = {"folder": "Videos", "file": "fixture.mp4"}
+        with patch("apps.Apps._status", return_value={}), patch.object(media, "play", new_callable=AsyncMock) as play:
+            await self.core.handle("power", {"command": "reboot"}, False)
+            deadline = self.core.power_deadline
+            with self.assertRaises(ValueError):
+                await self.core.handle("media.play", data, True)
+            with self.assertRaises(ValueError):
+                await self.core.handle("spotify.control", {"pid": 4242, "command": "stop"}, True)
+            play.assert_not_awaited()
+            self.assertEqual(self.core.power_deadline, deadline)
+            self.assertEqual(media.spotify_pid, 4242)
+            await self.core.handle("power.cancel", {}, True)
+            await self.core.handle("media.play", data, True)
+            play.assert_awaited_once_with(data)
+
+    async def test_sharing_at_media_lock_release(self):
+        media = self.core.media
+        self.pair.origin = "https://visus.test"
+        self.pair.devices = {"fixture": "2026-01-01"}
+        data = {"folder": "Music", "file": "fixture.flac"}
+        with patch("apps.Apps._status", return_value={}), patch.object(media, "play", new_callable=AsyncMock) as play:
+            for close in (False, True):
+                with self.subTest(close=close):
+                    async with media.lock:
+                        start = asyncio.create_task(self.core.handle("media.play", data, True))
+                        await asyncio.sleep(0)
+                        self.assertFalse(start.done())
+                    # The lock is free before its first waiter resumes.
+                    await self.core.handle("photo.open", {}, True)
+                    session = self.core.photos.snapshot()
+                    if close:
+                        await self.core.handle("photo.close", {"id": session["id"]}, True)
+                    with self.assertRaises(ValueError):
+                        await asyncio.wait_for(start, 1)
+                    self.assertEqual(self.core.photos.snapshot(), None if close else session)
+                    self.core.photos.close()
+                    play.assert_not_awaited()
+            await self.core.handle("media.play", data, True)
+            play.assert_awaited_once_with(data)
+
     async def test_file_waiting_on_focus(self):
         media = self.core.media
         data = {"folder": "Videos", "file": "fixture.mp4"}

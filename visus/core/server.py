@@ -242,7 +242,7 @@ class Core:
         if from_dashboard:
             # Even Home or switching between folders can leave the same
             # parked browser in place. Discard choices from the old UI.
-            if self.overlays.focused:
+            if self.photos.phase or self.power_deadline > time.monotonic() or self.overlays.focused:
                 raise ValueError("TV prompt active")
             focus = self.overlays.focus_generation
             selection = self.handoff, self.media.control_target
@@ -381,6 +381,9 @@ class Core:
                 if group != "photo" and (self.media.spotify_pid or self.media.held):
                     raise ValueError("Stop music before streaming")
                 self.photos.open(video=group == "video", screen=group == "screen")
+                # The media lock may be free before a queued waiter resumes.
+                # Do not let that old choice close or outlive this receiver.
+                self.handoff += 1
             elif action == "close":
                 if self.photos.id == data["id"]:
                     self.photos.close()

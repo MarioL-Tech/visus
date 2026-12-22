@@ -93,6 +93,9 @@ itself or remove the requirement for local approval.
   The local Spotify widget's `spotify.control` requests use these checks
   too, in addition to the parked player PID. A fresh press after returning
   Home can still control that browser.
+  Core rejects both dashboard commands while sharing is open or a phone
+  power confirmation is pending. Opening a receiver invalidates requests
+  still waiting for the lock, even if the receiver closes again.
   These checks do not cancel a player start already in progress.
   For local videos only, mpv saves the start position under the private
   `$XDG_RUNTIME_DIR/visus/resume` directory. This is session state, not

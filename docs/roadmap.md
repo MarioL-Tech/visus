@@ -742,8 +742,14 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   reconnect, Back and loss of skip controls using private fake MPRIS.
   The screensaver, Home and opening Spotify now withdraw the pending
   client too. Test the rendered saver, repeated wake OK and a fresh press.
-  Next: check late file and widget requests reaching Core after the
-  dashboard has handed focus to the sharing receiver.
+  Core could still start a late file or close an active offer after
+  sharing took focus. Exercise all three receivers, including an open
+  and close between media lock release and the next waiting task.
+  Verify widget Stop cannot dismiss photo approval and dashboard media
+  waits for phone power confirmation to clear. These are synthetic
+  requests with no real sender, player, approval or power action.
+  Next: check how a delayed widget toggle behaves when the same player
+  changes playback state before the client sends the command.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
