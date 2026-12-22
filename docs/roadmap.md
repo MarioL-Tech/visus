@@ -1159,6 +1159,14 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Phone MP4 check · local tests.** Apps → Send video now checks the
+same 96 KiB prefix as desktop drop and Core before requesting TV approval.
+The narrow browser fixture rejected a trailing index and an unreadable
+file, then cancelled a delayed read without sending an offer. The sender
+and receiver agreed on two generated H.264 exports with the index at
+opposite ends. This checks file layout, not decoder support or a real
+phone's file provider.
+
 **Photo dismissal feedback · local check.** The sender now checks the
 displayed photo session every three seconds while the dialog is open.
 A private loopback HTTPS test showed a generated red image on Quickshell,

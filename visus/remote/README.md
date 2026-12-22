@@ -125,7 +125,11 @@ QR reader. Keep that link private. No device platform is certified yet.
 1. Stop other playback including background Spotify. On the TV, open
    **Apps → Receive video**. On the sender, open **Apps → Send video**
    and select one fast-start MP4 within 90 seconds. Start with a short,
-   non-sensitive clip. The file bytes include embedded metadata.
+   non-sensitive clip. Before asking the TV, the browser checks the size
+   and reads up to 96 KiB locally to find the MP4 index. If the check
+   fails, choose another clip or export a fast-start copy. Nothing is
+   offered to the TV until this check passes. The check cannot guarantee
+   codec support. The file bytes include embedded metadata.
 2. Check the sender address and size. As for photos, tap OK, wait for
    the prompt, then hold OK on the physical G20S for 2–6 seconds and
    release. F12 on the TV keyboard also accepts. Back declines. Only

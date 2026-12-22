@@ -127,6 +127,18 @@ async function fastStart(file) {
   return false;
 }
 
+async function checkVideo(file) {
+  if (file.type !== 'video/mp4' || file.size < 32 || file.size > 2 * 1024 ** 3)
+    return 'Choose an MP4 up to 2 GiB.';
+  try {
+    if (!await fastStart(file))
+      return 'Visus needs the video index near the beginning. Export a fast-start MP4 copy or choose another video.';
+  } catch {
+    return 'Could not read the video. Download it to this device and try again.';
+  }
+  return '';
+}
+
 async function review(files) {
   const owner = token;
   if (!owner || sharing.open || desktopFile.disabled || transfer || stopping) return;
@@ -139,8 +151,9 @@ async function review(files) {
   const video = file.type === 'video/mp4';
   try {
     if (video) {
-      if (file.size < 32 || file.size > 2 * 1024 ** 3 || !await fastStart(file)) {
-        desktopStatus.textContent = 'Choose a fast-start MP4 up to 2 GiB with the index at the beginning.';
+      const problem = await checkVideo(file);
+      if (problem) {
+        desktopStatus.textContent = problem;
         return;
       }
     } else if (!['image/jpeg', 'image/png'].includes(file.type) || !file.size || file.size > 20 * 1024 ** 2) {
@@ -212,14 +225,14 @@ selectPhoto.onclick = () => {
   const file = reviewedFile;
   reviewedFile = null;
   selectPhoto.textContent = sharing.dataset.kind === 'video' ? 'Choose video' : 'Choose photo';
-  sendFile(file);
+  sendFile(file, true);
 };
 fileInput.onchange = () => {
   const file = fileInput.files[0];
   fileInput.value = '';
   sendFile(file);
 };
-async function sendFile(file) {
+async function sendFile(file, reviewed = false) {
   if (!file || !sharing.open || !token || transfer || stopping) return;
   const video = sharing.dataset.kind === 'video';
   const job = transfer = { token, video };
@@ -227,8 +240,12 @@ async function sendFile(file) {
   try {
     let offer, size, slice;
     if (video) {
-      if (file.type !== 'video/mp4' || file.size < 32 || file.size > 2 * 1024 ** 3)
-        throw Error('Choose an MP4 up to 2 GiB.');
+      if (!reviewed) {
+        photoStatus.textContent = 'Checking video on this device…';
+        const problem = await checkVideo(file);
+        if (transfer !== job || !sharing.open || token !== job.token) return;
+        if (problem) throw Error(problem);
+      }
       size = file.size;
       offer = { bytes: size };
       slice = (start, end) => file.slice(start, end);

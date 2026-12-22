@@ -217,12 +217,46 @@ async function run() {
   ]);
   assert.equal(chunks, 1);
   await click('#send-video');
-  await js(`{
+  const chooseMP4 = fast => js(`{
     const files = new DataTransfer();
-    files.items.add(new File([new Uint8Array(98314)], 'private.mp4', {type:'video/mp4'}));
+    const bytes = new Uint8Array(98314);
+    bytes.set([0,0,0,16,102,116,121,112]);
+    bytes.set([0,0,0,16,...(${fast} ? [109,111,111,118] : [109,100,97,116])],16);
+    files.items.add(new File([bytes], 'private.mp4', {type:'video/mp4'}));
     fileInput.files = files.files;
     fileInput.dispatchEvent(new Event('change'));
   }`);
+  await chooseMP4(false);
+  await waitFor("photoStatus.textContent.includes('fast-start') || photoStatus.textContent.includes('Waiting for TV approval')");
+  assert.deepEqual(calls.splice(0), [], 'Unsupported phone video requested TV approval');
+  assert(await js("!selectPhoto.disabled && sharing.scrollWidth <= sharing.clientWidth"));
+  await js(`{
+    const unreadable = new File([new Uint8Array(64)], 'offline.mp4', {type:'video/mp4'});
+    unreadable.slice = () => { throw new DOMException('Unavailable', 'NotReadableError'); };
+    sendFile(unreadable);
+    true;
+  }`);
+  await waitFor("photoStatus.textContent.includes('Could not read the video') && !selectPhoto.disabled");
+  // With a slow file provider, cancelling the dialog must also cancel the
+  // future offer even if another video dialog opens before the read ends.
+  await js(`{
+    const original = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      Blob.prototype.arrayBuffer = original;
+      return new Promise(resolve => { window.finishRead = () => resolve(original.call(this)); });
+    };
+    true;
+  }`);
+  await chooseMP4(true);
+  await waitFor("!!window.finishRead && selectPhoto.disabled");
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  await click('#send-video');
+  await js('finishRead()');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert(await js("!transfer && !selectPhoto.disabled"));
+  assert.deepEqual(calls.splice(0).filter(([url]) => url !== '/api/v1/action'), []);
+  await chooseMP4(true);
   await waitFor("photoStatus.textContent.includes('Waiting for TV approval') && photoStatus.textContent.includes('G20S')");
   assert.equal(videoBytes, 0);
   await waitFor("closePhoto.textContent === 'Stop video'");
