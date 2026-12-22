@@ -70,10 +70,17 @@ class Trial(tv.CoreTest):
             async def review(preview):
                 self.assertEqual(preview.cards, tuple((c["title"], c["reason"]) for c in cards))
                 self.assertIsNone(core.overlays.current)
+                if desktop:
+                    return await owner_review(preview)
                 return True  # Simulated private owner only in this isolated test.
 
             result = await tv.actuarius.recommend("Unwind", "gentle comedy", turn=turn,
                 origin=core.pairing.origin, tls=tls, invitation=invitation, review=review)
+            if desktop and result == "declined":
+                self.assertIsNone(core.overlays.current)
+                self.assertFalse(core.assistant.key)
+                print("Declined. No cards sent.")
+                return
             self.assertEqual(result, "accepted")
             shown = core.overlays.current
             self.assertEqual([item["text"] for item in shown["components"]], [c["title"] for c in cards])
@@ -82,11 +89,17 @@ class Trial(tv.CoreTest):
             prompt = (state / "payload").read_text()
             self.assertTrue("gentle comedy" in prompt and "Unwind" in prompt)
             self.assertFalse(token in prompt or core.pairing.origin in prompt)
+            if desktop:
+                print("Accepted by the disposable receiver. No real TV contacted.")
 
 
 if __name__ == "__main__":
     if not isolated():
         raise SystemExit("Requires a fresh loopback-only network namespace")
+    desktop = "--desktop" in sys.argv
+    if desktop:
+        sys.argv.remove("--desktop")
+        from review import review as owner_review
     relay = Path(sys.argv.pop(1)).resolve()
     os.chdir(relay)
     sys.path.insert(0, str(relay / "tests"))

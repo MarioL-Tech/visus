@@ -1376,7 +1376,15 @@ twice, no launch. Changing the paired audience invalidates a pending grant.
 No live provider, personal room, real approval or NUC delivery. The library
 does not install a listener or give the TV Relay credentials.
 
-- [ ] Connect the private owner review, serialized invitation broker and TV request UI using the
+**Private desktop review trial.** The computer-side Tk dialog shows the
+destination, audience and exact cards. In disposable Xvfb with isolated
+Relay, simulated provider and TLS receiver, Show once delivered the row
+and Escape declined. Separate small and large display tests covered long
+text, timeout, cancellation and audience changes. This is a local review
+callback, not authentication or a deployed owner session.
+
+- [ ] Bind review to an authenticated Actuarius owner session. Connect the
+  serialized invitation broker and TV request UI using the
   one-time invitation. Do not give the AI a full phone token. Separate
   recommendation requests, presentation, user selection and launch permission.
 - [ ] Start catalog lookup with the external Jellyfin server, read-only and

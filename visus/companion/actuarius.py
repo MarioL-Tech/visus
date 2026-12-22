@@ -17,7 +17,8 @@ class Preview:
     origin: str
     paired_browsers: tuple[str, ...]
     cards: tuple[tuple[str, str], ...]
-    notice: str = "Shared TV, bystanders and paired browsers. Focused for up to 30 seconds; copies may persist."
+    notice: str = ("Anyone near the TV and all paired browsers can see these suggestions. "
+                   "They take focus for up to 30 seconds. Copies may persist.")
 
 
 def unique(pairs):

@@ -167,6 +167,21 @@ Configure the origin and TLS trust independently of the grant. No redirects,
 resends or offline queue. Treat unknown outcomes as possibly delivered.
 The callbacks in the test simulate the broker and owner, not live permissions.
 
+[`companion/review.py`](companion/review.py) supplies the optional desktop
+`review` callback. Use it **only on the private owner computer**, on the
+main thread of an already authenticated Actuarius session. The dialog does
+not authenticate anyone. Never run it on a shared or mirrored desktop.
+The host must cancel the pending task if the owner session ends. It must
+serialize invitations even though the dialog refuses concurrent reviews.
+There is no new web endpoint or permanent connection to Relay.
+
+The dialog shows the target, paired browser labels, disclosure warning
+and exact plain-text film cards. Scroll to the bottom, check the text and
+audience acknowledgement, then select **Show once**. Closing, Escape,
+Decline or a 70-second timeout refuses. A changed pairing invalidates the
+grant even if the old preview is still open. Running `review.py` directly
+shows fictional data only and cannot send anything.
+
 To reproduce the optional Linux test with a trusted, locally built Relay
 checkout, follow Relay's provider test prerequisites (including the pinned
 Pi runtime, Bubblewrap, and exported `ATRIUM_PI_ROOT`). Use Python 3.11+
@@ -180,6 +195,19 @@ unshare --map-current-user --net --keep-caps bash -ec '
   ip link set lo up
   exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
     python3 -B tests/visus-actuarius.py ~/repos/atrium-relay'
+```
+
+For interactive testing add `--desktop` after the Relay path in the command
+above. This replaces the simulated decision with the Tk window, still
+using a disposable receiver and fictional provider. It needs a private
+local display accessible from the network namespace. The normal test
+remains headless. Neither test calls a live model.
+
+For automated dialog tests with Python's tkinter, aiohttp, OpenSSL and
+Xvfb available, run:
+
+```sh
+VISUS_TEST_REVIEW=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 -B tests/visus-review.py
 ```
 
 ## Changes and events
