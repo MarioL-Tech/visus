@@ -51,6 +51,7 @@ retain their original grid or list navigation.
   People watching can see the selected keys. Back clears the password from
   the TV keyboard. Done returns to the masked field. Check the network and
   press OK separately to join. A physical keyboard still works in the field.
+  Leaving the panel before confirmation discards the password draft.
   Back from the prompt cancels and keeps the selected network. Back from
   the Wi-Fi list returns to the Wi-Fi row in Network; Back again returns
   to the Network tile. New profiles are private to `tv` in NetworkManager.
@@ -59,7 +60,9 @@ retain their original grid or list navigation.
   Wi-Fi can disconnect SSH. Hidden or enterprise networks need admin setup.
 - **Settings → Bluetooth** discovers accessories while open. Choose a device,
   check its address and confirm pairing. Compare codes when prompted. Select
-  a paired device to connect or disconnect. No automatic trust, incoming
+  a paired device to connect or disconnect. Right opens the removal prompt;
+  Back cancels. If the device details change during review, select it again.
+  No automatic trust, incoming
   pairing agent or global discoverability is enabled. Devices requiring PIN
   entry on the TV need separate setup. Use Change output for paired speakers.
 - **Settings** previews display modes, toggles mute and cycles audio sinks.

@@ -21,11 +21,20 @@ FocusScope {
     property string notice: ""
     property var chosen: null
     property var reviewedNetwork: null
+    property var reviewedAccessory: null
     property string intent: ""
     property bool needsKey: false
     property bool typingPassword: false
     property bool confirmingPair: false
     readonly property bool busy: join.running || pairing.running
+    readonly property bool inControl: visible && activeFocus && Window.active
+    onInControlChanged: {
+        if (!inControl && prompt && !busy) {
+            // Discard the draft without reclaiming focus from another app.
+            reset(false)
+            notice = "Selection cancelled. Select again."
+        }
+    }
 
     function scan() {
         if (scanning && scanning !== adapter) stopScan()
@@ -54,15 +63,16 @@ FocusScope {
         if (entry.connected) return "Connected"
         return entry.paired ? "Paired" : "Pair"
     }
-    function reset() {
+    function reset(restoreFocus = true) {
         typingPassword = false
         password.clear()
         needsKey = false
         prompt = ""
         chosen = null
         reviewedNetwork = null
+        reviewedAccessory = null
         intent = ""
-        view.forceActiveFocus()
+        if (restoreFocus) view.forceActiveFocus()
         keys.focus = true
     }
     function select(index, forget = false) {
@@ -76,6 +86,10 @@ FocusScope {
         }
         chosen = entries[index - 1]
         if (!chosen) return
+        if (!wifi) {
+            reviewedAccessory = { address: chosen.address, path: chosen.dbusPath, name: chosen.name,
+                                  paired: chosen.paired, connected: chosen.connected }
+        }
         if (forget && !wifi && chosen.paired) {
             intent = "forget"
             prompt = "Remove " + chosen.name + "  ·  " + chosen.address + "? You will need to pair again."
@@ -111,6 +125,12 @@ FocusScope {
         if (toggle) {
             if (wifi) Networking.wifiEnabled = intent === "on"
             else adapter.enabled = intent === "on"
+        } else if (!wifi && (!reviewedAccessory || chosen.address !== reviewedAccessory.address ||
+                   chosen.dbusPath !== reviewedAccessory.path || chosen.name !== reviewedAccessory.name ||
+                   chosen.paired !== reviewedAccessory.paired || chosen.connected !== reviewedAccessory.connected)) {
+            reset()
+            notice = "Accessory changed. Select again."
+            return
         } else if (intent === "forget" && !wifi && chosen.paired) {
             chosen.forget()
         } else if (chosen.connected !== (intent === "disconnect")) {

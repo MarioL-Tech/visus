@@ -27,6 +27,9 @@ def editor():
 
 
 async def wifi(tv):
+    # Keep one keyboard attached so closing each virtual key sender
+    # does not look like the user leaving the settings panel.
+    tv.start("wtype", "-s", "60000")
     (tv.root / "light").mkdir()
     for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml",
                  "SettingsBackdrop.qml", "light/network.jpg"):
@@ -106,6 +109,7 @@ ShellRoot {
 
 
 async def navigation(tv):
+    tv.start("wtype", "-s", "60000")
     def row(y):
         ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", f"110,{y} 1650x8", "-"], env=tv.env)
         return ppm.count(bytes.fromhex("83f7d1")) > 1000
@@ -119,6 +123,13 @@ async def navigation(tv):
     await tv.wait_for(lambda: row(265))  # Radio row
     await tv.keys("Down", "Return", "Down", "Return", "Escape", "Escape")
     await tv.wait_for(lambda: row(388))  # Prompt cancelled, same network
+    await tv.keys("Return", "Down", "Return")  # Interrupt a nonempty draft.
+    await tv.wait_for(lambda: not row(388))
+    await tv.event("active", active="mpv")
+    await tv.event("active", active="")
+    await tv.wait_for(lambda: row(388))
+    await tv.keys("Return", "Escape")  # A fresh prompt still cancels.
+    await tv.wait_for(lambda: row(388))
     await tv.keys("Escape")
     await tv.wait_for(lambda: row(206))  # Return to Network, not the Settings grid
     await tv.keys("Return")
@@ -129,6 +140,64 @@ async def navigation(tv):
     print("Network → Wi-Fi → masked editor → Back and category restoration passed")
 
 
+async def accessory(tv):
+    for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml",
+                 "SettingsBackdrop.qml", "light/bluetooth.jpg"):
+        (tv.root / name).parent.mkdir(exist_ok=True)
+        shutil.copyfile(DASHBOARD / name, tv.root / name)
+    source = (DASHBOARD / "Wireless.qml").read_text()
+    start = source.index("    readonly property var adapter:")
+    end = source.index("    readonly property var entries:", start)
+    source = source[:start] + """
+    property int removals: 0
+    readonly property bool enabledRadio: true
+    readonly property var adapter: ({discovering:false, devices:{values:[
+        {name:"Test headphones", address:"mock-first", paired:true, connected:false,
+         dbusPath:"/fixture/one", forget: () => { view.removals++ }}
+    ]}})
+""" + source[end:]
+    source = source.replace('["visus-pair",', '["false",').replace('["nmcli",', '["false",')
+    (tv.root / "Wireless.qml").write_text(source)
+    (tv.root / "shell.qml").write_text("""import QtQuick
+import Quickshell
+import Quickshell.Io
+ShellRoot {
+    FloatingWindow {
+        fullscreen: true; visible: true
+        Wireless {
+            anchors.fill: parent; wifi: false; focus: true
+            Component.onCompleted: {
+                const device = entries[0]
+                for (const [field, changed] of [["address", "mock-second"], ["connected", true],
+                        ["name", "Other"], ["dbusPath", "/fixture/two"], ["paired", false]]) {
+                    const old = device[field]
+                    select(1, true)
+                    device[field] = changed
+                    confirm()
+                    if (removals || prompt) throw Error("Stale removal: " + field)
+                    device[field] = old
+                }
+                ready.running = true
+            }
+            onRemovalsChanged: if (removals === 1) removed.running = true
+        }
+        Process { id: ready; command: ["/bin/sh", "-c", "echo ready > ready"] }
+        Process { id: removed; command: ["/bin/sh", "-c", "echo removed >> calls"] }
+    }
+}
+""")
+    tv.start("wtype", "-s", "60000")
+    tv.start("qs", "--path", str(tv.root / "shell.qml"))
+    await tv.wait_for(lambda: (tv.root / "ready").exists())
+    await tv.keys("Right", "Escape")
+    assert not (tv.root / "calls").read_text(), "Back removed an accessory"
+    await tv.keys("Right", "Return")
+    await tv.wait_for(lambda: (tv.root / "calls").stat().st_size)
+    assert (tv.root / "calls").read_text().strip() == "removed"
+    print("Bluetooth selection changes, cancellation and fresh removal passed")
+
+
+run(accessory, replies=None)
 run(wifi, replies=None)
 with tempfile.TemporaryDirectory() as directory:
     # Copy only packaged dashboard files, replacing the adapter before
