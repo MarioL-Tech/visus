@@ -27,6 +27,11 @@ case "$1" in
     ha.configure)
         # Compare stdin in memory. Persist only the result, never the input.
         IFS= read -r line
+        if [ "$line" = '{"forget":true}' ]; then
+            echo 'ha.configure {"forget":true}' >> calls
+            echo '{"entities":[],"url":""}'
+            exit 0
+        fi
         if [ "$#" = 1 ] && [ "$line" = '{"url":"https://q","token":"Q"}' ]; then
             echo matched >> calls
         else
@@ -39,6 +44,10 @@ esac
 
 
 async def settings(tv):
+    # Keep one keyboard on the private seat across consecutive F12 presses.
+    # Losing the last keyboard would cancel the confirmation on every key.
+    tv.start("wtype", "-s", "90000")
+
     async def reject_picks(name):
         ref = dict(id=name, revision=1)
         layer = dict(ref, type="picks", position="center", focus=True, remainingMs=10000,
@@ -81,6 +90,24 @@ async def settings(tv):
     await tv.expect("ha.control", {"entity_id": "light.fixture", "command": "turn_on"})
     await tv.keys("Escape", "Return")
     await tv.expect("app.launch", {"id": "youtube"})
+
+    await tv.event("snapshot", remoteEnabled=False, active="")
+    await tv.event("smart-home")
+    await tv.keys("Up", "Return", "Down", "Down", "Down")
+    await tv.reconnect()
+    await tv.keys("Return", "Return")
+    assert not tv.calls.read_text(), "Unconfirmed change during loss of Core status"
+    await tv.event("snapshot", remoteEnabled=True, active="")
+    await tv.keys("Return", "Return")
+    assert not tv.calls.read_text(), "Old Smart Home form used stale approval settings"
+    await tv.keys("F12")
+    await tv.event("active", active="mpv")
+    await tv.event("active", active="")
+    await tv.keys("F12")
+    assert not tv.calls.read_text(), "Forget server stayed armed after leaving the TV settings"
+    await tv.keys("F12")
+    await tv.expect("ha.configure", {"forget": True})
+    await tv.keys("Escape")
 
     await tv.event("navigate", page="settings")
     await tv.keys("Right", "Return", "Escape", "Escape")  # Audio → Settings → Home

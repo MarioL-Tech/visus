@@ -13,6 +13,39 @@ import review
 
 
 class Trial(tv.CoreTest):
+    async def test_private_display(self):
+        # Refuse before even asking for a turn if the later review
+        # cannot fit. No provider, real prompt or credentials involved.
+        for width, height in ((480, 320), (663, 800), (1280, 515)):
+            with patch.object(review.tk.Tk, "winfo_screenwidth", return_value=width), \
+                    patch.object(review.tk.Tk, "winfo_screenheight", return_value=height):
+                async with asyncio.timeout(2):
+                    self.assertIsNone(await review.authorize("Unwind"))
+                    self.assertFalse(await review.review(None))
+
+        labels = tuple(f"ABCD-1234-{i:04X}" for i in range(32))
+        preview = tv.actuarius.Preview("https://tv.invalid", labels, (("W" * 120, "M" * 200),) * 4)
+        with review.private_window() as window:
+            dialog = review.Review(window, preview)
+            window.update()
+            for control in (dialog.cancel, dialog.send, dialog.check):
+                self.assertTrue(control.winfo_viewable())
+                self.assertGreaterEqual(control.winfo_width(), control.winfo_reqwidth())
+            text = dialog.body.get("1.0", "end")
+            self.assertIn("Anyone near the TV", text)
+            self.assertIn("   ·   ".join(labels), text)
+            self.assertFalse(dialog.ready())
+            dialog.body.yview_moveto(1)
+            window.update()
+            dialog.ready()
+            dialog.check.invoke()
+            self.assertTrue(dialog.ready())
+            dialog.body.yview_moveto(0)
+            window.update()
+            dialog.send.invoke()
+            self.assertIsNone(dialog.decision)
+            self.assertFalse(dialog.consent.get())
+
     async def open_review(self, task):
         for _ in range(100):
             await asyncio.sleep(.02)
@@ -105,4 +138,4 @@ class Trial(tv.CoreTest):
 if __name__ == "__main__":
     if not os.getenv("VISUS_TEST_REVIEW"):
         raise SystemExit("Use a disposable display; see OVERLAYS.md")
-    unittest.main(defaultTest="Trial.test_review")
+    unittest.main(defaultTest=["Trial.test_private_display", "Trial.test_review"])

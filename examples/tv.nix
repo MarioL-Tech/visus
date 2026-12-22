@@ -5,11 +5,11 @@
     ../visus/tv.nix
     # ../visus/graphics.nix  # Intel graphics only
 
-    # Optional: reserve an address first and substitute your real LAN values.
+    # Documentation-only subnet. Replace all three values with private LAN settings.
     # (import ../visus/phone.nix {
-    #   address = "192.168.1.50";
+    #   address = "192.0.2.10";
     #   interface = "wlan0";
-    #   subnet = "192.168.1.0/24";
+    #   subnet = "192.0.2.0/24";
     # })
   ];
 

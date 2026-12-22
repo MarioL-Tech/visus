@@ -85,7 +85,12 @@ sys.exit(0 if visus_g20s.request("revoke") else 1)
         await tv.expect("remote.revokeOne", {"id": "0001-1111-2222"})
         await tv.keys("Down", "Return", "Return")
         assert attempts.empty() and not tv.calls.read_text(), "OK reached revoke-all"
-        await tv.keys("F12", "F12")
+        await tv.keys("F12")
+        await tv.event("active", active="mpv")
+        await tv.event("active", active="")
+        await tv.keys("F12")
+        assert not tv.calls.read_text(), "Revoke-all confirmation survived loss of TV focus"
+        await tv.keys("F12")
         await tv.expect("remote.revoke", {})
         await tv.keys("Up", "Return")
         reader, writer = await arm()

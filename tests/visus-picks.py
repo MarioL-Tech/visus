@@ -88,7 +88,38 @@ async def picks(tv):
         await tv.expect("assistant.ask", {"id": "second", "mood": 1})
         await tv.event("films", filmOffer="")
         await tv.wait_for(lambda: mood(1))
+        # A lost broker must not leave the old Ask action focused or
+        # replay the request. The same mood is still available offline.
+        await tv.keys("Return")
+        await tv.wait_for(lambda: pixels("210,255 360x500", "83f7d1") > 4000)
+        await tv.keys("Return", "Escape", "Escape")
+        await tv.wait_for(lambda: mood(1))
+        assert not tv.calls.read_text(), "Relay loss retried the previous mood"
+        await tv.event("films", filmOffer="expiring")
+        await tv.keys("Down")
+        await tv.wait_for(lambda: pixels("122,955 310x52", "83f7d1") > 7000)
+        await tv.event("films", filmOffer="")
+        await tv.wait_for(lambda: mood(1))
+        if size == 80:
+            # Disconnect the dashboard watch while an Ask is pending.
+            # A fresh Core snapshot cannot authorize a replay.
+            await tv.event("films", filmOffer="disconnect")
+            await tv.keys("Down", "Return")
+            await tv.expect("assistant.ask", {"id": "disconnect", "mood": 1})
+            await tv.reconnect()
+            await tv.expect("assistant.withdraw", {"id": "disconnect"})
+            await tv.wait_for(lambda: mood(1))
+            await tv.keys("Return")
+            await tv.wait_for(lambda: pixels("210,255 360x500", "83f7d1") > 4000)
+            await tv.event("snapshot", active="", spotifyPid=0, remoteEnabled=False)
+            await tv.keys("Return", "Escape", "Escape")
+            await tv.wait_for(lambda: mood(1))
+            assert not tv.calls.read_text(), "Core reconnect replayed a film request"
         await tv.event("films", filmOffer="third")
+        await tv.keys("Return")
+        await tv.wait_for(lambda: pixels("210,255 360x500", "83f7d1") > 4000)
+        assert not tv.calls.read_text(), "A replacement broker inherited the expired selection"
+        await tv.keys("Escape")
         await tv.keys("Down", "Return")
         await tv.expect("assistant.ask", {"id": "third", "mood": 1})
         await tv.keys("Home")

@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import io
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -126,6 +127,75 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(shown["components"][0]["text"], "Snow Moon")
             self.assertEqual(shown["components"][0]["detail"], "Availability unknown")
             self.assertEqual(self.pair.path.read_bytes(), saved)
+
+    async def test_queued_private_transfer(self):
+        sock = str(self.root / "watch.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        receiver = self.core.photos
+        self.addCleanup(receiver.close)
+        async with aiohttp.ClientSession("http://localhost", connector=aiohttp.UnixConnector(path=sock)) as owner:
+            async with owner.ws_connect("/api/v1/events") as tv:
+                self.assertIsNone((await tv.receive_json(timeout=2))["photo"])
+                receiver.open()
+                offer = receiver.offer("sender", "fixture", {"width": 1, "height": 1})
+                receiver.approve(offer["id"])
+                receiver.append("sender", offer["id"], 0, bytes(3))
+                shown = receiver.snapshot()
+                self.assertIn("source", shown)
+                self.assertEqual((await tv.receive_json(timeout=2))["photo"], shown)
+                # Simulate both a delayed publication and an old initial snapshot.
+                self.core.emit("photo", private=True, photo=shown)
+                self.core.emit("snapshot", private=True, photo=shown, active="")
+                receiver.close()
+                receiver.open()
+                waiting = receiver.snapshot()
+                self.core.emit("heartbeat")
+                while True:
+                    event = await tv.receive_json(timeout=2)
+                    if event["event"] == "heartbeat":
+                        break
+                    self.assertIn(event.get("photo"), (None, waiting))
+                    if event["event"] == "snapshot":
+                        self.assertEqual(event["active"], "")
+                self.assertEqual(receiver.snapshot(), waiting)
+
+    async def test_queued_film_rows(self):
+        import time
+        sock = str(self.root / "watch.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        row = {"cards": [{"title": "Snow Moon", "reason": "A quiet evening."}]}
+        async with await self.tls_client() as phone, aiohttp.ClientSession(
+            "http://localhost", connector=aiohttp.UnixConnector(path=sock)
+        ) as owner:
+            self.pair.issue()
+            phone.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+            async with phone.ws_connect("/api/v1/events") as browser, owner.ws_connect("/api/v1/events") as tv:
+                self.assertEqual((await tv.receive_json(timeout=2))["event"], "snapshot")
+                # Both events are queued. Simulate time passing before
+                # either subscriber can start writing to its socket.
+                self.core.present_picks(row)
+                self.core.overlays.deadline = 0
+                for stream in (tv, browser):
+                    expired = await stream.receive_json(timeout=2)
+                    self.assertIsNone(expired["layers"]["overlay"])
+                    self.assertNotIn("Snow Moon", json.dumps(expired))
+
+                self.core.present_picks(row)
+                self.core.overlays.deadline = time.monotonic() + 5
+                for stream in (tv, browser):
+                    current = (await stream.receive_json(timeout=2))["layers"]["overlay"]
+                    self.assertEqual(current["components"][0]["text"], "Snow Moon")
+                    self.assertTrue(0 < current["remainingMs"] <= 5000)
+                ref = {"id": current["id"], "revision": 1}
+                selected = {**ref, "component": "pick0"}
+                self.core.overlay("event", selected)
+                self.core.overlay("update", {**selected, "patch": {"text": "Orange Sun"}})
+                for stream in (tv, browser):
+                    stale = (await stream.receive_json(timeout=2))["layers"]
+                    self.assertEqual(stale, {"overlay": None, "event": selected})
+                    fresh = (await stream.receive_json(timeout=2))["layers"]["overlay"]
+                    self.assertEqual(fresh["revision"], 2)
+                    self.assertEqual(fresh["components"][0]["text"], "Orange Sun")
 
     async def test_assistant_audience(self):
         async with await self.tls_client() as client:
@@ -303,6 +373,16 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     self.core.films.limit(0)
                     self.assertEqual(await offer(), "")
                     self.assertEqual((await http("assistant.ask", {"id": expired, "mood": 0})).status, 409)
+                async with owner.ws_connect(path) as broker:
+                    expired = await offer()
+                    # The deadline has passed but the event loop hasn't
+                    # run the timer callback. Don't renew a stale offer.
+                    self.core.films.limit(0)
+                    with self.assertRaises(web.HTTPConflict):
+                        await self.core.handle("assistant.ask", {"id": expired, "mood": 2}, True)
+                    self.assertIsNone(self.core.films)
+                    self.assertEqual(await offer(), "")
+                    self.assertEqual((await broker.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
                 self.assertTrue(phone.empty())
 
     async def test_film_link(self):
@@ -369,6 +449,33 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(self.core.films)
             self.assertFalse(self.core.assistant.key)
             self.assertEqual((await client.get(path, headers=headers)).status, 401)
+            endpoint = "/api/v1/assistant/picks"
+            previous = {"Authorization": "Bearer " + grant["token"]}
+            self.assertEqual((await client.post(endpoint, headers=previous, json=row)).status, 401)
+            # A fresh connection must review the new audience. The old
+            # grant cannot consume the replacement; the new grant can
+            # still expire during upload.
+            async with client.ws_connect(path, headers=await issue()) as replacement:
+                async with asyncio.timeout(2):
+                    while not (offer := (await queue.get()).get("filmOffer")):
+                        pass
+                await self.core.handle("assistant.ask", {"id": offer, "mood": 2}, True)
+                self.assertEqual(await replacement.receive_json(timeout=2), {"mood": 2})
+                await replacement.send_str("invite")
+                fresh = await replacement.receive_json(timeout=2)
+                self.assertEqual(fresh["audience"], grant["audience"][1:])
+                self.assertEqual((await client.post(endpoint, headers=previous, json=row)).status, 401)
+                current = {"Authorization": "Bearer " + fresh["token"]}
+                read_json = web.Request.json
+
+                async def expire_during_read(request):
+                    self.core.assistant.deadline = asyncio.get_running_loop().time()
+                    return await read_json(request)
+
+                with patch.object(web.Request, "json", expire_during_read):
+                    self.assertEqual((await client.post(endpoint, headers=current, json=row)).status, 401)
+                self.assertLessEqual(self.core.assistant.deadline, asyncio.get_running_loop().time())
+                self.assertIsNone(self.core.overlays.current)
 
     async def test_private_film_pipe(self):
         runtime = self.root / "visus"
@@ -792,7 +899,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                         "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
                         "-days", "1", "-keyout", key, "-out", cert], check=True, stderr=subprocess.PIPE)
         cfg = self.root / "remote.json"
-        cfg.write_text(json.dumps(dict(address="192.168.1.1", hostname="localhost", cert=cert, key=key)))
+        cfg.write_text(json.dumps(dict(address=str(ipaddress.ip_network("10.0.0.0/8")[1]), hostname="localhost", cert=cert, key=key)))
         _, _, context = tls_config(cfg)
         runner = await self.runner(False)
         await web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context).start()
@@ -1000,6 +1107,44 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             receiver.append("pc", identifier, receiver.offset, repeat)
         self.assertIsNone(receiver.file)
 
+    async def test_screen_expiry_during_frame(self):
+        from photos import SCREEN_BYTES
+        receiver = self.core.photos
+        self.addCleanup(receiver.close)
+        picture = zlib.compress(bytes(SCREEN_BYTES))
+        with patch("photos.time") as clock:
+            for boundary in ("stall", "session"):
+                clock.monotonic.return_value = 100
+                receiver.open(screen=True)
+                job = receiver.offer("pc", "test", {"format": "rgb24-deflate-960x540"})["id"]
+                receiver.approve(job)
+                receiver.append("pc", job, 0, picture)
+                previous = receiver.file
+                clock.monotonic.return_value = 101 if boundary == "stall" else receiver.end - 1
+                if boundary == "session":
+                    receiver.deadline = receiver.end
+                create = tempfile.NamedTemporaryFile
+
+                def slow_file(**kwargs):
+                    output = create(**kwargs)
+                    flush = output.flush
+
+                    def delayed():
+                        flush()
+                        clock.monotonic.return_value = receiver.deadline
+
+                    output.flush = delayed
+                    return output
+
+                with patch("photos.tempfile.NamedTemporaryFile", slow_file), \
+                        patch.object(receiver, "emit") as events:
+                    with self.assertRaises(web.HTTPGone):
+                        receiver.append("pc", job, len(picture), picture)
+                    events.assert_called_once_with("photo", private=True, photo=None)
+                self.assertTrue(previous.closed)
+                self.assertIsNone(receiver.file)
+                self.assertFalse(list(receiver.runtime.glob("visus-photo-*")))
+
     async def test_screen_receiver(self):
         from photos import CHUNK, SCREEN_BYTES
         self.pair.origin = "https://visus.test"
@@ -1086,6 +1231,35 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 await self.core.handle("remote.revoke", {}, True)
             self.assertFalse(path.exists())
             self.assertIsNone(photos.snapshot())
+
+    async def test_interrupted_offer(self):
+        receiver = self.core.photos
+        self.addCleanup(receiver.close)
+        async with await self.tls_client() as client:
+            self.pair.issue()
+            client.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+            for kind, body in (("photo", {"width": 1, "height": 1}),
+                               ("video", {"bytes": 100}),
+                               ("screen", {"format": "rgb24-deflate-960x540"})):
+                endpoint = f"/api/v1/{kind}/offer"
+                original = web.Request.json
+
+                async def reopen(request):
+                    data = await original(request)
+                    receiver.close()
+                    await self.core.handle(kind + ".open", {}, True)
+                    return data
+
+                # The old request is still in flight when the viewer
+                # leaves and opens the same receiver again.
+                await self.core.handle(kind + ".open", {}, True)
+                with patch.object(web.Request, "json", reopen):
+                    self.assertEqual((await client.post(endpoint, json=body)).status, 409)
+                self.assertEqual(receiver.phase, "waiting")
+                self.assertIsNone(receiver.owner)
+                self.assertEqual((await client.post(endpoint, json=body)).status, 200)
+                self.assertEqual(receiver.phase, "offered")
+                receiver.close()
 
     async def test_photo_transport(self):
         runner = await self.runner(False)

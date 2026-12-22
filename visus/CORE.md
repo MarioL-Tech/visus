@@ -85,16 +85,17 @@ Pairing management and `remote.status` remain restricted to the TV socket.
 - power takes command reboot or poweroff. It displays a time-limited request;
   it does not execute systemctl. Local F12 confirms phone requests, Back
   cancels. The phone key allowlist cannot send F12. logind still decides.
-  CEC standby is a separate TV command, not NUC shutdown.
+  CEC standby is a separate TV command, not TV host shutdown.
 
 ## Optional private phone access
 
 Leave /etc/visus/remote.json absent to disable TCP entirely. An administrator
 can provision a stable private IPv4 address, matching private DNS and trusted
-TLS certificate externally. Example runtime file (not a Nix expression):
+TLS certificate externally. Example runtime file (not a Nix expression). Replace the documentation-only
+address with an allowed private address before use:
 
 ```json
-{"address":"192.168.1.50","hostname":"tv.example.org","cert":"/run/visus-tls/fullchain.pem","key":"/run/visus-tls/key.pem"}
+{"address":"192.0.2.10","hostname":"tv.example.org","cert":"/run/visus-tls/fullchain.pem","key":"/run/visus-tls/key.pem"}
 ```
 
 Use a dedicated certificate; only root and tv should be able to read its key.
@@ -122,6 +123,10 @@ storage alone does not revoke a token. Pair only trusted household members:
 they can type and click in apps, control HA, change settings, see events and
 use logged-in sessions. Do not enter secrets via phone input. With HTTPS
 configured, F12 also confirms local account changes and power actions.
+Open Applications and Smart Home setup forms switch to local approval
+if the Core watch disconnects or phone access becomes enabled. A later
+snapshot cannot relax approval on that form. Reopen the settings page
+to use standalone OK confirmation after phone access is disabled.
 
 The local `remote.status` response includes `devices` (ID and pairing time).
 The label is derived from the existing stored digest, not a credential,
@@ -168,6 +173,15 @@ Core writes one mode-0600 binary PPM with its own header under the private
 session runtime directory. Back, Home, revoke, timeout or shutdown remove
 the file. Startup clears leftover receiver files after a crash.
 
+Before writing a private watch event, Core drops receiver updates that
+no longer match the session, phase, progress and current image. Initial
+snapshots retain the other fields and refresh their receiver state instead.
+Closing a transfer cannot recall bytes already delivered to a client.
+Late chunks must still match both the pairing and the open transfer.
+Offers have no transfer ID yet. Core checks that the same receiver
+session is still open after reading the body. Closing and reopening
+the same receiver during that read returns 409; a fresh offer is required.
+
 ### Selected video stream
 
 See [Send video](remote/README.md#send-video-experimental). The local
@@ -186,7 +200,7 @@ storage, fixed bindings and access to the Wayland and Pulse sockets.
 It requires prlimit, bubblewrap, a local Wayland display, Pulse-compatible
 sound and the absolute unwrapped mpv path in `VISUS_STREAM_PLAYER`.
 There is no unsandboxed fallback. Decoding uses software. Verify resource
-use, audio and compositor integration on the NUC before wider use.
+use, audio and compositor integration on the TV host before wider use.
 
 ### Live screen (experimental)
 

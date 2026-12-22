@@ -13,6 +13,7 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const types = { html: 'text/html', js: 'application/javascript', css: 'text/css',
   webmanifest: 'application/manifest+json', png: 'image/png', svg: 'image/svg+xml' };
 const calls = [];
+let backgroundReads = false;
 let revoked = false;
 let cancelStatus = 503;
 let photoChecks = [];
@@ -51,6 +52,11 @@ async function serve(request) {
       return typeof state === 'number' ? new Response(null, {status: state}) : Response.json({ phase: state });
     }
     const body = calls.at(-1)[2];
+    // The five-second refresh can land between any two transfer requests.
+    // Check its exact shape without counting it as a user action.
+    if (backgroundReads && body.action === 'remote.state') {
+      assert.deepEqual(calls.pop(), ['/api/v1/action', 'Bearer test-token', {action: 'remote.state', data: {}}]);
+    }
     if (body.action === 'remote.state') return Response.json({ active: 'joyn', deviceId: 'AF12-BC34-5678', volume: { percent: 63, muted: false } });
     if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
     if (body.action === 'media.control' && ['forward', 'rewind'].includes(body.data.command))
@@ -94,6 +100,9 @@ async function run() {
   await expect('remote.state');
   await win.loadURL(origin + '/');
   await expect('remote.state');
+  backgroundReads = true;
+  await js('refresh()');
+  assert.deepEqual(calls, []);
   // Loopback-only Chromium reports offline even though HTTPS is intercepted.
   await js("Object.defineProperty(navigator, 'onLine', {value: true, configurable: true}); true");
   await waitFor('$("#active").textContent === "Joyn" && $("#level").value === 63');
@@ -172,6 +181,30 @@ async function run() {
   assert.deepEqual(calls, [], 'An offline gesture survived reconnect');
   mouse('mouseDown'); mouse('mouseUp');
   await expect('input.pointer', { click: true });
+  // Hold a real fixture reply so the next key is queued, not sent.
+  for (const reason of ['blur', 'offline', 'clock', 'normal']) {
+    await js(`{
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        window.fetch = request;
+        const reply = await request(...args);
+        await new Promise(resolve => { window.releaseReply = resolve; });
+        return reply;
+      };
+      action('input.key', {key:'Right'});
+    }`);
+    await waitFor('!!window.releaseReply');
+    await js(`{
+      action('input.key', {key:'Return'});
+      if ('${reason}' === 'clock') pending[0].time += 60000;
+      if (['blur', 'offline'].includes('${reason}')) window.dispatchEvent(new Event('${reason}'));
+      releaseReply();
+      delete window.releaseReply;
+    }`);
+    await expect('input.key', { key: 'Right' });
+    if (reason === 'normal') await expect('input.key', { key: 'Return' });
+    assert.deepEqual(calls, [], reason + ' released an unexpected queued key');
+  }
   await click('#power'); await click('#cancel');
   assert.deepEqual(calls, []);
   for (const command of ['reboot','poweroff']) {
@@ -277,7 +310,7 @@ async function run() {
   await js('finishRead()');
   await new Promise(resolve => setTimeout(resolve, 120));
   assert(await js("!transfer && !selectPhoto.disabled"));
-  assert.deepEqual(calls.splice(0).filter(([url]) => url !== '/api/v1/action'), []);
+  assert.deepEqual(calls.splice(0), []);
   await chooseMP4(true);
   await waitFor("photoStatus.textContent.includes('Waiting for TV approval') && photoStatus.textContent.includes('G20S')");
   assert.equal(videoBytes, 0);
@@ -351,7 +384,7 @@ async function run() {
   await click('#photo-close');
   await waitFor('!sharing.open');
   assert.equal(chunks, 2);
-  assert.deepEqual(calls.splice(0).filter(([url]) => url !== '/api/v1/action'), [
+  assert.deepEqual(calls.splice(0), [
     ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
     ...Array(4).fill(['/api/v1/photo/status', 'Bearer test-token', {id: 'test-photo'}])
   ]);
@@ -378,11 +411,12 @@ async function run() {
   await click('#photo-close');
   await waitFor('!sharing.open');
   assert.equal(chunks, 3);
-  assert.deepEqual(calls.splice(0).filter(([url]) => url !== '/api/v1/action'), [
+  assert.deepEqual(calls.splice(0), [
     ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
     ['/api/v1/photo/status', 'Bearer test-token', {id: 'test-photo'}],
     ['/api/v1/photo/cancel', 'Bearer test-token', {id: 'test-photo'}]
   ]);
+  backgroundReads = false;
   revoked = true;
   await click('#check'); await expect('remote.state');
   assert(await js('!localStorage.length && $("main").hidden'));

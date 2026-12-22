@@ -113,11 +113,12 @@ For joint testing, use a trusted Relay checkout with its debug binary
 built for `--films-fixture`. Run as a non-root user on Linux:
 
 ```sh
+export RELAY_CHECKOUT=/path/to/atrium-relay
 export VISUS_TEST_PARENT_NET=$(readlink /proc/self/ns/net)
 unshare --map-current-user --net --keep-caps bash -ec '
   ip link set lo up
   exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
-    python3 -B tests/visus-films.py "$HOME/repos/atrium-relay"'
+    python3 -B tests/visus-films.py "${RELAY_CHECKOUT:?Set the path to a trusted checkout}"'
 ```
 
 This uses Relay's disposable socketpair, synthetic owner session and

@@ -18,6 +18,12 @@ ShellRoot {
     property date now: new Date()
     property string pendingPower: ""
     property bool localKeyRequired: true
+    // Loaded setup panels capture the policy at entry. Tighten it on
+    // reconnect, but never relax an approval already shown to the user.
+    onLocalKeyRequiredChanged: {
+        if (localKeyRequired && wireless.item?.localKeyRequired === false)
+            wireless.item.localKeyRequired = true
+    }
     property string filmOffer: ""
     property string filmRequest: ""
     onFilmOfferChanged: filmRequest = ""
@@ -335,6 +341,8 @@ ShellRoot {
             root.fullBrowser = false
             root.withdrawFilm()
             root.online = false
+            root.localKeyRequired = true
+            if (root.pendingPower) root.back()
             root.filmOffer = ""
             root.photo = null
             root.activeApp = ""
@@ -385,7 +393,7 @@ ShellRoot {
             send("media.play", { folder: page, file: files.get(index, "fileName") })
     }
     function clearPower() {
-        if (remotePower) send("power.cancel")
+        if (remotePower && online) send("power.cancel")
         remotePower = false
         pendingPower = ""
         powerTimeout.stop()

@@ -44,6 +44,7 @@ release. Alternatively press F12 twice on the TV keyboard. Back cancels.
 Only that pairing and copies of its token are revoked. Other browsers
 stay paired. If you cannot identify a lost device, use **Revoke all
 devices** and press F12 twice, then pair your trusted devices again.
+If the TV settings lose focus, start the two presses again.
 **Forget pairing** clears local browser storage only.
 
 ## Send from a computer

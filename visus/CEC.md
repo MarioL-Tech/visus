@@ -2,10 +2,10 @@
 
 `core/cec.py` uses one persistent `cec-client` from `pkgs.libcec` on Visus Core's PATH. It runs as the session user, not root. The first adapter libCEC can discover must open and acquire a playback address before TV actions become available. Missing or inaccessible hardware is normal; discovery retries every 15 seconds after failure. The settings page checks on entry and on **Refresh status**. It does not require CEC for other Visus controls.
 
-## On the NUC
+## On the TV host
 
 1. Enable HDMI-CEC and remote control forwarding on the TV (often branded Anynet+, Simplink, BRAVIA Sync, etc.). HDMI video and audio alone do not indicate CEC support. If there is no native adapter, use a libCEC-compatible USB adapter in the HDMI path rated for the desired resolution and refresh rate.
-2. If detection fails, inspect the device and session ACLs on the NUC. Linux CEC devices typically use `/dev/cec*`; Pulse-Eight USB adapters may use `/dev/ttyACM*`. The active `tv` session needs read/write access to the specific adapter. Avoid broad serial-device permissions or running Core as root. No extra groups or device permissions are assumed. Avoid a second client competing for the adapter.
+2. If detection fails, inspect the device and session ACLs on the TV host. Linux CEC devices typically use `/dev/cec*`; Pulse-Eight USB adapters may use `/dev/ttyACM*`. The active `tv` session needs read/write access to the specific adapter. Avoid broad serial-device permissions or running Core as root. No extra groups or device permissions are assumed. Avoid a second client competing for the adapter.
 3. Refresh status. Test **Use Visus HDMI** with another input selected, then arrows, OK, Exit and Root Menu on the TV remote. Test TV volume at a safe level, mute, input selection and standby/wake. Keep the original remote available: standby can stop CEC reception, and changing inputs can redirect keys away from Visus. Recheck after reconnecting the adapter.
 
 ## Remote power and system sleep
@@ -35,7 +35,7 @@ the case button for the first suspend test.
 The existing authenticated action API accepts the following empty-payload actions, also usable via `visusctl cec.status '{}'` in the TV session:
 
 - `cec.status` queries TV power (logical address 0). `available` means an adapter is usable, **not** that the TV supports every command. `power` can be `unknown` or a transition state. Refresh after power changes.
-- `cec.on` and `cec.standby` address the TV, not the NUC. Some TVs forward standby to other equipment. Visus does not automatically request wake or source activation on startup.
+- `cec.on` and `cec.standby` address the TV, not the TV host. Some TVs forward standby to other equipment. Visus does not automatically request wake or source activation on startup.
 - `cec.source` requests active source for Visus. `cec.input` sends the TV's Input Select key, which may cycle inputs or open the TV's selector. Select there with the TV remote. No assumption is made about port numbers, and Visus does not impersonate a TV to route arbitrary HDMI paths.
 - `cec.louder`, `cec.quieter`, `cec.mute` send TV remote key presses and releases, not PipeWire volume changes. TV firmware and audio routing determine whether they work.
 

@@ -23,6 +23,29 @@ async def wifi(tv):
 """ + source[end:]
     assert source.count('join.command = ["nmcli"') == 1
     source = source.replace('join.command = ["nmcli"', f'join.command = ["{tv.root}/nmcli"')
+    # Quickshell can update an existing network object during review.
+    # Change one field at a time without ever touching a real adapter.
+    source = source.rstrip().removesuffix("}") + """
+    function checkRescan() {
+        const network = entries[0]
+        for (const [field, changed] of [["security", WifiSecurityType.Open],
+                ["known", true], ["stateChanging", true], ["name", "Other"], ["adapter", "test1"]]) {
+            const object = field === "adapter" ? adapter : network
+            const key = field === "adapter" ? "name" : field
+            const previous = object[key]
+            select(1)
+            if (!prompt || !needsKey) throw Error("No simulated password prompt")
+            password.text = "fixture-only"
+            object[key] = changed
+            confirm()
+            if (busy || prompt || password.length || chosen)
+                throw Error("Stale Wi-Fi confirmation: " + field)
+            object[key] = previous
+        }
+        list.currentIndex = 0
+    }
+}
+"""
     (tv.root / "Wireless.qml").write_text(source)
     (tv.root / "nmcli").write_text("""#!/bin/sh
 IFS= read -r line
@@ -39,8 +62,14 @@ ShellRoot {
     FloatingWindow {
         fullscreen: true
         visible: true
-        Wireless { anchors.fill: parent; wifi: true; focus: true }
-        Process { running: true; command: ["/bin/sh", "-c", "echo ready > ready"] }
+        Wireless {
+            anchors.fill: parent; wifi: true; focus: true
+            Component.onCompleted: {
+                checkRescan()
+                ready.running = true
+            }
+        }
+        Process { id: ready; command: ["/bin/sh", "-c", "echo ready > ready"] }
     }
 }
 """)
@@ -57,7 +86,7 @@ ShellRoot {
     await tv.keys("Return")
     await tv.wait_for(lambda: calls.stat().st_size)
     assert calls.read_text().strip() == "matched", "Expected one dummy password on stdin only"
-    print("Wi-Fi keyboard cancellation, spaces, symbols, separate confirmation and stdin passed")
+    print("Wi-Fi rescan refusal, keyboard cancellation, spaces, symbols, separate confirmation and stdin passed")
 
 
 run(wifi, replies=None)

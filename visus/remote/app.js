@@ -168,7 +168,8 @@ async function sendActions() {
   busy = true;
   while (pending.length) {
     const { action, data, onSuccess, time } = pending.shift();
-    if (Date.now() - time > 2000) {
+    const age = Date.now() - time;
+    if (age < 0 || age > 2000) {
       message('Slow connection. Input dropped.', true);
       continue;
     }
@@ -258,17 +259,18 @@ function cancelGestures() {
   stopHold();
   drag = null;
 }
-window.addEventListener('blur', cancelGestures);
+function interruptInput() {
+  cancelGestures();
+  pending.length = 0;
+}
+window.addEventListener('blur', interruptInput);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    cancelGestures();
-    pending.length = 0;
-  } else refresh();
+  if (document.hidden) interruptInput();
+  else refresh();
 });
 window.addEventListener('online', refresh);
 window.addEventListener('offline', () => {
-  cancelGestures();
-  pending.length = 0;
+  interruptInput();
   if (token) message('Offline · controls need a connection', true);
 });
 const pad = $('#pad');

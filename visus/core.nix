@@ -1,5 +1,46 @@
 { config, pkgs, ... }:
 let
+  # Only reviewed runtime files belong in the store, not local captures or test fixtures.
+  coreSource = pkgs.lib.fileset.toSource {
+    root = ./core;
+    fileset = pkgs.lib.fileset.unions [
+      ./core/apps.py
+      ./core/browser.html
+      ./core/cec.py
+      ./core/chrome.py
+      ./core/client.py
+      ./core/consent.js
+      ./core/handset.py
+      ./core/homeassistant_visus.py
+      ./core/jellyfin-focus.js
+      ./core/login.js
+      ./core/media.py
+      ./core/navigation.js
+      ./core/overlays.py
+      ./core/photos.py
+      ./core/server.py
+      ./core/spotify.js
+      ./core/systeminfo.py
+      ./core/transport.py
+      ./core/video.py
+    ];
+  };
+  remoteSource = pkgs.lib.fileset.toSource {
+    root = ./remote;
+    fileset = pkgs.lib.fileset.unions [
+      ./remote/app.js
+      ./remote/icon-192.png
+      ./remote/icon-512.png
+      ./remote/icon.svg
+      ./remote/index.html
+      ./remote/manifest.webmanifest
+      ./remote/photo.js
+      ./remote/screen.js
+      ./remote/style.css
+      ./remote/sw.js
+    ];
+  };
+
   python = pkgs.python3.withPackages (ps: [ ps.aiohttp ]);
   # --tv sets the native default, but Jellyfin Web reads its own saved layout
   # before it creates library cards. TV cards are buttons with native D-pad
@@ -94,11 +135,11 @@ in
     ];
     environment = {
       VISUS_STREAM_PLAYER = "${pkgs.mpv-unwrapped}/bin/mpv";
-      VISUS_REMOTE_ASSETS = "${./remote}";
+      VISUS_REMOTE_ASSETS = "${remoteSource}";
       PYTHONDONTWRITEBYTECODE = "1";
     };
     serviceConfig = {
-      ExecStart = "${python}/bin/python3 ${./core}/server.py";
+      ExecStart = "${python}/bin/python3 ${coreSource}/server.py";
       Restart = "on-failure";
       RestartSec = 2;
       TimeoutStopSec = 12;

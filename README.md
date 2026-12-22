@@ -88,6 +88,44 @@ Choose a code license and verify redistribution rights for the reference
 backdrop (`visus/dashboard/aurora.jpg`), service marks and third-party
 material. Replace assets if necessary. No license for those assets is implied.
 
+### Release asset inventory
+
+This inventory records what the source tree says, not a rights clearance.
+The [runtime lists](visus/session.nix) and [remote files](visus/core.nix)
+include 33 image files. The [logo recipe](visus/logos.nix) separately
+declares seven fixed-content inputs. No upstream files were fetched for
+this inventory.
+
+| Asset under `visus/` | Use and provenance in the repository | Release decision still needed |
+| --- | --- | --- |
+| `dashboard/aurora.jpg` (1) | Reference backdrop used by Horizon. No source credit or grant identified. | Obtain provenance and permission or replace it. |
+| `dashboard/light/*.jpg` (9) | Settings and category backgrounds. The [roadmap](docs/roadmap.md) describes them as original illustrations. | Confirm authorship and distribution terms. |
+| `dashboard/scenes/*.jpg` (20) | Four mood panoramas and 16 offline film illustrations for Ask AI and Picks. Described as original artwork, not official posters. | Confirm authorship and distribution terms; do not imply provider endorsement. |
+| `remote/icon.svg`, `remote/icon-{192,512}.png` (3) | Browser and installed web app icons referenced by the page, manifest and cache. No documented origin or export chain identified. | Verify source and permission for each format. |
+| Jellyfin, YouTube, Netflix, Prime, Disney, Spotify and Joyn logos (7) | The recipe identifies site assets by URL and hash. Five are copied; Spotify and Joyn are processed with ImageMagick. AppIcon uses the packaged directory. | Check reuse, modification, attribution and trademark conditions individually, including for built outputs and screenshots. |
+
+Record evidence for each group before release. A hash proves neither
+ownership nor permission. Also review bundled software and provider terms
+separately; this table only inventories the image assets.
+
+Run `python3 -B tests/public_source.py` from the standalone checkout. It
+checks tracked worktree files, not ignored files, history or release archives.
+It reports counts only. Checkout inputs must be regular files with one
+link, at most 1 MiB each, with no symlink components. Run
+`python3 -B tests/test_public_source.py` for synthetic substitution and
+recovery checks. Do not apply the checkout rule to Nix store paths or
+build outputs: deduplication can legitimately create multiple links.
+Review any new assets manually before adding them:
+the metadata check cannot identify people, on-screen text or licensing.
+Run a separate redacted secret scan and review history before publication.
+
+Build releases from reviewed files only, never by archiving a working
+directory. A flake source itself may enter the Nix store before module
+filters run. Keep credentials, deployment settings, captures, profiles
+and local notes outside the checkout. The Core, remote and dashboard
+runtime file lists in `visus/core.nix` and `visus/session.nix` are explicit;
+update them when adding a runtime file.
+
 ## Checks
 
 From this directory with Python 3.11+, aiohttp and OpenSSL:
@@ -100,3 +138,33 @@ See [applications](visus/APPS.md), [system](visus/SYSTEM.md),
 and [overlays](visus/OVERLAYS.md) for integration details. Test the UI in an
 isolated Wayland session with temporary HOME and mocked system commands.
 The dashboard can change network, audio, display and power state.
+
+### Offline dashboard checks without Relay
+
+These Linux fixtures start their own headless Sway session and private
+D-Bus. They need Quickshell (`qs`), Sway, `dbus-daemon`, `grim` and
+`wtype`. The two transfer checks also need aiohttp and OpenSSL;
+the photo check needs dbus-next and the screen check needs Electron. Run
+as a normal user with unprivileged user namespaces, util-linux and
+iproute2. Keep the network namespace loopback-only:
+
+```sh
+for check in picks-text picks prompts settings wifi share-approval photo screen; do
+  unshare --map-current-user --net --keep-caps sh -ec '
+    ip link set lo up
+    if [ "$1" = photo ]; then
+      set -- tests/visus-screen.py --photo
+    else
+      set -- "tests/visus-$1.py"
+    fi
+    exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+      python3 -B "$@"
+  ' -- "$check" || exit 1
+done
+```
+
+The film checks use local artwork, fictional suggestions and simulated
+broker events. The photo check interrupts a generated image while a
+mock music player runs on the private bus. The screen check uses disposable pairings, a temporary
+loopback TLS certificate and generated canvas pixels, not a desktop
+picker. These checks do not require a TV, a provider login or a camera.

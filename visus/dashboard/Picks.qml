@@ -253,19 +253,25 @@ Rectangle {
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.text ?? ""
                     height: Math.min(implicitHeight, 245)
+                    fontSizeMode: view.cinematic ? Text.FixedSize : Text.Fit
+                    minimumPixelSize: 28
                     wrapMode: view.cinematic ? Text.NoWrap : Text.Wrap
                     font.pixelSize: Appearance.px(view.cinematic ? 46 : 40); font.weight: Font.DemiBold
                 }
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.detail ?? "Availability unknown"
                     height: Math.min(implicitHeight, 145)
+                    fontSizeMode: view.cinematic ? Text.FixedSize : Text.Fit
+                    minimumPixelSize: 22
                     wrapMode: view.cinematic ? Text.NoWrap : Text.Wrap
                     color: "#9dddf7"
                 }
                 Copy {
                     width: parent.width; wrapMode: Text.Wrap
                     height: Math.min(implicitHeight, 350)
-                    maximumLineCount: view.cinematic ? 5 : 8
+                    maximumLineCount: view.cinematic ? 5 : 10
+                    fontSizeMode: view.cinematic ? Text.FixedSize : Text.Fit
+                    minimumPixelSize: 26
                     font.pixelSize: Appearance.px(34)
                     text: view.cards[view.index]?.reason ?? "No further details available."
                 }

@@ -32,8 +32,16 @@ class PhotoReceiver:
             path.unlink(missing_ok=True)
 
     def publish(self, phase, seconds):
+        now = time.monotonic()
+        if self.screen and phase == "live":
+            # Decoding or flushing the last chunk can outlast the old
+            # deadline. Don't publish the file or restart a stale timer.
+            if now >= min(self.deadline, self.end):
+                self.close()
+                raise web.HTTPGone()
+            seconds = min(seconds, self.end - now)
         self.phase = phase
-        self.deadline = time.monotonic() + seconds
+        self.deadline = now + seconds
         self.emit("photo", private=True, photo=self.snapshot())
 
     def snapshot(self):
@@ -215,7 +223,7 @@ class PhotoReceiver:
                     self.file.close()
                 self.file = new
                 self.frame = self.decoder = None
-                self.publish("live", min(5, self.end - time.monotonic()))
+                self.publish("live", 5)
         except (OSError, ValueError, zlib.error) as error:
             self.close()
             raise ValueError("Invalid screen frame") from error

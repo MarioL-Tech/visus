@@ -15,7 +15,9 @@ FocusScope {
 
     // OK can request a check. Only a fresh receiver hold on the
     // pairing-specific socket can complete it while this QR has focus.
-    readonly property bool canApprove: visible && activeFocus && Window.active &&
+    readonly property bool inControl: visible && activeFocus && Window.active
+    onInControlChanged: if (!inControl) confirm = false
+    readonly property bool canApprove: inControl &&
         selected === 0 && checking && !!qr && !!status.origin && !client.running
     onCanApproveChanged: if (!canApprove) cancelHold()
     function cancelHold() {
@@ -122,7 +124,7 @@ FocusScope {
         else if (managing) {
             if (!event.isAutoRepeat) access.press(event.key)
         }
-        else if (event.key === Qt.Key_F12 && !event.isAutoRepeat) select(selected, true)
+        else if (event.key === Qt.Key_F12 && !event.isAutoRepeat && inControl) select(selected, true)
         else if ([Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
             if (checking && qr) { qr = ""; checking = false; notice = "" }
             else if (confirm) confirm = false

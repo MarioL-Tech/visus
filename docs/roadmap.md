@@ -1,19 +1,23 @@
 # Visus roadmap
 
-Visus should be usable from the sofa with arrows, OK, Back and Home. Keep
-the TV useful without a phone, an AI connection or a subscription to Spotify
-Premium. This is the backlog for the reusable Visus app, not the NUC host.
+This roadmap describes the reusable TV software. Use the linked fixtures
+to reproduce checks with fictional data. Hardware, account and service
+checks belong in private deployment records, not here. Never publish
+screenshots, live traces, pairing codes or local configuration.
 
-**Next milestone:** start Spotify Free, return to a quieter Home screen,
-control music from the widget, let the screensaver start, then open a film
-without overlapping audio. Verify this on the NUC before calling it done.
-
-Only open work is listed. A prototype is not a finished feature. Check off
-a task after recording the test, device and outcome; distinguish a simulated
-player from a signed-in service. Keep credentials and personal libraries out
-of test fixtures and screenshots.
+Priorities: remote-only navigation, clear local approvals, media handoff
+and offline usability without an assistant. Keep the standalone modules
+and reusable host modules synchronized. Verify changes without activating
+a system or making decisions on behalf of a viewer.
 
 ## Reported regressions
+
+**Interrupted controls.** In isolated dashboard tests a lost Core watch
+dismisses a pending power prompt. Reconnecting does not send its stale
+cancellation; a new request can still be cancelled. Phone input tests
+hold one reply, queue a second key and interrupt with blur, offline or
+a backwards clock. Only the uninterrupted pair should arrive in order.
+These checks use stub actions, never real power or browser pairings.
 
 - [ ] **Spotify search keyboard — TV check pending.** In the normal
   player choose Search, press OK on the field, type, choose Done, then
@@ -25,30 +29,13 @@ of test fixtures and screenshots.
     and focus loss. All 15 app tests passed in each repository. Search uses
     the existing in-page keyboard only on the Spotify player's search field.
 
-- [ ] **Spotify sign-in keyboard — TV check pending.** Mario
-  confirmed Chrome no longer closes on the first press after the Hyprland
-  fix. OK opened the keyboard even on Continue with Google. Mario chose
-  OK for activation (Enter), Right for the keyboard, Up/Down for focus
-  and Back for dismissal. Done must not submit. Do not inject page scripts
-  into Google or change provider checks. The player search field is separate.
-  - **Chrome field keyboard sizing.** Mario reported the keyboard covered
-    too much of the page on 1a7cd4f. The masked Chrome keyboard now uses
-    a 1060 × 400 bottom panel instead of 1260 × 650 at 1080p. A private
-    Sway screenshot with a dummy page showed the highlighted Q and an
-    unobstructed upper 60% of the screen. The offline NUC build passed.
-    Actual Google layout, TV readability and login remain unverified.
-  - **20 December 2026 · Live functional check on the running build.**
-    The maintainer ran `visusctl app.spotifySignIn "{}"` as the TV user
-    with `HOME=/home/tv`, `XDG_RUNTIME_DIR=/run/user/1001` and
-    `WAYLAND_DISPLAY=wayland-1`. Core reported `active: spotify` and
-    Hyprland showed a `google-chrome` window with PID 2780.
-    `visusctl handset.browser '{"key":"Right"}'` returned OK and
-    `overlay.status` showed a focused `Chrome keyboard`. Back via
-    `handset.press` removed the overlay and `app.status` still reported
-    Spotify active. No page content or credentials were accessed. This
-    verifies direct launch and overlay state on the Spotify homepage.
-    It did not exercise the physical Settings sequence, rendered pixels,
-    the Google step or the local startup change below.
+- [ ] Verify the Spotify sign-in keyboard at normal viewing distance.
+  On the official sign-in page OK activates the focused control; Right
+  opens the local keyboard. Keep the form visible above the compact
+  keyboard. Done inserts without submitting. Do not inject a keyboard
+  into external account or consent pages. Check address and focus before
+  entering anything. Use only a disposable form for automation.
+
   - **Local startup reproduction.** In private Sway with packaged Chrome
     150.0.7871.100, a disposable Spotify profile and an offline page,
     Settings → Sign in with Chrome exited with signal 11 at first focus.
@@ -57,14 +44,14 @@ of test fixtures and screenshots.
     modifiers without an initial keymap. The old test attached the receiver
     only after launch. This matches [Sway issue 8169](https://github.com/swaywm/sway/issues/8169).
     The cause of the reported Hyprland exit has not been established.
-  - **Initial change in 95e253f, Spotify sign-in only.** A temporary wtype keyboard
+  - **Initial Spotify sign-in change.** A temporary wtype keyboard
     sets and clears the Shift modifier before starting Chrome. The local
     trace showed a keymap before focus and no key or text from the helper.
     The launcher allows 150 ms for setup, watches for an early Chrome exit
     for two seconds instead of 250 ms, then releases the helper. These are
     timing bounds, not a compositor readiness signal. No retry, profile
     changes, debugging or change to Chrome's sandbox or Google checks.
-  - **21 December 2026 · Local validation.** Both repositories passed
+  - **Local validation.** Both repositories passed
     all 47 tests in `test_visus_apps`, `test_visus_core` and
     `test_visus_overlays`, including simulated late startup exit and helper
     cleanup on spawn failure. Both passed `tests/visus-browser.py` with
@@ -73,24 +60,13 @@ of test fixtures and screenshots.
     bindings and dummy insertion instead of assuming a fixed delay. It
     verified that Chrome remained active, Down moved focus, consumer OK
     painted the selected key, Back dismissed it and Home closed Chrome
-    with the dummy profile marker intact. The offline NUC build passed.
+    with the dummy profile marker intact. The offline TV host build passed.
     Packaged `apps.py` matched both copies and the Core unit selected
     the same Chrome store path as the test. No real account actions.
-  - **21 December · TV on 95e253f.** The maintainer verified the running
-    Core source and its 00:10:00 start. The earlier PID 2780 had stayed
-    open for minutes before signal 5 during the switch at 00:09:59.
-    For the new first-button report, the 00:14:55 check found no active
-    app, no Chrome process and no new systemd dump. Focus loss alone
-    cannot explain an absent process. The button, exit status and cause
-    remain unknown. An absent dump does not rule out a crash.
-  - **Reproduced locally on 95e253f.** In the offline Settings fixture,
-    delaying Chrome exec by 2.5 seconds let the helper disappear before
-    Chrome received its first keymap. The dummy window received Wayland
-    focus and modifiers and died with signal 11 **before input**. Ordinary
-    launches survived delayed OK and each direction. Back and Home with
-    no focused panel requested an exit. The local timing failure may differ
-    from Mario's report. This startup test used private Sway. The later
-    input regression test below runs the packaged Hyprland inside KWin.
+  - **Startup timing.** A browser closing after the first navigation
+    key is not necessarily a crash. Reproduce in a disposable session;
+    distinguish a clean stop from a compositor exit and a helper timeout.
+
   - **Local correction.** After the two-second startup check, Core tells
     the fullscreen dashboard to yield the screen. It keeps the temporary
     keyboard until the focused window has Chrome's PID and a window
@@ -102,12 +78,12 @@ of test fixtures and screenshots.
     values, window metadata, browser output, URLs and credentials. A
     signal can also follow a requested stop. Exit detection outside startup
     and stop uses the existing half-second poll.
-  - **Local validation, 21 December.** Both copies passed 50 tests across
+  - **Local validation.** Both copies passed 50 tests across
     `test_visus_apps`, `test_visus_core` and `test_visus_overlays`. Cases
     covered transient compositor failure, delayed or unavailable focus,
     a process exiting during handoff, a live process losing focus and
     distinguishing requested stops from unrequested exits and signals.
-    The NUC build passed with the configured Nix caches and again offline.
+    The TV host build passed with the configured Nix caches and again offline.
     Packaged `apps.py`, `server.py` and `handset.py` matched both copies.
     The service selected the same Chrome 150.0.7871.100 as the fixture.
     No TV access, account actions or activation.
@@ -123,20 +99,17 @@ of test fixtures and screenshots.
     Up, Down and Left kept Chrome open, and Down focused the second field.
     First Back and Home each requested a stop and Chrome exited with code 0.
     No implicit submit or change to the dummy profile marker.
-  - **21 December · TV on 71b93f1.** The maintainer verified the running
-    `apps.py` hash. PID 1359 matched focus and released the helper at
-    2,021 ms, saw its first control at 9,714 ms, logged `back-request`
-    and `stop-requested` at 9,971 ms and exited with code 0 at 10,012 ms.
-    Core requested this clean exit. The trace identifies neither the
-    first button nor the source of the Back action. It does not show
-    that Mario pressed Back or that the G20S sent duplicate events.
+  - **Review boundary.** Check navigation with generated inputs and
+    a temporary profile. Do not publish process IDs, keystroke traces,
+    profile paths or sign-in observations.
+
   - **Input routes.** Hyprland maps XF86Select to OK. XF86Back, mouse
     button 275 and, in D-pad mode, button 273 go through the wake guard
     and `handset.press`. Browser Escape uses `handset.browser`. Local
     `input.key` can also deliver Back, including via CEC. Back or Escape
     on a page requests Home. A focused Visus keyboard or menu gets the
-    dismissal first. Prior G20S measurements confirmed KEY_SELECT 353
-    for OK. They did not measure Back.
+    dismissal first. The supported receiver uses KEY_SELECT for OK;
+    verify Back separately.
   - **Reproduced on the packaged compositor.** With the old Lua and
     disposable Chrome on a private Hyprland 0.55.4 session inside virtual
     KWin 6.6.6, a single simulated Down requested Tab. wtype 0.4 assigned
@@ -167,34 +140,22 @@ of test fixtures and screenshots.
     Core and overlay tests. In a separate local Hyprland Settings run
     with simulated F12 approval, the first Down reached Core 8,075 ms
     after helper release. Focus movement, dismissal and dummy insertion
-    passed before a deliberate Escape. The offline NUC build passed.
+    passed before a deliberate Escape. The offline TV host build passed.
     Packaged Lua and handset code matched the sources and the Core unit
     selected the same Hyprland, Chrome and wtype builds used in the test.
-  - **TV check on f4f52ac.** After reboot the running compositor reported
-    resolve_binds_by_sym enabled. Mario confirmed Chrome stayed open.
   - **Current Spotify Chrome controls.** OK activates the focused control
     and can submit a form. Right opens the masked keyboard. While the
     keyboard or menu has focus, OK stays inside that panel. Done inserts
     text without submitting. The 50 app, Core and overlay tests and offline
-    NUC build passed. Packaged Core and Settings files matched the sources.
+    TV host build passed. Packaged Core and Settings files matched the sources.
     Nested Hyprland in both repositories and the NixOS Sway browser
     test passed with disposable Chrome profiles. OK on a dummy Next button
     opened the next page. Right opened the keyboard, Back dismissed it
     and Done inserted dummy text without submitting. No real sign-in.
-  - **20 December 2026 · Google step, local keyboard fix.** Mario
-    confirmed Spotify's own keyboard appears. Its page adapter stops
-    at the Google boundary. For Google, stop Spotify and use **Settings →
-    Applications → Spotify → Sign in with Chrome**. This dedicated session
-    uses the existing profile and the masked TV overlay. No page scripts,
-    debugging, cookies copied, identity changes or security exceptions.
-    The managed player still has no Google keyboard.
-  - **Previous controls (superseded).** In this session G20S OK in D-pad mode or Right opened
-    the keyboard. OK selects a key, Back discards and Done inserts without
-    Enter. Overlay OK is a private event tied to the current panel ID.
-    For Continue with Google or Next, check focus and explicitly choose
-    **Menu → Send Enter**. Visus checks the Chrome process and window when
-    opening the menu and again before sending Enter. It cannot verify
-    origin, field or tab within that window. Physical Enter stays native.
+  - **External login.** Keep the TV keyboard outside the provider
+    page. Leave challenge resolution, consent and account selection
+    to the viewer. Pair physical approval with the intended app only.
+
   - **Offline evidence.** Before the change simulated XF86Select submitted
     the empty second form in `tests/visus-browser.py`. With Chrome 150,
     private Sway, the wake helper and Quickshell, the two-step dummy
@@ -203,61 +164,26 @@ of test fixtures and screenshots.
     dummy insertion without submission. No provider page or account used.
     Both copies passed 45 Python tests in the apps, Core and overlays
     suites, including denied phone input and a changed window. Offline
-    NUC build passed. Packaged Core and dashboard changes matched source.
-  - **Pending TV check after authorized activation.** Verify the Spotify
-    address, focus Continue with Google and press OK.
-    At `https://accounts.google.com` focus the empty field and check
-    Right → Back → Right without entering credentials. Stop on any warning.
-    Physical G20S, Hyprland focus, real Google acceptance and account
-    challenges remain unverified. See [the TV instructions](../visus/APPS.md#spotify-with-google).
-  - **20 December 2026 · Display check, unresolved.** Traced Menu →
-    Search keyboard through `wake-key.sh`, Core's `Handset.keyboard()`,
-    `Overlays.qml` and `SearchKeyboard.qml`. Both copies passed
-    `tests/visus-keyboard.py` with private 1920×1080 Sway, Quickshell,
-    Core and a fullscreen offline Electron fixture. The test now invokes
-    the Menu and OK helper and samples the highlighted Q key with grim
-    on each opening. Back, insertion and reopening passed. In a separate
-    temporary copy, deliberately hiding the board failed the pixel check
-    despite Core reporting it open. The offline NUC build passed.
-    This search overlay is separate from the reported Spotify login keyboard.
-  - **20 December 2026 · Spotify login keyboard display.** The normal
-    Spotify player loads `core/login.js` on Spotify Accounts. On a dummy
-    login page with a transformed body 220% of the viewport height, OK
-    created the keyboard below the screen. The previous existence check
-    passed. The new bounds and hit test failed before the fix. Spotify
-    now mounts the keyboard outside the body so it stays anchored to the
-    viewport. No change to Netflix, Google, standalone Chrome or input
-    handling.
+    TV host build passed. Packaged Core and dashboard changes matched source.
+  - **Display check.** Test the mask, focus ring, field visibility,
+    Tab order and Back in the local fixture. No real sign-in is required.
+
   - **Local evidence.** Both copies passed `tests/visus-navigation.cjs`
     under Electron 42.5.1 and Xvfb, including two opens, visible bounds,
     hit testing, selected-key pixels and Escape. Both provider scope tests
     passed in each copy. In a separate private 1920×1080 Sway probe using
     the managed script, Core, the wake helper and offline Spotify pages,
     simulated OK → Back → OK yielded 0 / 0 / 0 selected-key pixels before
-    and 8,714 / 0 / 8,714 after the fix on that layout. The offline NUC
+    and 8,714 / 0 / 8,714 after the fix on that layout. The offline TV host
     build passed and the packaged script matched both copies.
-  - **TV report still open.** A disposable Electron check of Spotify's
-    empty public Accounts page showed no body transform and already
-    displayed the keyboard before this fix. The field click also worked
-    afterward. No credentials entered or submitted. The fixture establishes
-    a display bug, not its occurrence on Mario's TV. After authorized
-    activation, check normal Spotify → Log in → empty email field with
-    G20S OK, Back and OK again. Verify a visible selected key each time
-    it opens. Mario subsequently confirmed the Spotify keyboard appears.
+- [ ] Check saver wake from the sofa. The first burst should only
+  wake the display, never select an app. Test the next intentional key
+  separately and check return to the same tile.
 
-- [x] **20 December 2026 · Physical G20S OK wake confirmed on Visus.**
-  Mario saw the screensaver disappear when he tapped OK during the
-  live diagnostic. The same tap produced a KEY_SELECT press and release
-  (EV_KEY 353, about 146 ms). This confirms one successful physical wake
-  on the running wake-key build. The local status getter was not deployed.
-  The broader [wake checks](#2-simplify-home-and-finish-the-screensaver)
-  remain open.
-
-  **20 December 2026 · Local reproduction and fix.** Mario confirmed
-  the clock still advances. On the pushed dashboard in private Sway, a
+  **Local reproduction and fix.** In private Sway, a
   stationary virtual pointer triggered a Qt visibility binding loop in
   AuroraSaver. Back left the clock visible. OK reached the Jellyfin launch
-  stub underneath. This matches the report, though the NUC cause is
+  stub underneath. This matches the report, though the TV host cause is
   unconfirmed. Stop sending input if the old clock stays up.
 
   Pointer tracking now lives on the permanent canvas. The saver never
@@ -274,37 +200,15 @@ of test fixtures and screenshots.
   dashboard and wake helper passed the same test. The music widget test
   passed manually and after a real one-minute idle delay with two quick
   Return events. Initial runs timed out at the widget's pre-saver focus
-  check. Both passed on rerun. The local NUC build and Hyprland config
+  check. Both passed on rerun. The local TV host build and Hyprland config
   check passed. These tests ran locally before the live follow-up.
 
-  **20 December 2026 · Live read-only follow-up, 21:46–21:47 CET.**
-  The NUC is now running the wake-key build. Hyprland's config and the
-  running dashboard's shell.qml and AuroraSaver.qml matched the reviewed
-  local files by SHA-256. Core was active. HDMI-A-1 was on and Quickshell
-  had the focused fullscreen window. Core reported a null overlay twice.
-  The clock is an item inside that window. Quickshell IPC discovery
-  responded and exposed only `screensaver.wake()`, which changes state
-  and was not called. Those queries alone could not show the clock state.
+  **Receiver validation.** Test the actual receiver privately.
+  A short pulse is not a continuous hold; check press, repeats, release
+  and cancellation independently. Avoid capturing unrelated keyboard
+  input. Keep diagnostic counters local to the session.
 
-  HAOBO 4842:0001 on USB 1-2 was authorized and active with runtime power
-  control set to on. On this boot `/dev/visus-g20s-select` resolved to
-  event0, keyboard interface 02, advertising KEY_SELECT (353), Enter,
-  Home, Homepage and Back. Event1 was pointer interface 03 with left and
-  right buttons. Hyprland listed the devices and the XF86Select binding.
-  The local udev rules tag the device, create a symlink and enable USB
-  wake. Only PID 1, logind and Hyprland were observed holding event0/1
-  open. An open descriptor does not establish an exclusive grab. No grab
-  was attempted and exclusive ownership has not been ruled out.
-
-  **Corrected live evidence.** The first 25-second sudo evtest saw no
-  key event. A subsequent unprivileged evtest as Mario (input group)
-  captured a complete G20S KEY_SELECT press and release, EV_KEY 353,
-  lasting about 146 ms. This confirms delivery through the receiver and
-  kernel to that reader for the tap. The earlier empty window is
-  inconclusive. Mario confirmed the visible result above. The capture
-  cannot distinguish idle resume from helper or native key handling.
-
-  **Local dispatch checks.** The NUC build's German XKB map resolves
+  **Local dispatch checks.** The TV host build's German XKB map resolves
   evdev 353 to XKB 361 / XF86Select. With stubbed Hyprland functions,
   the Lua config registered that symbol for `visus-wake-key ok`.
   In private headless Sway the previously packaged helper and dashboard
@@ -312,20 +216,11 @@ of test fixtures and screenshots.
   a fresh action to a stub. This exercised IPC directly, without sending
   keys or running a real Hyprland input event.
 
-  **Local diagnostic addition, pending activation.** The dashboard now
-  exposes a [read-only saver status](../visus/SYSTEM.md#screensaver-wake)
-  over local Quickshell IPC. `tests/visus-wake-ipc.py` passed in both
-  repositories. The host copy also passed with a real one-minute idle
-  delay. The offline NUC build and packaged manual test passed. Status
-  reads did not wake the saver. The test checked rendered pixels, guard
-  expiry, exit and consumed-request counts, and stub forwarding.
-  No live keys, SSH, wake, restart or deployment were used in this step.
-  No further wake diagnostics are needed for the confirmed tap. If the
-  symptom recurs, avoid blind OK presses. The local getter could help
-  distinguish dispatch from rendering after separately approved activation.
+  - **Diagnostics.** Use the [receiver checks](../visus/SYSTEM.md)
+    with a dedicated test device and a private session. A dashboard
+    counter is not proof of physical input.
 
-- [ ] Mario can launch Chrome for Spotify sign-in with the physical G20S
-  confirmation, but cannot navigate in or exit the opened Chrome window.
+- [ ] Verify navigation and exit after approving a Spotify sign-in window.
   Make the sign-in session usable with remote D-pad/OK/Back and Home plus
   the on-screen keyboard, while preserving Google's security checks and keeping the
   persistent Spotify profile intact. Verify locally with fixtures; real
@@ -334,7 +229,7 @@ of test fixtures and screenshots.
   search entry, Back/Home and pointer fallback. Keep its profile separate
   from streaming apps and preserve Chrome sandbox and login protections.
 
-**20 December 2026 · General browser review.** Apps → Chrome Browser
+**General browser review.** Apps → Chrome Browser
 already launched a separate profile. Updated the start page and browser
 menu so Menu → OK opens address/search and Menu → Down → OK toggles
 the pointer. Scrolling follows those entries. The visible address
@@ -351,7 +246,7 @@ unchanged.
   shortcuts, repeated scheme and search spacing against a test helper.
   Real Chrome opened `about:blank` after separate OK and exited on Home.
   No external searches or real credentials. Reviewed the address keyboard
-  at 115% text size. The offline NUC build passed and the four packaged
+  at 115% text size. The offline TV host build passed and the four packaged
   runtime files matched the reviewed sources.
 - [ ] **TV verification pending.** With G20S connected, launch from Apps,
   exit and reopen. Check address review, Back, Home, scrolling and air
@@ -362,9 +257,7 @@ unchanged.
   hardware remain unknown. The passing suite attaches the persistent
   virtual keyboard after Chrome starts.
 
-**20 December 2026 · Chrome controls, pending TV verification.** Mario
-confirmed that the G20S hold opens Spotify sign-in and later reported
-that navigation and exit failed. Full Chrome uses native focus order
+**Chrome controls, pending TV verification.** Chrome uses native focus order
 (Down/Up), OK, Left for history and Right for a masked local keyboard.
 Back cancels the Visus keyboard or menu first. Back on the page or Home
 returns to Visus. Menu also offers scrolling, next tab and the pointer.
@@ -374,13 +267,13 @@ persistent profile and local start page. Menu → Address or search is
 exclusive to this launcher. Done fills the address bar. OK is separate.
 The paired phone cannot operate either full Chrome session.
 
-- **20 December 2026 · Exit and navigation follow-up.** Before the
+- **Exit and navigation follow-up.** Before the
   change, simulated XF86Back on the initial page left sign-in running
   because it only requested browser history. The old Home test called
   Core directly. Simulating a failed compositor command also reproduced
   loss of D-pad focus movement. The dashboard had cached the requested
   state before it knew the outcome. Neither finding identifies the actual
-  cause on the NUC. No physical Home failure was reproduced locally.
+  cause on the TV host. No physical Home failure was reproduced locally.
   - Full Chrome now exits through Core on Back from a page. Left keeps
     history navigation. Home still closes the session even with a Visus
     keyboard visible. The Chrome profile is preserved. The dashboard
@@ -396,7 +289,7 @@ The paired phone cannot operate either full Chrome session.
     Home and a preserved dummy profile marker. Prime Video used Home
     with the keyboard open. The separate Apps launcher used Menu,
     address review, explicit OK and XF86HomePage. No real account access.
-    The host wake IPC test and offline NUC build passed. Packaged QML,
+    The host wake IPC test and offline TV host build passed. Packaged QML,
     Core files, wake helper path and Lua config matched the sources.
     Hyprland config parsing and stubbed Lua dispatch passed. The nested
     Hyprland backend could not start locally, so actual Hyprland key
@@ -416,7 +309,7 @@ The paired phone cannot operate either full Chrome session.
   No real sign-in, external search or account access. Reviewed previews
   of Apps, the start page, Menu and keyboard. All 76 Python tests passed
   per repository, including denied phone operations, profile separation
-  and refusal to type after a process or window change. The offline NUC
+  and refusal to type after a process or window change. The offline TV host
   build and Hyprland config parsing passed. Packaged Core, dashboard,
   keyboard helper and Lua bindings matched the reviewed sources.
   The host copy also passed private Sway tests for protected prompts,
@@ -431,14 +324,13 @@ The paired phone cannot operate either full Chrome session.
   checks cannot detect a changed field or tab within the same window.
   Google authentication remains unresolved. Stop at any provider warning.
 
-- [ ] Mario cannot accept cookie dialogs with the remote in the streaming
-  apps, except Jellyfin, preventing app use. Reproduce
+- [ ] Check cookie dialog navigation in streaming apps
   with isolated fixtures and public pages. Make consent choices focusable
   and operable with D-pad and OK, preserving genuine user choice: never
   auto-accept, dismiss, alter consent or bypass provider controls. Test
   both acceptance and rejection without real account credentials, and
-  confirm on Visus with Mario.
-  - **19 December 2026 · Local implementation.** Recognized top-level
+  confirm on Visus with the viewer.
+  - **Local implementation.** Recognized top-level
     banners take priority over catalog keys on managed player pages and
     Spotify Accounts. Arrows focus visible choices. OK from outside moves
     focus into the prompt. A separate OK activates the focused choice.
@@ -450,13 +342,13 @@ The paired phone cannot operate either full Chrome session.
     Spotify player and Spotify Accounts origins. These are sample banners.
     In private Sway the dashboard and Core moved focus both ways inside
     a sandboxed dummy frame and a separate OK activated Reject. 62 Python
-    tests passed. The local NUC build included the new consent script.
+    tests passed. The local TV host build included the new consent script.
   - **Public guest checks.** With disposable Electron profiles, D-pad keys
     reached both Accept and Reject on the Netflix and Spotify OneTrust
     banners. No public choice was activated. Prime Video, Joyn and YouTube
     yielded no matching visible banner during the check. Disney+ navigation
     aborted. Embedded frames and other origins retain native controls.
-  - **20 December 2026 · Late consent during login.** A dummy Spotify
+  - **Late consent during login.** A dummy Spotify
     Accounts banner appeared behind the open keyboard and stayed covered
     before the fix. The managed Spotify and Netflix keyboard now yields
     to recognized visible consent controls. Offline Electron tests covered
@@ -464,11 +356,11 @@ The paired phone cannot operate either full Chrome session.
     initial focus without activation and explicit Reject and Accept on
     dummy buttons. Both copies passed (standalone rerun on a separate
     virtual display after a concurrent Electron run stalled). All 77 Python
-    checks passed in each repo and the final local NUC build passed.
+    checks passed in each repo and the final local TV host build passed.
     No live choices were made. Embedded and external prompts still use
     provider controls. This does not establish the cause of the original
     Spotify keyboard report or Google's rejection.
-  - **20 December 2026 · Preferences and remote focus.** Reproduced a
+  - **Preferences and remote focus.** Reproduced a
     focus trap in a dummy page. OK stayed on the original banner's
     Preferences button after a separate cookie dialog appeared. The
     previous test stopped before opening the panel. Recognized modal
@@ -488,7 +380,7 @@ The paired phone cannot operate either full Chrome session.
     Menu forward/back and separate OK on each dummy choice in a sandboxed
     iframe. Python tests `test_web_menu_native_focus_never_submits` and
     `test_navigation_only_attaches_to_the_provider_tab` passed. Offline
-    Visus NUC build passed. Packaged `core/consent.js` matched source.
+    Visus TV host build passed. Packaged `core/consent.js` matched source.
   - **Public guest checks.** In disposable Electron sessions arrows
     reached Preferences, Reject and Accept on Netflix and Spotify. No
     live OK, click, account or consent change. The final check saw no
@@ -502,36 +394,29 @@ The paired phone cannot operate either full Chrome session.
     menu steps above. Record the app, prompt and last accessible control.
     No authenticated playback, Google sign-in or G20S hardware test yet.
 
-**Current priority — app sign-in:** After finishing the current task, focus
-on making sign-in usable with the TV remote across streaming apps. Start
-with Spotify/Google's reported failure and the broken on-screen keyboard,
-then audit other providers' sign-in flows. Preserve authentication security,
-credentials and existing profiles; never bypass provider checks. Record
-what can be tested locally and what needs Mario's real-device validation.
+**Sign-in:** Keep authentication security, credentials and existing
+profiles intact. Test with fictional forms only. The viewer controls
+all consent, account selection and real-device validation.
 
-- [ ] Mario reports the on-screen keyboard does not open at all on the
-  Spotify login screen. Reproduce the opening failure.
-  Reproduce safely with dummy inputs, fix and test the remote flow without
-  logging credentials. Verify on Visus with Mario.
-  - **19 December 2026 · Local search keyboard fix.** Menu → Search
+- [ ] Check opening the login keyboard after focus returns to the page.
+  Use dummy input only; never log field values.
+  - **Local search keyboard fix.** Menu → Search
     keyboard showed `qü` while the browser received only `q`. Under the C
     locale, wtype silently truncated text at the first umlaut. Core now
     uses UTF-8 for text entry. In both repos, `tests/visus-keyboard.py`
     drove Quickshell and Core in private Sway with simulated remote keys.
     Back cancelled, Type inserted `qüq` without Enter and reopening appended
     `ß` in an offline Electron field. All 61 Python tests and the local
-    NUC build passed. Check this in a non-sensitive TV search field.
-  - **19 December 2026 · Spotify login opening.** Mario identified the
-    Spotify login flow. The exact page is still unknown. On an offline
-    Spotify Accounts form, OK failed after focus fell back to the page
+    TV host build passed. Check this in a non-sensitive TV search field.
+  - **Login opening.** On an offline Spotify login form, OK failed after focus fell back to the page
     body. OK now focuses the first visible login field and opens the
     keyboard in this case. Pointer clicks and text inputs marked for email
     are supported too. The UTF-8 fix above is separate.
     `tests/visus-navigation.cjs` passed in both repos with simulated
     Chromium keys and clicks, dummy email, password and code fields,
     dialog checks and native Enter handling on mock Google pages.
-    The local NUC build passed. No device or account test was performed.
-  - **20 December 2026 · Losing focus while typing.** On a dummy Spotify
+    The local TV host build passed. No device or account test was performed.
+  - **Losing focus while typing.** On a dummy Spotify
     Accounts page, blurring the input back to the page body left the
     keyboard visible. The next OK closed it and focus stayed on the body.
     The shared managed login keyboard now clears the keyboard and ring
@@ -542,11 +427,11 @@ what can be tested locally and what needs Mario's real-device validation.
     (`tests/visus-navigation.cjs`), including both focus cases, unchanged
     dummy text, Back and Google exclusion. Both passed
     `test_navigation_only_attaches_to_the_provider_tab` and
-    `test_netflix_login_keyboard_scope_and_order`. The offline NUC build
+    `test_netflix_login_keyboard_scope_and_order`. The offline TV host build
     passed and its packaged `login.js` matched both copies. This reproduces
     a missed OK locally. The original TV symptom and Spotify/Google
     sign-in remain unverified. No real accounts or provider requests.
-  - **Verify with Mario.** In the normal Spotify player, before Continue
+  - **Verify with the viewer.** In the normal Spotify player, before Continue
     with Google, highlight the empty email field, press OK and close with
     Back. Try an air-mouse click separately. Record whether the failure is
     before or after selecting Google. No personal details needed. The
@@ -561,7 +446,7 @@ what can be tested locally and what needs Mario's real-device validation.
   cookie priority, dummy input, password masking, Back, leaving and
   returning to login, and no submission. Verify the real layout and
   challenge handling later. Keep challenges under provider control.
-- [x] **20 December 2026 · Public sign-in audit.** In disposable Electron
+- [x] **Public sign-in audit.** In disposable Electron
   sessions Prime Video `/auth-redirect` reached `www.amazon.de/ap/signin`
   with an email field. Joyn Austria `/mein-account` reached `signin.7pass.de`
   with an email field. Disney+ localized `/identity/login` to English
@@ -574,7 +459,7 @@ what can be tested locally and what needs Mario's real-device validation.
   code was observed in these web sessions. Keep provider redirects, frames
   and challenges outside the managed keyboard. Preserve native YouTube
   and Jellyfin flows.
-- [ ] **20 December 2026 · Verify Prime Video, Disney+ and Joyn on TV.**
+- [ ] **Verify Prime Video, Disney+ and Joyn on TV.**
   Settings → Applications → service → Sign in with Chrome opens the
   official homepage in that service's existing profile. Choose Sign in,
   check the address and field, use Up/Down, OK, Right for masked entry,
@@ -586,7 +471,7 @@ what can be tested locally and what needs Mario's real-device validation.
     masked entry and exit. The Settings fixture checked cancellation,
     repeated OK and simulated physical approval. After timing failures the
     fixture keeps a keyboard attached and waits for repeated OK before
-    replying. Both copies passed on rerun. The local NUC build passed.
+    replying. Both copies passed on rerun. The local TV host build passed.
   - Actual G20S use in these new flows, provider challenges, sign-in,
     session persistence and playback remain unverified. Spotify/Google
     remains unresolved.
@@ -597,7 +482,7 @@ what can be tested locally and what needs Mario's real-device validation.
   Preserve local-only authorization, password privacy, TLS and sensitive
   confirmations; network-generated events must not approve themselves.
   Document any external application or challenge that cannot be adapted.
-  - **20 December 2026 · Settings review.** Dashboard text entry includes
+  - **Settings review.** Dashboard text entry includes
     Jellyfin's server, the Wi-Fi password and Home Assistant's URL and
     token. Keep masked secrets out of the web search keyboard. Local
     confirmations remain for phone pairing/revocation, sharing, Chrome,
@@ -610,7 +495,7 @@ what can be tested locally and what needs Mario's real-device validation.
     during editing and checked discard and explicit save. With phone
     control enabled, repeated OK could not save. With it disabled, a
     separate OK was required. Only a command stub received the dummy URL.
-    Search keyboard regression tests and the local NUC build passed.
+    Search keyboard regression tests and the local TV host build passed.
     Real-device layout, server connection and physical approval are pending.
   - **Home Assistant.** OK on either setup field opens an address keyboard
     or a separate masked token editor. `tests/visus-settings.py` passed
@@ -626,15 +511,38 @@ what can be tested locally and what needs Mario's real-device validation.
     Only separate confirmation sent the dummy password over stdin.
     No network was contacted or changed. Test hardware later with a
     disposable network when connectivity loss is safe.
+  - **Setup during reconnect.** Applications and Smart Home used the
+    phone-access policy from when their panels opened. A replacement
+    snapshot enabling phone access left OK able to save a dummy server.
+    The open forms now require local approval on loss of Core status or
+    stricter snapshots. A later standalone snapshot cannot relax the
+    open form. Fresh standalone entry still allows explicit OK. The
+    prompt test waits for the highlighted server row: with an 800 ms
+    status delay, sending keys blindly reached the wrong command stub.
+  - **Confirmation after focus loss.** Revoke all browsers and Forget
+    Home Assistant both kept the first F12 armed while another app
+    covered Settings. Both dialogs now clear that confirmation on focus
+    loss. In private Sway with stub commands and a persistent keyboard,
+    a single F12 after return did nothing destructive. Two fresh presses
+    reached the expected stub once. Single-device pairing removal and
+    physical-approval simulations also passed. No real accounts, devices
+    or pairings were changed.
+  - **Wi-Fi rescan during review.** Updating the same simulated network
+    object from WPA2 to open still started the dummy join. Both copies
+    now discard the draft on a changed name, security mode, saved state,
+    adapter name or an in-progress connection at confirmation. Each
+    negative check left the dummy consumer untouched. Fresh selection,
+    editing and explicit confirmation still sent one dummy value on
+    stdin. This validates the dialog, not the identity of an access point.
   - **Validation.** All 69 Python tests passed in both repositories.
-    The offline NUC worktree build passed. Its five changed dashboard
+    The offline TV host worktree build passed. Its five changed dashboard
     components and the login script matched the source files byte for byte.
     Local previews at the largest text setting exposed a clipped URL key.
     The label now fits and pressing the scheme key twice keeps one prefix.
     Password and token keyboards show a character count. Individual key
     selections remain visible, so enter sensitive data privately. Local
     hardware approval remains a separate unresolved requirement.
-  - **20 December 2026 · Phone pairing approval implemented locally.**
+  - **Phone pairing approval implemented locally.**
     Settings → Phone remote → Pair phone still opens a connection-only
     HTTPS QR. Stop at any certificate warning. After checking HTTPS, tap
     OK again, release and wait for the TV prompt. Hold physical G20S OK
@@ -654,123 +562,34 @@ what can be tested locally and what needs Mario's real-device validation.
       and a fixture socket. Repeated OK and a Chrome reply issued no code.
       Moving selection, Back and Home cancelled the check. A simulated
       pairing reply and local F12 each reached the command stub.
-    - The offline NUC build passed. Packaged QML and receiver code matched
+    - The offline TV host build passed. Packaged QML and receiver code matched
       the sources. Both socket units use mode 0660 and the TV approval
       group. The services have distinct entry points and read-only access
       to the selected device. No TV access or real pairing was attempted.
 
 ## 1. Finish Spotify Free and background playback
 
-Visus adds a TV sidebar and shelf navigation to the official web player,
-keeps Chrome alive on Home and reads playback metadata through MPRIS.
-Test with the TV web player selected as Spotify's playback device.
+- [x] Use the [official web player adapter](../visus/core/spotify.js).
+  Preserve Free-tier restrictions, ads and provider controls. Hide skip
+  buttons for the generic advertisement marker without artist or album.
+  Never infer that a particular track is entitled or skippable.
+- [x] Keep the parked player and queue when entering Home or browsing
+  folders. Use a fullscreen layer rather than tiling the browser.
+  Keep [Now Playing](../visus/dashboard/NowPlaying.qml) narrow, with
+  direct access to provider controls and fewer horizontal focus stops.
+- [x] Search opens the on-screen keyboard. Back exits the field without
+  discarding results. Tab and Shift+Tab release the old D-pad target
+  so OK operates the focused provider widget, not a stale track.
+- [x] [Chrome sign-in](../visus/APPS.md) requires local confirmation
+  when remote access is enabled. Return to the app through a controlled
+  browser close. Retain profiles without copying account data or cookies.
+- [ ] Check continuity by ear, not just player state. With synthetic media
+  check pause, queue order, transitions, volume and interrupted playback.
+  Validate compact rows, large text, ad labels and unavailable controls
+  with authorized users separately. Never record titles or private queues.
 
-- [x] Tested the Home widget without a local media session on the signed-in
-  NUC. Home parked Spotify, Up selected the widget, Right skipped disabled
-  play/pause, and OK on the title reopened the same Chrome process and page.
-  Spotify Connect playback elsewhere does not verify TV audio.
-- [x] Tested local playback on the signed-in NUC. Playback time advanced
-  after Home, held steady during widget Pause, and advanced again after
-  Resume. Now Playing displayed artwork and progress. Chrome's audio
-  stream was running in Settings.
-- [x] Observed a natural track change on Home. The widget updated and
-  Now Playing showed the new artwork. Open Spotify restored the same
-  Chrome process and page with playback advancing on the new track.
-- [x] Verified on the NUC that Home and parked Chrome both stayed at
-  1920×1080 instead of shrinking Chrome to 960×1080. The widget and
-  dock each returned to the same signed-in process without a split.
-  Spotify accepted D-pad navigation after returning.
-- [x] Repeated with local playback on the NUC. Both the dock and
-  widget → Now Playing → Open Spotify returned to the same full-size
-  Chrome process. Home and Chrome each measured 1920×1080 while
-  parked. Playback position advanced and PipeWire reported a running
-  Chrome stream in Now Playing and after returning.
-- [x] Observed automatic progression in Now Playing on the NUC. At a
-  song boundary Chrome briefly reported Stopped with previous, next and
-  pause unavailable. On the next one-second sample the new song was
-  playing with controls restored. Artwork changed and focus moved to
-  Open Spotify. A second natural track change updated the artwork and
-  progress again. Neither transition showed an ad. A short Stopped
-  state is not evidence of an ad.
-- [x] In the offline [music test](../tests/visus-music.py), withdrawing
-  all transport controls while Next was selected left only Open Spotify.
-  The fallback headphones rendered without artwork, and restoring
-  controls did not redirect OK to a skip.
-- [x] Checked Spotify's own queue on the NUC before going Home. The
-  first upcoming item played next in Now Playing. On returning, the
-  same queue panel showed the remaining four visible covers in order.
-  No skip or queue edit was used. This was a music-to-music transition.
-- [x] Verified Menu → Next field → Queue → OK on the updated NUC.
-  The focus outline moved from Lyrics to Queue and OK opened the
-  queue panel. Playback advanced from 87 to 93 seconds on the same
-  track. The offline fixture separately checks that moving from Skip
-  to Queue does not replay the old Skip selection.
-- [x] Observed a natural three-ad break on the NUC. Now Playing showed
-  ad artwork and progress, then automatically returned to the next song
-  shown in Spotify's queue before the break. Same Chrome process; no
-  skips or queue edits. Chrome still advertised both skip directions
-  during the break even though Spotify's own buttons looked disabled.
-- [ ] Confirm audible continuity by listening; MPRIS cannot establish it.
-- [x] On the signed-in NUC, Right from a playlist track reached Now Playing
-  directly, Left restored the same row, and Back restored the original mix
-  card. The music panel used about a quarter of the screen.
-- [x] Verified the narrower docked Your Library column on the NUC. With
-  the 22% cap, the playlist showed an album column and Right/Left still
-  returned to the same track. Offline checks cover collapsed, docked and
-  expanded widths.
-- [ ] Confirm library title readability from the sofa; the low-resolution
-  camera check verified layout and focus only.
-- [x] Verified Library on the signed-in NUC with the Visus remote controls.
-  Right entered the list, Down scrolled past the first screen, Up moved
-  back through rows, OK opened a playlist and Back restored the same row.
-  Skipping disabled items was checked offline.
-- [x] On the signed-in NUC, opened Search, typed with the TV keyboard,
-  dismissed it with Back, selected a suggestion and opened a result playlist.
-- [x] Verified [Search](../visus/core/spotify.js) on the signed-in NUC:
-  Back from a playlist restored the same second card, not the sidebar.
-  Up twice returned to the search field with the query intact and
-  suggestions visible. Offline tests distinguish filters from popups.
-  The [offline Electron fixture](../tests/visus-navigation.cjs)
-  also exercises the compact layout without a desktop root: consent
-  first, then an arrow opens Browse and OK enters the first of multiple
-  carousels. The public compact guest page exposed Browse after the fix;
-  no consent choice was made. Verify the first arrow on the NUC.
-  The desktop fixture
-  covers Browse, Search, Library and Player, Back to the sidebar, OK to
-  restore focus, hidden controls, one stop per track, skipping secondary
-  actions, Right/OK entry, search results, login, player controls,
-  dialogs, keeping a column across shorter rows, grid focus redirection
-  and asynchronous Back restoration. An isolated guest run with the
-  consent banner excluded from the test verified opening an artist and
-  returning to the same highlighted card.
-- [ ] Check home mixes, saved albums, playlists and search results from
-  the sofa. The player now scales artwork and titles together and marks
-  the selected tile with a mint outline. Offline Electron checks cover
-  artwork and title dimensions at 720p, 1080p and 4K, a replaced search
-  field, Back to the same playlist among duplicate links, and Up to edit
-  the query. Verify live layout, clipping and readability on the NUC.
-- [x] Verified [Now Playing](../visus/dashboard/NowPlaying.qml) on the
-  updated NUC during a live “Advertisement”. Only Pause and Open Spotify
-  appeared even though Chrome advertised both skips. No playback command
-  was sent. Other ad labels are not inferred.
-- [x] Verified [Sign in with Chrome](../visus/APPS.md#spotify-with-google)
-  on the NUC. After Mario signed in, Return to Spotify closed Chrome
-  normally and the managed player stayed signed in across reboots.
-  In a disposable Chrome test, SIGTERM lost a fresh persistent cookie
-  despite exit 0. Normal window close preserved it. The nested Hyprland
-  test covers sidebar Login → local approval → ordinary Chrome → Menu →
-  Return to Spotify with a new loopback cookie and phone input blocked.
 - [ ] Check the physical air mouse and keyboard on the G20S setup.
   Stop at any security warning. Do not reset the profile.
-
-**20 December 2026 · G20S evidence on Visus.** Mario used Remote test
-during an authorized read-only [receiver check](../visus/SYSTEM.md#g20s-receiver-check-for-maintainers).
-The first window had no complete press. The retry measured KEY_SELECT
-(353) on HAOBO 4842:0001 interface 02 for both a 168 ms tap and a
-4,454 ms hold with 124 repeats. Independent button-state sampling measured
-169 and 4,455 ms. Interface 03 did not report a candidate press. Both
-device nodes were root:input 0660 with no extra ACL. The TV user could
-not write to either path. No approval or authentication took place.
 
 **Local Chrome approval implementation.** Phone-enabled TVs now have a
 [physical confirmation path](../visus/SYSTEM.md#physical-spotify-chrome-confirmation)
@@ -780,24 +599,18 @@ release lasting 2–6 seconds within 15 seconds. The TV account has no raw
 input grant. The socket accepts no client assertion of physical presence.
 F12 remains a fallback. No change to pairing or other protected actions.
 
-**Local evidence.** 73 Python tests passed in each repository, including
-10 synthetic receiver tests. These cover the measured sequence, stale
-events, repeats, timeout, lost input, ACLs, wrong devices and replacement.
-Private Sway used simulated keys, the socket client, a fixture socket and
-a launch stub. Repeated Return, Back, changing actions and a rejected
-response did not launch Chrome. The simulated approval and F12 each
-reached the stub. Core rejects network F12 and direct network sign-in.
-The offline NUC build, systemd unit checks and udev rule verification
-passed. Mario subsequently confirmed the G20S launch on the NUC.
+**Local evidence.** Synthetic hold sockets checked repeated OK,
+wrong-purpose replies, cancellation and fresh approval. They do not
+demonstrate physical presence.
 
 - [ ] Verify the udev link, socket
   and TV group permissions. Run the negative checks above including phone
   OK and focus loss. Then tap OK, release, wait for the G20S prompt and
   hold physical OK for two seconds before releasing. Verify one Chrome
-  window opens with no stray keypress. Test Google separately with Mario.
+  window opens with no stray keypress. Test Google separately with the viewer.
   Keep profiles intact. Never bypass provider checks.
 
-**19 December 2026 · Local sign-in checks.** Settings opens a separate
+**Local sign-in checks.** Settings opens a separate
 regular Chrome session using Spotify's existing profile path. No Visus
 scripts or debugging pipe run in that session. The managed player's
 keyboard is now restricted to Spotify login. In isolated headless Sway,
@@ -812,7 +625,7 @@ authentication, account transfer or signed-in playback was tested.
   controls, missing or long metadata, no audio session, multiple MPRIS
   players, browser exit and Core reconnect. Never control another app.
 
-**19 December 2026 · Widget focus.** In a private 1080p Sway session,
+**Widget focus.** In a private 1080p Sway session,
 two simulated Chromium MPRIS players reproduced focus staying on a
 disabled pause button and Stop carrying over to a replacement player.
 Both transitions now focus the track. Changing players closes Now Playing.
@@ -836,22 +649,16 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   a second Chrome opened. Home restored the original process and position.
   An external Play request was re-paused. Local mpv exited naturally and
   Spotify stayed paused. No provider account or real film was used.
-- [x] On the NUC with signed-in Spotify, Home and browsing Videos kept
-  playback running. Opening YouTube TV paused Spotify at 138.438750 s.
-  Home and reopening Spotify preserved the browser PID, visible queue
-  order and exact position. Both clients had separate 1920×1080 views.
-  Explicit Play advanced the track. A second YouTube launch paused it
-  at 144.447730 s; Stop closed YouTube and restored the paused widget
-  without advancing the track.
-- [ ] Test a local file ending naturally on the NUC and listen for overlap
-  during real video playback. The YouTube launch test did not start a film.
-  Chrome's audio stream remained running briefly after MPRIS reported
-  Paused, then went idle. Neither status proves audible silence. Check
-  external Play requests too. Incoming video still requires stopping Spotify.
+- [ ] Verify the same player survives a switch to another app and
+  returns paused. A real playback check requires separate permission.
+
+- [ ] Verify natural file completion, external Play requests and absence of
+  audio overlap. Neither player nor audio graph state proves silence.
+  Incoming phone video still requires stopping Spotify.
 
 ## 2. Simplify Home and finish the screensaver
 
-**22 December 2026 · Home and Settings.** Dock and Classic use the local
+**Home and Settings.** Dock and Classic use the local
 mountain panorama without a second wave over the sky. The ridge sits above
 the Dock and moves slightly with focus unless animations are off.
 Pins show names on focus rather than
@@ -867,26 +674,14 @@ Packaged virtual 4K checks covered all nine illustrations, Audio, Back,
 static scenery and solid black. The fixture now waits for the Dock focus
 rail before navigating from the initial Classic frame.
 
-On the updated NUC, verified the running dashboard and provider logo
-directory against the build. TV snapshots showed the unobstructed aurora
-above the Dock, official marks, nine illustrated Settings categories,
-Display preview and Audio meter. Down from Settings reached Videos in Apps;
-Back restored the Settings shortcut. No settings or volume changes.
-Snapshots do not establish frame pacing or sofa readability.
-
-**19 December 2026 · Current.** A near-black dashboard with mint focus,
+**Current.** A near-black dashboard with mint focus,
 a violet and teal wave that follows the selection, and a quieter background
 behind Settings. Classic remains the default. Settings → Display offers
 Dock, solid black wallpaper and an option to turn interface animations off.
 The existing layout, wallpaper and shortcut values still work.
 
-Local previews in `previews/current/` include an eight-second screen
-recording, an overview and screenshots from headless Sway at 1080p and 4K.
-The preview used synthetic Core events, volume, connection and display
-values. Keyboard input exercised both layouts, Apps, a short final row,
-Back to Videos and Quick launch, Settings, Display and the quick menu.
-Also checked the search keyboard, recommendations, pointer wake and solid
-wallpaper. With animations off, successive Home captures matched.
+Use generated artwork and fictional playback metadata for layout
+checks. Keep recordings and deployment screenshots outside the project.
 
 Changing the timeout on a running Quickshell 0.3 idle monitor could lose
 idle notifications in QML. Each supported saver delay now has a fixed
@@ -895,46 +690,28 @@ original 300 ms guard was superseded by the wake fix above.
 In the local one-minute test, two rapid OK events woke Home without
 opening Watch. A separate OK then opened Videos.
 
-- [x] On the NUC, pointer motion dismissed the idle saver. Started it
-  separately from Quick settings for Back, Home and three rapid OK calls
-  through the installed wake helper. The dashboard recorded one dismissal
-  per start and consumed all five helper calls. No app launched and the
-  paused Spotify position did not change. These were remote inputs, not
-  a physical G20S hold. With the saved five-minute delay, the dashboard
-  reported the clock hidden just before five minutes of inactivity and
-  visible just after, without another dismissal.
 - [x] In private Sway, `tests/visus-saver.py` selects the second shortcut
   before sleep. After repeated OK or Back, only a new OK launched that
   shortcut in Classic and Dock with motion on and off. The test passed
   at 1920×1080 and on a temporary 3840×2160 virtual output. A temporary
   change resetting Dock focus to the first icon failed this test.
 - [ ] Confirm the highlighted tile visually after a physical G20S hold
-  on the NUC. Compare Classic and Dock with motion on and off and measure
+  on the TV host. Compare Classic and Dock with motion on and off and measure
   GPU load on real 4K hardware.
-- [ ] Repeat the focus routes on the NUC. Check the last quick-menu action
+- [ ] Repeat the focus routes on the TV host. Check the last quick-menu action
   for overscan, read the Settings descriptions from the sofa and try held
   arrows with animations on and off.
-- [ ] Compare both layouts from the sofa on the NUC and choose the default.
+- [ ] Compare both layouts from the sofa on the TV host and choose the default.
 - [x] Dock → Down opens the existing Apps grid at Videos. Music, Receive
   photo and Receive video follow on the same row. Quick launch is below.
   In private Sway, `tests/visus-dock.py` opened both fixture files, checked
   receiver requests and restrictions, and returned to the original custom
   pin. Core was stubbed; no actual transfer or device playback was tested.
-- [x] On the NUC the Dock hint was visible. Down from Disney+ opened
-  Apps at Videos. Both empty libraries opened and Back restored each
-  tile. Music → Down → Quick launch → Up restored Music. Back from Apps
-  restored the original Dock selection from both Disney+ and Settings.
-  Both receiver tiles were reachable but not activated.
 - [x] Home Quick settings now has Smart Home alongside Settings. In
   private Sway, a synthetic configured home started on All rooms and
   waited for a separate OK before issuing a stub command. Settings
   restored Audio after Back but not Power. The TV controls submenu
   returned to Quick settings without sending an HDMI command.
-- [x] On the NUC, Quick settings → Smart Home opened the unconfigured
-  view. All rooms → Favorites → Back restored the original Dock tile.
-  Settings remembered Audio and returned to Display after leaving from
-  Power. Both menus' last rows were visible. Back from the highlighted
-  standby row returned to Quick settings without activating standby.
 - [ ] Test local playback, sharing and a configured Smart Home without
   a mouse. Do not send live device commands as part of a navigation check.
 - [x] Home shows progress for a parked Spotify session with a known
@@ -946,10 +723,6 @@ opening Watch. A separate OK then opened Videos.
   active track and artist have separate lines; pause hides both. At
   virtual 4K a long German title fit by truncation, and consecutive
   captures with animations off matched within the same minute.
-- [x] On the updated NUC, OK dismissed the idle clock without launching
-  Jellyfin. The last Display row was reachable and showed Show playing
-  track. Back dismissed the Quick settings screensaver and restored the
-  Settings tile. No media was running and no preferences were changed.
 - [ ] Check the new progress bar, paused label and saver track visibility
   on the TV when local Spotify playback is convenient.
 - [ ] Consider an optional pinned household note when Spotify is absent.
@@ -969,7 +742,7 @@ opening Watch. A separate OK then opened Videos.
   showed a repositioned clock and an unchanged outer wave. Two frames
   two seconds apart after the change matched.
 - [ ] Check physical display timeout and wake on the TV.
-- [ ] On the NUC, run an extended idle test with music. Check the moving
+- [ ] On the TV host, run an extended idle test with music. Check the moving
   clock, wave movement, track changes, GPU load and display wake.
   Never cover video, an incoming stream, pairing or a confirmation prompt.
   Update [display settings](../visus/SYSTEM.md) with the actual behavior.
@@ -985,7 +758,7 @@ do not change DRM, credentials or other apps' profiles.
   horizontal shelves, vertical column retention, sidebar entry, clear
   playback controls and Back restoring the previous selection. Adapt each
   provider separately; preserve native YouTube and Jellyfin TV controls.
-  Verify real signed-in pages with Mario rather than treating fixtures as
+  Verify real signed-in pages with the viewer rather than treating fixtures as
   proof of provider compatibility.
 
 For **each** row, test a real signed-in launch, browsing across and between
@@ -1006,7 +779,7 @@ whole-card focus, left menu entry and return, and OK → details → Back
 after a delayed redraw. Back stayed with the simulated paused player.
 All four offline catalogs also kept Right on the last poster beside an
 unrelated Search button. A repeated Back during a delayed redraw preserved
-the original poster. Check actual carousel controls and held Back on the NUC.
+the original poster. Check actual carousel controls and held Back on the TV host.
 
 The Netflix fixture adds profile links interleaved with edit controls and
 two independently translated title rows. It checks explicit OK to page in
@@ -1064,10 +837,10 @@ Offline tests also cover one result, partial overlap by the sticky
 header and yielding focus to the consent dialog. Check the G20S on
 the TV separately. No real consent choice or playback was tested.
 
-- [ ] Repeat that sequence with the G20S on each signed-in NUC catalog.
+- [ ] Repeat that sequence with the G20S on each signed-in TV host catalog.
   Check whether the provider exposes a usable left menu, whether Back
   reloads the document and whether the same poster remains highlighted.
-  Verify account flows, playback controls and DRM separately on the NUC.
+  Verify account flows, playback controls and DRM separately on the TV host.
 
 | Open task | Provider-specific work |
 | --- | --- |
@@ -1075,10 +848,10 @@ the TV separately. No real consent choice or playback was tested.
 | [ ] Prime Video | Separate included titles from rentals and purchases. Test detail pages, season selectors and X-Ray. Never automate a purchase. |
 | [ ] Joyn Austria | Make live channels, guide, catch-up and on-demand rows navigable. Check regional availability and return from ads. |
 | [ ] Disney+ | Test profile/PIN screens, brand hubs, consent dialogs, continuous rows and audio/subtitle selection. |
-| [ ] YouTube | Guest playback, relaunch and seek hints checked on the NUC. Account pairing and queue remain untested. |
-| [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the NUC. A historical profile upgrade remains untested. |
+| [ ] YouTube | Guest playback, relaunch and seek hints checked on the TV host. Account pairing and queue remain untested. |
+| [ ] Jellyfin | [Saved Desktop preference regression](../tests/visus-jellyfin.py) passed. Subtitles verified on the TV host. A historical profile upgrade remains untested. |
 | [ ] Spotify Free | Complete the background, search and Now Playing checks in section 1. |
-| [ ] Local video and music | Library and mpv checks passed offline. Confirm actual files, audible output and local playback handoff on the NUC. |
+| [ ] Local video and music | Library and mpv checks passed offline. Confirm actual files, audible output and local playback handoff on the TV host. |
 
 [Local library tests](../tests/visus-library.py) use 102 files each in
 Videos and Music with a stub Core. Up/Down moves one row, Left/Right moves
@@ -1086,7 +859,7 @@ five. The first file arriving in an open empty folder gets focus without
 starting playback. Rapid movement previously left the viewport showing
 rows 11–15 while OK targeted 32. The packaged dashboard now keeps the
 highlight visible at virtual 1080p and 4K. These checks do not decode
-media or modify the NUC's libraries.
+media or modify the TV host's libraries.
 
 [Local playback tests](../tests/visus-playback.py) use real mpv 0.41.0
 with software decoding, a virtual display and silent output. A 60-second
@@ -1098,36 +871,12 @@ reset after completion or changed modification time, WAV decoding and
 restart, and recovery after an unreadable movie. In a separate isolated
 Chrome test, natural mpv exit restored the parked player still paused.
 
-On the updated NUC, the running Core and dashboard paths and the mpv
-input file matched the tested build. Videos and Music had no supported
-files. Both showed the empty state; arrows and OK did not start a player.
-Back from Music restored its tile, then the original Dock selection.
-This verifies navigation, not local decoding or resume on the NUC.
-
-On the signed-in NUC, Visus remote inputs moved between Jellyfin libraries
-and down and up a column in Movies. OK opened the second poster's details.
-Back restored that poster, including after Home and relaunch without a
-new sign-in. During a short movie test the camera showed changing frames.
-MPRIS held at 10.344 s across two paused samples and advanced to 12.346 s
-after resume. Back stopped playback and returned to details. A second
-Back restored the poster. Home left no active or background player.
-This did not verify sound or physical receiver key delivery.
-
-On the NUC, a later playback check showed two distinct English subtitle
-cues over moving video after a ten-second seek, with a clear interval
-between them. Back returned to details, then to the same highlighted
-second poster. Home closed the player. The existing subtitle selection
-and volume were left unchanged.
-
-In a second NUC check, paused forward and rewind moved MPRIS from
-5.713 s to 15.713 s and back to 5.712 s. Resume advanced playback.
-The subtitle menu opened and Back dismissed it without changing tracks.
-PipeWire showed Jellyfin and the analog stereo sink running. HDMI stereo
-was available as a card profile but had no active sink. Preferring that
-profile produced two active Jellyfin audio links to HDMI but no audible
-sound. Rolling back restored the previous analog stereo default. The
-viewer confirmed audible sound when replaying the same clip. Keep
-the [sink priority](../visus/SYSTEM.md) separate from card profile selection.
+**Jellyfin acceptance checks.** Keep the native TV navigation.
+Verify poster focus after returning from details, playback, Back and
+relaunch. Check seek, pause/resume, distinct subtitle cues and clearing
+between cues using generated media. Verify sound by ear rather than
+assuming that active links mean audible output. Do not retain account,
+library or playback details.
 
 A separate disposable Jellyfin 10.11.11 server and Desktop 2.0.0 profile
 passed sign-in, recovery from a seeded Desktop layout, library navigation,
@@ -1142,7 +891,7 @@ runs showed the expected blue picture and others showed subtitles over
 black instead. The rendering check rejects black frames. Both final
 headless video runs failed that check. Some earlier runs also lost poster
 focus after playback. The navigation-only runs passed in both trees.
-Do not infer a NUC decoder fault from these headless results.
+Do not infer a TV host decoder fault from these headless results.
 
 Chrome 150.0.7871.100 in a disposable Sway session opened the YouTube
 TV guest interface. Its native keyboard found results for "cad".
@@ -1154,24 +903,10 @@ fullscreen window. It did not reproduce under nested Hyprland at
 1280×720. The offline `tests/visus-browser.py --youtube` check covers
 both picture edges and simulated receiver keys under Hyprland.
 
-On the NUC, two separate Chrome launches filled 1920×1080 at (0, 0)
-without the left gap. Guest keyboard search for "cad" found videos.
-The second result played after a preroll. Pause held at 37.478 s;
-resume advanced playback. Back restored the second result. Volume was
-zero, so this was not an audio check.
-
-Chrome reported CanSeek, but the ten-second commands did not move the
-paused clock and Forward paused a playing video twice. From Play, Up
-focused YouTube's timeline, Right opened previews and OK resumed at the
-new position. Use [the native timeline](../visus/APPS.md) rather than
-trying to automate an OK press.
-
-After updating the NUC, Quick settings no longer listed the two jumps.
-Forward and rewind displayed the timeline hint without interrupting
-playback or moving a paused position of 27.291 s. Up → Right opened
-previews; OK resumed at the new position (38.014 s, then 39.023 s).
-The phone's media.control request returned the hint when invoked through
-the local API. This did not test a paired phone or physical receiver.
+**YouTube acceptance checks.** Use the native timeline. Generic
+ten-second seek controls can pause instead of seeking even when the
+player advertises seek support. Check Pause → Up → Left/Right → OK and
+Back to the same result. Pairing and queues require separate checks.
 
 **Clipped links.** The offline Electron fixture reproduced OK activating a
 hidden selection after a horizontal scroll. For Netflix, Prime, Disney+
@@ -1217,6 +952,34 @@ Wi-Fi measurements. Changing only an 8 × 8 corner updated the receiver;
 the following blue frame displayed correctly. The previous receiver
 also passed the full-picture fallback and interruption checks.
 
+**Screen deadline and processing cost.** A synthetic delayed file flush
+could republish a completed frame after the five-second stall deadline
+or the 15-minute limit. Core now checks the clock again at publication,
+removes both files and returns 410 without announcing a new image.
+
+On the development PC, direct receiver calls with 960 × 540 RGB and
+96 KiB chunks used native zlib. Five warmups and 50 samples per case,
+with precompressed data, no network or renderer and the rate gate reset:
+
+| Frame | Median CPU ms before → after | Wall p95 ms before → after |
+|---|---:|---:|
+| Solid | 5.65 → 5.42 | 7.19 → 6.11 |
+| Seeded noise | 1.05 → 1.06 | 1.21 → 1.30 |
+| Repeat | 0.002 → 0.002 | 0.001 → 0.001 |
+
+Both PPM outputs matched the input pixels. Peak process RSS including
+the fixture was 52,408 → 52,480 KiB. These are spot checks, not a
+speedup claim or TV host measurements. No evidence here justifies a Rust
+replacement or additional process for a four-frame-per-second preview.
+
+**Screen revocation · local check.** The [loopback test](../tests/visus-screen.py)
+removed two disposable pairings during a synthetic canvas presentation.
+Removing the other browser preserved the picture and the next frame
+acknowledgment. Removing the sender cleared the TV image and temporary
+file, ended the browser track and cleared its local pairing. An online
+event did not restart capture. Both copies passed. This exercises Core
+directly, not the physical confirmation or a real desktop picker.
+
 **Screen interruption · local check.** The sender releases capture on
 the browser's offline event or after five seconds without a complete
 frame acknowledgment. The private TLS test blocked frame uploads and
@@ -1233,7 +996,7 @@ for video streaming. The loopback TLS test used synthetic canvas pixels
 and observed red then blue on a private Quickshell output. It covered
 decline, cancellation during the picker, Back, temporary file removal and
 capture release. The picture and live badge were checked at 1080p and
-virtual 4K. Real browser permission UI, portals, PC-to-NUC Wi-Fi,
+virtual 4K. Real browser permission UI, portals, PC-to-TV host Wi-Fi,
 latency, display quality and resource use still need hardware testing.
 
 **Desktop file sending · local check.** The paired browser now has a
@@ -1243,18 +1006,10 @@ waiting for approval, ordered MP4 slices and Stop. A separate generated
 H.264 clip (635,449 bytes) arrived byte-for-byte at the intercepted
 endpoint; the same clip with a trailing index was refused locally.
 
-**Desktop video → NUC · live check.** The owner paired Helium on a
-Linux PC over private HTTPS. Core reported two paired devices. The
-owner confirmed playback of a generated 25-second 1280 × 720 H.264
-fast-start MP4 sent from the PC with G20S approval. The test clip was
-silent. This verifies selected video, not live screen capture.
-
-**Phone → NUC · live check.** The owner confirmed the HTTPS connection
-check and G20S pairing on the home network. Core reported one paired
-device. The owner then confirmed that a selected photo displayed and
-a short MP4 played using physical G20S approval. Audio and sync were
-not separately confirmed. This tests selected files, not mirroring,
-iPhone compatibility or a PC sender.
+**Sender verification.** Test phone and desktop independently with
+a generated still image and silent fast-start MP4. Pairing and selected
+file transfer do not establish that the screen chooser or mirroring works.
+Leave screen selection to the owner; never record a private surface.
 
 **Keyboard-free approval · tested offline.** For a photo or video offer,
 tap OK, wait for the TV prompt, then hold physical G20S OK for 2–6 seconds
@@ -1263,7 +1018,7 @@ complete it. The [private dashboard test](../tests/visus-share-approval.py)
 covered both media types, repeated OK, wrong-purpose replies, replacement
 offers, cancellation, retry and F12. The packaged dashboard passed at
 virtual 4K. These checks used a simulated receiver socket, not a paired
-phone or the NUC's USB receiver.
+phone or the TV host's USB receiver.
 
 The [phone remote](../visus/remote/README.md#send-one-photo-prototype)
 can send one JPEG or PNG as scaled pixels to the [photo receiver](../visus/core/photos.py).
@@ -1280,7 +1035,7 @@ requests against a new session. In headless Sway at 1080p with large text
 and motion off, a mock IPv6 offer fit, Return did not approve, F12 requested
 approval and Escape requested cancellation during progress.
 
-**Selected video · local prototype, 19 December 2026.** [Send video](../visus/remote/README.md#send-video-experimental)
+**Selected video · local prototype.** [Send video](../visus/remote/README.md#send-video-experimental)
 uses the existing paired HTTPS service. The browser sends the size, waits
 for local approval, then streams one fast-start MP4 including metadata to a
 network-isolated player. No library copy, public listener or cloud relay.
@@ -1294,7 +1049,7 @@ Back returned to Receive video. A second run stopped from the sender.
 The test used a temporary input config and a dummy Pulse sink. Separate
 Electron tests used synthetic file bytes and intercepted HTTPS to check
 the actual sender, ordered slices and Stop. These offline tests did not
-exercise a physical sender, speaker, Wi-Fi or NUC playback.
+exercise a physical sender, speaker, Wi-Fi or TV host playback.
 
 **Protocol choices.** Browser [file slices](https://developer.mozilla.org/en-US/docs/Web/API/Blob/slice)
 fit the existing paired transport. For live sharing, [display capture](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
@@ -1302,7 +1057,7 @@ requires a fresh user choice. Check audio separately. Compare
 [Android capture](https://developer.android.com/media/platform/av-capture),
 [AirPlay](https://support.apple.com/en-us/102661) and
 [Windows Miracast](https://support.microsoft.com/en-us/windows/hardware/display-graphics/screen-mirroring-and-projecting-to-your-pc-or-wireless-display)
-on Mario's specific devices. [Google Cast](https://developers.google.com/cast/docs/overview)
+on the viewer's specific devices. [Google Cast](https://developers.google.com/cast/docs/overview)
 requires a compatible receiver. No discovery, mirroring or Cast endpoint
 is enabled for third-party protocols. Do not accept arbitrary DLNA playback URLs.
 
@@ -1311,14 +1066,14 @@ is enabled for third-party protocols. Do not accept arbitrary DLNA playback URLs
   tested. Start with a local photo or video from a paired phone.
 - [ ] Test photos over real Wi-Fi from Android and iPhone. Check portrait
   orientation, HEIC export, cancellation, phone sleep and reconnecting.
-  Verify that short taps alone never approve and Back cancels on the NUC.
+  Verify that short taps alone never approve and Back cancels on the TV host.
 - [ ] Verify a short selected video from each requested PC and smartphone
   after resolving pairing. Test codec failures, audio sync, long clips,
   real Wi-Fi throughput, interruption, sleep, revocation and decoder limits.
   Confirm the player exits, originals remain intact and music never overlaps.
 - [ ] Compare browser WebRTC sharing, AirPlay receivers, Miracast and
   DLNA against actual sender support, audio, latency and Wi-Fi hardware.
-  Check Wi-Fi Direct coexistence with the NUC's LAN connection. Publish
+  Check Wi-Fi Direct coexistence with the TV host's LAN connection. Publish
   a tested compatibility table before choosing additional receivers.
 - [ ] Investigate official app handoff separately. Do not promise Chromecast
   compatibility, AirPlay video or protected screen mirroring. When blocked,
@@ -1348,7 +1103,7 @@ Quickshell with a temporary HTTPS origin accepted four fictional titles.
 Right → OK selected the second card; Back twice closed details and the row
 without playback. TLS tests cover competing sends, cancellation during a
 read, expiry, prompt priority and separation from phone credentials.
-No live model or NUC test of the external invitation. Never pass the
+No live model or TV host test of the external invitation. Never pass the
 invitation to the model.
 
 **Apps → Ask AI · offline fallback.** The TV now offers four moods and
@@ -1360,37 +1115,40 @@ sunset, lake, city and planet scenes and 16 film illustrations are
 original offline artwork, not official posters. No external card fields
 select these assets. The ordinary
 external Picks overlay keeps its existing timing. The mood picker
-does not automatically send requests to Actuarius. Test on the NUC for frame
+does not automatically send requests to Actuarius. Test on the TV host for frame
 pacing, power use and sofa readability before treating it as finished.
 The private 1080p and packaged virtual 4K checks covered all four rows,
 details and Back during the staggered entrance. The orbit moved at
 100% text size with animations on and stayed still at 80% with them off.
 The packaged one-time HTTPS suggestion flow still passed separately.
 
-**22 December 2026 · Offline picker on the NUC.** Remote navigation and
-TV snapshots confirmed all four landscapes and 16 illustrated cards.
-Opening Jurassic Park under Take me away showed its details. Back restored
-the third card, then the fourth mood. Exiting restored Ask AI in Apps
-and Settings on the Dock. No playback or external assistant was involved.
-Frame pacing, power use and sofa readability remain unmeasured.
+**Queued Picks.** With a stalled subscriber, an expired row used to
+leave Core with its original 30 seconds and all titles intact. Both
+copies now recheck before writing. Local and paired loopback WebSockets
+received no stale title, a reduced time for a current row, and only the
+selection IDs for a superseded revision followed by its replacement.
+This does not recall bytes already written to a socket.
 
 **External Picks text.** The 120-character test title was clipped even
 in details. The external detail panel now grows to fit wrapped plain
 text. [The isolated rendering test](../tests/visus-picks-text.py)
 checks 120/100/200-character title, metadata and reason fields, including
-literal markup, at 100%, 90% and 80%. The offline illustrated layout
-remains separate. These checks cover the fixture font, not every script.
+literal markup, at 100%, 90% and 80%. Spaced wide words could still
+force six title lines or nine reason lines. The external labels now
+reduce their own font only when needed to fit. All six combinations
+passed in both copies. The offline illustrated layout remains separate.
+These checks cover the fixture font, not every script.
 
 - [ ] Connect opaque artwork IDs to a trusted poster source, never model-supplied
   paths or URLs. Test the illustrated fallback, long text and empty results.
-  Verify focus return over real players on the NUC.
+  Verify focus return over real players on the TV host.
 
-**22 December 2026 · [Actuarius companion trial](../visus/OVERLAYS.md#actuarius-companion-trial).**
+**[Actuarius companion trial](../visus/OVERLAYS.md#actuarius-companion-trial).**
 A disposable Relay, Pi with simulated provider responses, private review
 fixture and real loopback TLS receiver passed in a network namespace.
 Separate packaged dashboard run: four cards, second card details, Back
 twice, no launch. Changing the paired audience invalidates a pending grant.
-No live provider, personal room, real approval or NUC delivery. The library
+No live provider, personal room, real approval or TV host delivery. The library
 does not install a listener or give the TV Relay credentials.
 
 **Private desktop review trial.** The computer-side Tk dialog shows the
@@ -1406,7 +1164,7 @@ the picker. The private computer asks before a turn and again before
 sharing. Packaged Dock → Unwind → broker → disposable Relay with simulated
 provider → TLS → second card details → Back passed using simulated owner
 decisions. A separate Xvfb run exercised both private dialogs and refusal.
-No permanent service, LAN broker, live model, or NUC request test.
+No permanent service, LAN broker, live model, or TV host request test.
 
 **One-use private WSS link.** The TV can now issue a scoped broker ticket
 via its Unix socket. The optional computer-side check consumes the ticket
@@ -1417,13 +1175,10 @@ Packaged Ask AI → WSS → disposable Relay/Pi with simulated replies →
 review fixture → HTTPS → details and Back passed. Separate Xvfb checks
 covered the two owner dialogs.
 
-**NUC → Omnis connection verified.** With the updated Core and the
-independently trusted TV certificate, an encrypted one-time ticket passed
-through an existing authenticated SSH session to the private checker.
-The TV advertised the offer. Unwind → Down → OK reached Omnis over WSS;
-the checker declined, the offer cleared and Back twice returned Home.
-No provider, Relay account, cards or playback. This was a manual handoff,
-not an unattended pairing or a test of live recommendations.
+**Connection-only acceptance check.** Use the independently trusted
+TV identity and one-use private handoff. The checker should receive one
+mood, decline it, clear the offer and return to offline browsing without
+a provider request or delivery. This is not enrollment.
 
 **Relay boundary · offline draft.** [Synthetic messages](../visus/companion/films.md)
 separate mood, readiness, audience binding, approved release and receipt.
@@ -1435,6 +1190,26 @@ one request through the real WSS broker and HTTPS receiver. Packaged
 Dock → Unwind → synthetic release → second card → Back passed in an
 isolated compositor. Fixtures cover refusal, lost receipt, stale audience,
 logout, TV withdrawal and expiry. Do not substitute demo credentials.
+
+**Private review layout.** The first prompt extended beyond a 480 × 320
+virtual display even though the second prompt could not fit. Both now
+decline below 664 × 516 before asking for a turn. In both trees, the
+[Tk fixture](../tests/visus-review.py) fit the controls at that minimum
+and exposed all 32 fictional browser labels and four full-length cards
+in a scrollable review. Scrolling back up cleared confirmation. These
+isolated Xvfb checks do not authenticate the reviewer or involve Relay.
+
+**Offer expiry and offline recovery.** A synthetic key arriving after
+the 90-second deadline but ahead of the timer callback used to start a
+new 210-second review. Core now refuses it, clears the offer and closes
+the socket without sending a mood. Loopback tests also checked a revoked
+browser, a fresh audience and expiry during a card upload. Both trees
+passed 106 Python tests. Private Wayland checks at 100% and 80% kept the
+same mood and opened offline details after broker loss, without retrying
+or carrying Ask focus over to a replacement broker. At 80%, closing
+the simulated Core watch mid-request also caused one withdrawal.
+Offline films opened before a fresh snapshot and remained usable
+after it, with no replay. See the [standalone checks](../README.md#offline-dashboard-checks-without-relay).
 
 **FC1 · joint offline fixture.** [The joint test](../tests/visus-films.py)
 uses Relay's disposable socketpair enrollment and private test session
@@ -1458,7 +1233,7 @@ This tests neither a production enrollment nor a live provider.
 - [ ] Resolve a user-selected ID to a trusted app or details page. Offer
   search when deep links are unsupported. No automatic purchases, account
   changes, power commands or arbitrary QML, JavaScript or shell execution.
-**19 December 2026 · [TV prompt priority](../visus/OVERLAYS.md#tv-prompt-priority).**
+**[TV prompt priority](../visus/OVERLAYS.md#tv-prompt-priority).**
 A second focused panel can no longer replace the first. Notification requests
 stay passive. Core blocks new panels during pairing, phone power approval
 and media sharing. The dashboard discards panels that arrive during local
@@ -1471,7 +1246,7 @@ phone revocation, an empty server editor, CEC standby and video approval.
 Fresh Picks opened after cancellation. Back, timeout and a simulated Core
 disconnect released focus. No live assistant or hardware was involved.
 
-- [ ] Repeat on the NUC with the physical remote. Check wireless prompts,
+- [ ] Repeat on the TV host with the physical remote. Check wireless prompts,
   display preview, Home Assistant setup and actual playback focus. When an
   assistant transport exists, test its disconnection and duplicate delivery
   independently of Core reconnect. Keep normal TV controls offline.
@@ -1484,23 +1259,20 @@ disconnect released focus. No live assistant or hardware was involved.
 **Standalone Linux tools.** The [existing flake](../flake.nix) keeps
 the three NixOS module outputs and opt-in LAN factory. From a clean
 allowlisted source copy, offline x86_64-linux package builds, flake check
-and the default development shell passed with cached nixpkgs 8f0500b.
+and the default development shell passed with the pinned nixpkgs.
 The packaged client and checker completed a disposable local ticket
 handoff and refused file output. The same Python source test passed
 without a Nix invocation; no separate non-Nix distribution was tested.
-This is not a full NUC system build.
+This is not a full TV host system build.
 
 - [ ] Verify [phone pairing](../visus/CORE.md) over home Wi-Fi on Android
   and iPhone, including certificate trust, installed PWA storage, expiry,
   revocation and reconnection. Keep host-specific TLS and firewall rules
-  in the NixOS repository.
-- [x] Mario confirmed the phone reached the HTTPS connection check
-  and paired via the physical G20S hold and second QR without a keyboard.
-  Desktop Helium paired separately. See [live checks](#4-stream-from-personal-devices-to-visus).
-- [ ] Check cancellation, short taps and repeated phone OK on the NUC.
+  in the deployment configuration, outside this project.
+- [ ] Check cancellation, short taps and repeated phone OK on the TV host.
   Never bypass TLS warnings or let network input authorize a pairing.
 - [ ] Verify [single browser removal](../visus/remote/README.md#remove-one-paired-browser)
-  on the NUC with a disposable pairing only. Local tests used two test
+  on the TV host with a disposable pairing only. Local tests used two test
   pairings and a simulated hold socket. They checked that only the
   selected pairing loses access, its event stream disconnects and
   other transfers survive. Access is still full remote control while
@@ -1511,7 +1283,7 @@ This is not a full NUC system build.
   then sent one fresh click. HTTPS and connectivity were simulated. This
   cannot retract input already sent to Core.
 - [ ] Run [Remote test](../visus/SYSTEM.md#using-the-settings) with the
-  G20S Pro on the NUC. Basic navigation works per Mario. Verify that
+  G20S receiver on the TV host. Verify that
   motion no longer moves focus in D-pad mode, then test OK, repeat, Back
   and Home → Menu → Toggle pointer with the air mouse and phone touchpad.
   Separately test Home/Menu in fullscreen.
@@ -1531,13 +1303,24 @@ This is not a full NUC system build.
   Add `--idle` for the one-minute Wayland idle test. Both require Python
   with dbus-next, dbus-daemon, Sway, Quickshell (qs), grim and wtype.
   Run `python3 tests/visus-prompts.py` for prompt priority and demo Picks
-  dismissal. Both repositories passed the manual music and prompt tests
-  and all 60 Python tests. The NixOS copy also passed the real one-minute
-  idle test and local NUC build. Extend coverage to an interrupted live
-  transfer. Core tests currently cover Home during a photo transfer and
-  rejection of late Picks selections. Physical inputs still need testing.
-- [ ] Compare the reusable app with the NUC copy before release. Establish
+  dismissal. Physical inputs still need testing.
+- [x] Interrupt an approved photo in the private Wayland dashboard:
+  `python3 -B tests/visus-screen.py --photo` uses the music test dependencies
+  plus aiohttp and OpenSSL, not a browser or a real player. Use the isolated
+  loopback environment in the [test instructions](../README.md#checks).
+  Home and removal of the sending browser both removed the partial file
+  before the last request resumed. Late chunks failed with 410 and 401
+  respectively. An incoming approval blocked Picks. The same Dock pin
+  regained focus, arrows worked and the mock player's progress advanced
+  without any playback command. Replaying a dismissed image event with
+  the Core queue check disabled trapped focus; the guarded version passed.
+  This tests synthetic pixels and playback state, not audible continuity.
+- [x] Cancel and reopen a receiver while reading the initial offer. The
+  old request could previously put a new session into approval. The
+  loopback photo, video and screen cases now reject the old request with
+  409, keep the receiver waiting and accept a fresh offer.
+- [ ] Compare the reusable app with the TV host copy before release. Establish
   a reviewed repository remote, version pin and rollback plan before
-  switching the NixOS host to consume this repo. Preserve NUC-specific
+  switching the NixOS host to consume this repo. Preserve TV host-specific
   configuration. Build the target system separately; deployment requires
   explicit approval.

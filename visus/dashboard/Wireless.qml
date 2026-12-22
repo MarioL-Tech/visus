@@ -20,6 +20,7 @@ FocusScope {
     property string prompt: ""
     property string notice: ""
     property var chosen: null
+    property var reviewedNetwork: null
     property string intent: ""
     property bool needsKey: false
     property bool typingPassword: false
@@ -59,6 +60,7 @@ FocusScope {
         needsKey = false
         prompt = ""
         chosen = null
+        reviewedNetwork = null
         intent = ""
         view.forceActiveFocus()
         keys.focus = true
@@ -88,6 +90,8 @@ FocusScope {
                 return
             }
             needsKey = !chosen.known && secured
+            reviewedNetwork = { name: chosen.name, security: chosen.security, known: chosen.known,
+                                adapter: adapter.name }
             prompt = (chosen.connected ? "Disconnect from " : "Join ") + chosen.name + "? SSH may be interrupted."
             if (needsKey) password.forceActiveFocus()
         } else {
@@ -114,6 +118,15 @@ FocusScope {
             notice = "Connection changed. Select again."
             return
         } else if (wifi) {
+            // A rescan can update the same object while the user types.
+            // Never reuse a password or confirmation for a changed network.
+            if (!reviewedNetwork || chosen.stateChanging || chosen.name !== reviewedNetwork.name ||
+                    chosen.security !== reviewedNetwork.security || chosen.known !== reviewedNetwork.known ||
+                    adapter.name !== reviewedNetwork.adapter) {
+                reset()
+                notice = "Network changed. Select again."
+                return
+            }
             if (needsKey && !password.text.length) return
             if (chosen.connected) chosen.disconnect()
             else if (chosen.known) chosen.connect()

@@ -3,50 +3,7 @@ import argparse
 import asyncio
 import subprocess
 
-from visus_wayland import run
-from dbus_next import Message, MessageType, Variant
-from dbus_next.aio import MessageBus
-
-
-PLAYER = "org.mpris.MediaPlayer2.Player"
-PATH = "/org/mpris/MediaPlayer2"
-PROPS = "org.freedesktop.DBus.Properties"
-
-
-async def player(address, pid):
-    bus = await MessageBus(bus_address=address).connect()
-    props = {
-        "PlaybackStatus": Variant("s", "Playing"),
-        "Position": Variant("x", 60_000_000),
-        "Metadata": Variant("a{sv}", {"xesam:title": Variant("s", f"Test track {pid} " * 12),
-                                     "mpris:length": Variant("x", 240_000_000)}),
-        **{name: Variant("b", True) for name in ("CanControl", "CanPlay", "CanPause")},
-    }
-
-    def handle(msg):
-        if msg.message_type != MessageType.METHOD_CALL or msg.interface != PROPS:
-            return
-        values = props if msg.body[0] == PLAYER else {"Identity": Variant("s", "Fixture")}
-        if msg.member == "GetAll":
-            return Message.new_method_return(msg, "a{sv}", [values])
-        if msg.member == "Get" and msg.body[1] in values:
-            return Message.new_method_return(msg, "v", [values[msg.body[1]]])
-
-    bus.add_message_handler(handle)
-    await bus.request_name(f"org.mpris.MediaPlayer2.chromium.instance{pid}")
-
-    def controls(enabled, title=None, artist=None, status=None):
-        changes = {k: Variant("b", enabled) for k in ("CanPlay", "CanPause", "CanGoPrevious", "CanGoNext")}
-        if status:
-            changes["PlaybackStatus"] = Variant("s", status)
-        if title is not None:
-            changes["Metadata"] = Variant("a{sv}", {"xesam:title": Variant("s", title)})
-            if artist:
-                changes["Metadata"].value["xesam:artist"] = Variant("as", [artist])
-        props.update(changes)
-        bus.send(Message.new_signal(PATH, PROPS, "PropertiesChanged", "sa{sv}as", [PLAYER, changes, []]))
-
-    return bus, controls
+from visus_wayland import player, run
 
 
 async def music(tv):

@@ -18,9 +18,12 @@ ShellRoot {
         Picks {
             id: picks
             width: 1920; height: 1080
+            property bool spaced: false
             overlay: ({components: [{kind: "recommendation", id: "pick0",
-                text: "W".repeat(120), detail: "M".repeat(100),
-                reason: "<b>" + "W".repeat(193) + "</b>"}]})
+                text: spaced ? ("W".repeat(17) + " ").repeat(6).trim() : "W".repeat(120),
+                detail: "M".repeat(100),
+                reason: spaced ? ("W".repeat(21) + " ").repeat(9).trim()
+                               : "<b>" + "W".repeat(193) + "</b>"}]})
             Component.onCompleted: {
                 Appearance.animations = false
                 Appearance.textSize = 100
@@ -30,7 +33,7 @@ ShellRoot {
         Timer {
             interval: 180; repeat: true; running: true
             function inspect(item) {
-                if (item.children.length === 3 && item.children[0].text === "W".repeat(120)
+                if (item.children.length === 3 && item.children[0].text === picks.cards[0].text
                         && item.children[1].text === "M".repeat(100)) {
                     const [title, detail, reason] = item.children
                     for (const label of [title, detail, reason]) {
@@ -46,9 +49,14 @@ ShellRoot {
             }
             onTriggered: {
                 if (!picks.details || !inspect(picks)) return
-                console.log("fits", Appearance.textSize)
-                if (Appearance.textSize === 80) stop()
-                else Appearance.textSize -= 10
+                console.log("fits", Appearance.textSize, picks.spaced)
+                if (Appearance.textSize !== 80) Appearance.textSize -= 10
+                else if (picks.spaced) stop()
+                else {
+                    Appearance.textSize = 100
+                    picks.spaced = true
+                    picks.choose(0)
+                }
             }
         }
     }
@@ -59,7 +67,8 @@ ShellRoot {
         output = (tv.root / "log").read_text()
         assert "Clipped detail" not in output and "Details overlap" not in output
         assert "Binding loop" not in output
-        return all(f"fits {size}" in output for size in (100, 90, 80))
+        return all(f"fits {size} {spaced}" in output
+                   for size in (100, 90, 80) for spaced in ("false", "true"))
 
     await tv.wait_for(rendered)
     print("Maximum film details fit at 100%, 90% and 80% with plain-text markup")

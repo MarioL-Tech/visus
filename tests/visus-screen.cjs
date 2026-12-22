@@ -117,6 +117,19 @@ async function run() {
     await until(() => js("!sharing.open && !stopping"));
     assert.equal(await js("requests"), count);
   }
+
+  await until(() => fs.existsSync('revoke'));
+  await js("$('#share-screen').click()");
+  await until(() => js('sharing.open && !selectPhoto.disabled'));
+  await js('selectPhoto.click()');
+  await until(() => js("photoStatus.textContent.startsWith('Live')"));
+  const count = await js("requests");
+  fs.writeFileSync('presenting', '');
+  await until(() => js("!token && !transfer && !sharing.open && fixture.getVideoTracks()[0].readyState === 'ended'"));
+  assert(await js("!localStorage.getItem(storageKey) && $('main').hidden"));
+  await js("window.dispatchEvent(new Event('online')); $('#share-screen').click()");
+  assert.equal(await js("requests"), count);
+  assert(await js("!transfer && !sharing.open"));
 }
 app.whenReady().then(run).then(() => app.quit(), error => {
   console.error(error.message.split('#')[0]);

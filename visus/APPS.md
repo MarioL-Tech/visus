@@ -37,7 +37,7 @@ is connected, **Down → Ask Actuarius → OK** requests the selected mood.
 OK on the mood itself still opens offline films. Back withdraws a pending
 request and restores the mood. The owner has to allow the turn privately
 and then review any suggestions before sharing. Neither action can be
-approved on the TV. No broker starts automatically on the NUC.
+approved on the TV. No broker starts automatically on the TV host.
 
 Run `python3 -B tests/visus-picks.py` with the private Wayland test
 dependencies and grim. It checks both motion settings, four moods,
@@ -466,7 +466,7 @@ on the TV or point the fixture at a personal profile.
 
 ## Setup and sign-in
 
-- Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://192.168.1.10:8096`. Press Down in the address field to open the TV keyboard. Choose the scheme and type the address with arrows and OK. Shift toggles capitals. Back discards the keyboard draft. Done returns to the editor for review. Saving is a separate action and keeps the existing local confirmation requirement. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.
+- Under Applications, set **Jellyfin server** to a trusted base address such as `https://media.example.org/jellyfin/` or `http://media.example.org:8096`. Press Down in the address field to open the TV keyboard. Choose the scheme and type the address with arrows and OK. Shift toggles capitals. Back discards the keyboard draft. Done returns to the editor for review. Saving is a separate action and keeps the existing local confirmation requirement. Use HTTPS whenever possible: HTTP exposes credentials and media in transit. No credentials, tokens, query strings or fragments belong in this field. Saving is offline; open Jellyfin to check connectivity and sign in. Clearing the address restores the client's server picker, **not** a logout.
 - Jellyfin Desktop 2.0.0 runs with `--tv --fullscreen`. This reuses the current default profile in `$XDG_DATA_HOME/jellyfin-desktop` (normally `~/.local/share/jellyfin-desktop`). The integration follows upstream `src/main.cpp` and the version 7 `jellyfin-desktop.conf`, updating only `sections.main.userWebClient`. Recheck this schema before upgrading the client. The default hardware decoding mode is mpv `auto-copy`; existing video settings are preserved.
 - Each streaming website opens in Google Chrome kiosk/app mode with a separate persistent directory in `$XDG_DATA_HOME/visus/chrome/<id>`. This isolates cookies between clients, **not** the OS user. Everyone with the TV or its paired controls may access signed-in accounts. The Chrome sandbox stays enabled. Kiosk mode hides browser controls but is not a security boundary or URL filter; provider links and login pop-ups can open other content.
 - For a real logout, use the service's account menu or revoke the device at the provider. To start over locally, close the app with Home, choose its name in Applications, then **Fresh profile → Archive and reset**. This moves the previous profile into `visus-archives` beside its old directory. Jellyfin retains its server address and other profiles. Nothing is automatically purged; archives may contain active sessions and use disk space. Never export them or commit them. An administrator can restore a profile with Visus stopped by moving the current directory aside and renaming the matching archive to the original directory name. Do not start a second unmanaged instance against the same profile.
@@ -493,7 +493,7 @@ Focus a search field first, then open **Menu → Search keyboard**. Use arrows a
 
 Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), grim, wtype and Electron available. It drives the Menu and OK helper in a private Wayland session and checks the rendered Q key, cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
 
-## Playback limitations and checks on the NUC
+## Playback limitations and checks on the TV host
 
 Google Chrome includes Widevine; playback still depends on the provider, region, account, DRM provisioning, codec, HDCP and current Linux browser support. Expect SD or HD caps for some protected titles; neither 1080p nor UHD/HDR is guaranteed by a 4K output mode. Chrome requests `AcceleratedVideoDecodeLinuxGL`; actual GPU decoding depends on Intel drivers, codec and DRM. Some streams will fall back to software decoding. Verify CPU load, dropped frames, audio sync and resolution during playback, not just launch.
 

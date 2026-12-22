@@ -28,8 +28,6 @@ class Review:
         window.configure(bg=INK, padx=24, pady=20)
         width = min(780, window.winfo_screenwidth() - 64)
         height = min(680, window.winfo_screenheight() - 96)
-        if width < 600 or height < 420:
-            raise ValueError("A larger private display is required")
         window.geometry(f"{width}x{height}")
         window.resizable(False, False)
         window.protocol("WM_DELETE_WINDOW", self.decline)
@@ -127,6 +125,11 @@ def private_window():
     try:
         window = tk.Tk()
         try:
+            # Both decisions need room for the disclosure review
+            # (600 × 420 plus margins). Refuse before asking for a turn.
+            if window.winfo_screenwidth() < 664 or window.winfo_screenheight() < 516:
+                yield None
+                return
             yield window
         finally:
             window.destroy()

@@ -5,7 +5,7 @@ Wayland overlay-layer window, independent of dashboard visibility. Passive
 notifications take no keyboard focus or pointer input, reserve no screen space
 and issue no playback commands. Explicitly focused overlays temporarily take
 keyboard focus; a player configured to pause on focus loss may pause. They are
-shown on Quickshell's default screen. Test with the NUC's actual compositor and
+shown on Quickshell's default screen. Test with the TV host's actual compositor and
 players. Qt's `offscreen` plugin doesn't provide a panel backend; use a headless
 Wayland compositor for integration tests.
 
@@ -133,7 +133,10 @@ HTTPS origin with `Authorization: Bearer <token>` and
 Send 1–4 cards. Only printable titles (1–120 characters) and reasons
 (1–200) are accepted. Core supplies the heading, IDs, 30-second timeout,
 local artwork and “Availability unknown”. The text is unverified and
-visible to paired remotes. Never include private viewing data.
+visible to paired remotes. Before writing a queued Picks event, Core
+rechecks the row ID, revision and remaining time. Expired or replaced
+rows carry no card text. This cannot recall bytes already sent.
+Never include private viewing data.
 
 HTTP 204 consumes the invitation and means Core accepted the row, not
 that anyone saw or selected it. Invalid content (400) and a busy TV
@@ -176,7 +179,8 @@ outstanding ticket or closes the active broker. No link survives restart.
 The same-machine fixture can instead use `/api/v1/assistant/films` on the
 Unix socket. Only one broker, ticket or legacy invitation can be active.
 A private dashboard event advertises a fresh offer ID for
-90 seconds. The local `assistant.ask` action requires the ID and a mood
+90 seconds. Core rechecks that deadline when the key arrives, even if
+the expiry callback is still queued. The local `assistant.ask` action requires the ID and a mood
 index (0–3). Only the index goes to the broker; no room, history, account
 or arbitrary prompt comes from the TV. Even a paired remote can navigate
 to the button. The owner must separately authorize the mood before a turn.
@@ -233,6 +237,8 @@ The callbacks in the test simulate the broker and owner, not live permissions.
 `authorize` and `review` callbacks. Use them **only on the private owner computer**, on the
 main thread of an already authenticated Actuarius session. The dialog does
 not authenticate anyone. Never run it on a shared or mirrored desktop.
+Both steps decline on displays smaller than 664 × 516, before requesting
+a turn or presenting the disclosure review.
 The host must cancel the pending task if the owner session ends. It must
 serialize invitations even though the dialog refuses concurrent reviews.
 There is no new network listener or permanent connection to Relay.
@@ -257,11 +263,12 @@ and debug binary, and adapts the simulated provider reply in a temporary
 copy. Run from this repository's root:
 
 ```sh
+export RELAY_CHECKOUT=/path/to/atrium-relay
 export VISUS_TEST_PARENT_NET=$(readlink /proc/self/ns/net)
 unshare --map-current-user --net --keep-caps bash -ec '
   ip link set lo up
   exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
-    python3 -B tests/visus-actuarius.py ~/repos/atrium-relay'
+    python3 -B tests/visus-actuarius.py "${RELAY_CHECKOUT:?Set the path to a trusted checkout}"'
 ```
 
 For interactive testing add `--desktop` after the Relay path in the command

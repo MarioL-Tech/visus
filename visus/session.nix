@@ -1,5 +1,71 @@
 { config, pkgs, ... }:
 let
+  # Only reviewed runtime files belong in the store, not local captures or test fixtures.
+  dashboardSource = pkgs.lib.fileset.toSource {
+    root = ./dashboard;
+    fileset = pkgs.lib.fileset.unions [
+      ./dashboard/AppIcon.qml
+      ./dashboard/AppSettings.qml
+      ./dashboard/Appearance.qml
+      ./dashboard/AskAI.qml
+      ./dashboard/AuroraSaver.qml
+      ./dashboard/Cec.qml
+      ./dashboard/Current.qml
+      ./dashboard/DeviceAccess.qml
+      ./dashboard/Glyph.qml
+      ./dashboard/HomeDock.qml
+      ./dashboard/HomeRow.qml
+      ./dashboard/Horizon.qml
+      ./dashboard/MenuTile.qml
+      ./dashboard/NowPlaying.qml
+      ./dashboard/Overlays.qml
+      ./dashboard/Panel.qml
+      ./dashboard/PhotoViewer.qml
+      ./dashboard/Picks.qml
+      ./dashboard/QuickSidebar.qml
+      ./dashboard/Remote.qml
+      ./dashboard/RemoteTest.qml
+      ./dashboard/SearchKeyboard.qml
+      ./dashboard/SecretKeyboard.qml
+      ./dashboard/SettingsBackdrop.qml
+      ./dashboard/SmartHome.qml
+      ./dashboard/SpotifyWidget.qml
+      ./dashboard/SystemSettings.qml
+      ./dashboard/Wireless.qml
+      ./dashboard/aurora.jpg
+      ./dashboard/light/audio.jpg
+      ./dashboard/light/bluetooth.jpg
+      ./dashboard/light/cec.jpg
+      ./dashboard/light/clients.jpg
+      ./dashboard/light/display.jpg
+      ./dashboard/light/network.jpg
+      ./dashboard/light/power.jpg
+      ./dashboard/light/remote.jpg
+      ./dashboard/light/system.jpg
+      ./dashboard/scenes/afterdark.jpg
+      ./dashboard/scenes/daybreak.jpg
+      ./dashboard/scenes/film-0.jpg
+      ./dashboard/scenes/film-1.jpg
+      ./dashboard/scenes/film-10.jpg
+      ./dashboard/scenes/film-11.jpg
+      ./dashboard/scenes/film-12.jpg
+      ./dashboard/scenes/film-13.jpg
+      ./dashboard/scenes/film-14.jpg
+      ./dashboard/scenes/film-15.jpg
+      ./dashboard/scenes/film-2.jpg
+      ./dashboard/scenes/film-3.jpg
+      ./dashboard/scenes/film-4.jpg
+      ./dashboard/scenes/film-5.jpg
+      ./dashboard/scenes/film-6.jpg
+      ./dashboard/scenes/film-7.jpg
+      ./dashboard/scenes/film-8.jpg
+      ./dashboard/scenes/film-9.jpg
+      ./dashboard/scenes/orbit.jpg
+      ./dashboard/scenes/stillwater.jpg
+      ./dashboard/shell.qml
+    ];
+  };
+
   hyprland = config.programs.hyprland.package;
   logos = pkgs.callPackage ./logos.nix { };
   pairingPython = pkgs.python3.withPackages (ps: [ ps.dbus-next ]);
@@ -62,7 +128,7 @@ let
   wakeKey = pkgs.writeShellApplication {
     name = "visus-wake-key";
     runtimeInputs = [ pkgs.quickshell pkgs.coreutils ];
-    runtimeEnv.VISUS_SHELL = "${./dashboard}/shell.qml";
+    runtimeEnv.VISUS_SHELL = "${dashboardSource}/shell.qml";
     text = builtins.readFile ./wake-key.sh;
   };
   dashboard = pkgs.writeShellApplication {
@@ -86,7 +152,7 @@ let
       systemctl --user restart visus-core.service || echo "Visus Core failed to start" >&2
       # Stop retrying when this particular compositor is gone.
       while hyprctl version >/dev/null 2>&1; do
-        VISUS_LOGOS=${logos} quickshell --path ${./dashboard}/shell.qml || true
+        VISUS_LOGOS=${logos} quickshell --path ${dashboardSource}/shell.qml || true
         sleep 2
       done
     '';

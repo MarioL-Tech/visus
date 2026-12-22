@@ -12,8 +12,7 @@ Back from that submenu returns to Quick settings; standby still needs
 separate confirmation. Mute and the volume-key target stay in Quick settings.
 
 Leave card profile selection to WirePlumber. The HDMI priority rule ranks
-existing sinks only. On this NUC, analog stereo worked while switching
-the card to HDMI stereo produced silence despite active PipeWire links.
+existing sinks only. Active PipeWire links do not guarantee audible output.
 Check the default sink with `wpctl status -n` and confirm sound by ear.
 
 `SystemSettings.qml` takes a `category` of `display`, `network` or `system`.
@@ -119,7 +118,7 @@ Keep a keyboard or paired phone handy in case Back is not mapped.
 
 For the single-TV setup, `system.display` returns the focused output, actual mode and scale plus advertised modes. `system.setDisplay` accepts `{output, mode, scale}` using those values or `{"mode":"auto"}`. The response includes a temporary `preview` identifier. Within 20 seconds send `{"preview":"…"}` to `system.confirmDisplay` or `system.cancelDisplay`. Only confirmation persists the selection to `~/.config/visus/output.json`; appearance is in `~/.config/visus/appearance.json`. A matching advertised mode on the same connector is restored on login/reconnection, otherwise the helper falls back to automatic mode. `Super+F` forces Full HD temporarily without reading the saved profile. If necessary remove the saved output profile as the TV user before restarting the session.
 
-Mode detection checks compositor state, not the physical signal. Timeout rollback needs Core and the compositor to remain alive. An interrupted Core process can leave an unconfirmed mode active until the next session. Verify actual signal, color/overscan, fractional scaling, TV reconnect and timeout/wake on the NUC. Test locally without changing outputs: `python3 -B -m unittest discover -s tests -p test_visus_systeminfo.py -v`.
+Mode detection checks compositor state, not the physical signal. Timeout rollback needs Core and the compositor to remain alive. An interrupted Core process can leave an unconfirmed mode active until the next session. Verify actual signal, color/overscan, fractional scaling, TV reconnect and timeout/wake on the TV host. Test locally without changing outputs: `python3 -B -m unittest discover -s tests -p test_visus_systeminfo.py -v`.
 
 ## Offline keyboard checks
 
@@ -153,7 +152,10 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   masked token entry, cancellation and separate approval, then a synthetic
   room and device, Dock return, Settings selection and TV submenu Back.
 - `python3 -B tests/visus-wifi.py` uses a fake wireless adapter and a
-  dummy stdin consumer to check password entry and confirmation.
+  dummy stdin consumer to check password entry and confirmation. A change
+  to the network name, security type, saved status or adapter, or a
+  connection in progress at confirmation, clears the draft and requires
+  a fresh selection.
 
 These checks do not establish device connectivity or physical presence.
 
@@ -165,7 +167,7 @@ repeat flag or hold duration.
 
 For an authorized hardware check, use **Settings → System → Remote test**
 in D-pad mode with the pointer off. Close account pages and prompts first.
-From a trusted administrator session on the x86-64 NUC, run the reviewed
+From a trusted administrator session on the x86-64 TV host, run the reviewed
 `python3 -I -B visus_g20s.py --check` from the Visus module directory with existing
 read access to the receiver. Do not grant the TV account input group access.
 When Ready appears, tap OK once, release, pause, then hold OK for two
@@ -224,7 +226,7 @@ Spotify, Prime Video, Disney+ and Joyn use the same physical hold.
 The socket and success reply retain the original Spotify naming for
 compatibility. The dashboard cancels a pending check if the app changes.
 
-On the Visus NUC the G20S sends KEY_SELECT (353) on USB interface 02.
+The supported G20S receiver must send KEY_SELECT for OK.
 The TV user gets access to the request socket, never to the input group.
 The system socket at `/run/visus-spotify-approval.sock` launches a short-lived
 helper with a read-only device allowance for the udev link

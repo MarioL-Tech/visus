@@ -12,6 +12,8 @@ FocusScope {
     property int keyboardField: -1
     property bool localKeyRequired: false
     property bool forgetting: false
+    readonly property bool inControl: visible && activeFocus && Window.active
+    onInControlChanged: if (!inControl) forgetting = false
     property int field: 0
     property int room: 0
     property bool initialFocus: true
@@ -121,8 +123,12 @@ FocusScope {
                 if (!token.text || !address.text) { notice = "Enter both address and token"; return }
                 request("configure", {url: address.text.trim(), token: token.text.trim()})
                 token.clear()
-            } else if (forgetting) request("configure", {forget: true})
-            else forgetting = true
+            } else if (inControl) {
+                if (forgetting) {
+                    forgetting = false
+                    request("configure", {forget: true})
+                } else forgetting = true
+            }
         } else if (device) {
             const index = choices.currentIndex
             if (index < 0) return

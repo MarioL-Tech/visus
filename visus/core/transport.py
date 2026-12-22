@@ -101,6 +101,11 @@ class FilmSession:
             raise ValueError("Choose a film mood")
         if self.chosen or self.ws.closed or self.core.film_busy():
             raise web.HTTPConflict()
+        # A queued key can run before an already due expiry callback.
+        # Never replace an expired offer with a fresh review deadline.
+        if asyncio.get_running_loop().time() >= self.timer.when():
+            self.finish()
+            raise web.HTTPConflict()
         self.chosen = True
         self.limit(210)  # owner decision, inference and review
         await self.ws.send_json({"mood": data["mood"]})
@@ -326,11 +331,14 @@ def application(core, assets, local=False):
             if kind == "video":
                 return web.json_response(await receiver.stream(key, identifier, offset, block))
             return web.json_response(receiver.append(key, identifier, offset, block))
+        # Offers have no transfer ID yet. Bind the read to the TV's
+        # waiting session, even if it reopens the same kind of receiver.
+        session_id = receiver.id
         data = await body(request)
         if key not in pairing.devices:
             raise web.HTTPUnauthorized()
         if operation == "offer":
-            if receiver.kind != kind:
+            if receiver.kind != kind or receiver.id != session_id:
                 raise web.HTTPConflict()
             return web.json_response(receiver.offer(key, request.remote, data))
         result = receiver.check(key, data["id"])
@@ -374,6 +382,26 @@ def application(core, assets, local=False):
                     event = {"event": "heartbeat"}
                 if not local and request["key"] not in pairing.devices:
                     break
+                # The private receiver may have closed or replaced its file
+                # while this event waited. Keep initial snapshots complete,
+                # but never replay old prompts, senders or image paths.
+                if local and "photo" in event:
+                    core.photos.expire()
+                    current_photo = core.photos.snapshot()
+                    if event["event"] == "snapshot":
+                        event = {**event, "photo": current_photo}
+                    elif event["photo"] != current_photo:
+                        continue
+                # Waiting in a subscriber queue must not restart a Picks
+                # timeout or expose a dismissed row. Keep the event and
+                # selection metadata, but never substitute a newer row.
+                layers = event.get("layers")
+                queued = layers and layers.get("overlay")
+                if queued and queued["type"] == "picks":
+                    current = core.overlays.handle("status", {})["overlay"]
+                    if current and (current["id"], current["revision"]) != (queued["id"], queued["revision"]):
+                        current = None
+                    event = {**event, "layers": {**layers, "overlay": current}}
                 if ws:
                     await response.send_json(event)
                 else:

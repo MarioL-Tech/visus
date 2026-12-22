@@ -1,5 +1,6 @@
 """Check TV prompt priority and dismissal with synthetic events. No system actions."""
 import asyncio
+import subprocess
 import sys
 
 from visus_wayland import DASHBOARD, run
@@ -53,12 +54,31 @@ sys.exit(0 if visus_g20s.request() else 1)
         await keys("Escape")
         assert not tv.calls.read_text(), "Back leaked into a dismissed overlay"
 
+    async def open_app_settings():
+        await keys("Down", "Right", "Return")
+        # A slow app.status can otherwise discard OK while the model
+        # is empty. Wait for the focused server row, not just the page.
+        def server_ready():
+            border = subprocess.check_output(
+                ["grim", "-t", "ppm", "-g", "110,203 1650x8", "-"], env=tv.env)
+            return border.count(bytes.fromhex("83f7d1")) > 1000
+        await tv.wait_for(server_ready)
+
     # No confirmation key is sent to any power prompt. systemctl is stubbed.
     await event("navigate", page="power")
     await keys("Return")
     await interrupted("local-power")
     await event("power", command="reboot")
     await expect("overlay.dismiss", await show("phone-power"))
+    await keys("Escape")
+    await expect("power.cancel", {})
+
+    await event("power", command="reboot")
+    await tv.reconnect()
+    await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
+    await keys("Escape")
+    assert not tv.calls.read_text(), "Old power confirmation survived a new Core session"
+    await event("power", command="poweroff")
     await keys("Escape")
     await expect("power.cancel", {})
 
@@ -70,7 +90,7 @@ sys.exit(0 if visus_g20s.request() else 1)
     await expect("remote.cancel", {})
 
     await event("navigate", page="settings")
-    await keys("Down", "Right", "Return")
+    await open_app_settings()
     await keys("Return")  # Server address editor, empty field.
     await interrupted("server")
 
@@ -169,12 +189,26 @@ sys.exit(0 if visus_g20s.request() else 1)
     # A standalone TV without phone control retains explicit OK saving.
     await event("snapshot", preferences=prefs, remoteEnabled=False, active="")
     await event("navigate", page="settings")
-    await keys("Down", "Right", "Return", "Return", "Down")
+    await open_app_settings()
+    await keys("Return", "Down")
     await keys("Return", "Down", "Return")  # https://1
     await keys("Down", "Down", "Down", *(["Right"] * 9), "Return")
     assert not tv.calls.read_text(), "Done saved the address"
     await keys("Return")
     await expect("app.server", {"url": "https://1"})
+    # A new Core snapshot can require physical approval while an old
+    # standalone editor is still open. Never retain the weaker setting.
+    await event("navigate", page="settings")
+    await open_app_settings()
+    await keys("Return")
+    await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
+    await keys("Return")
+    assert not tv.calls.read_text(), "Open editor missed the new local approval requirement"
+    await event("snapshot", preferences=prefs, remoteEnabled=False, active="")
+    await keys("Return")
+    assert not tv.calls.read_text(), "Open confirmation silently lost its F12 requirement"
+    await keys("F12")
+    await expect("app.server", {"url": ""})
     listener.close()
     assert attempts.empty()
     await asyncio.wait_for(listener.wait_closed(), 3)
