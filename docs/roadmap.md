@@ -865,8 +865,14 @@ Private dashboard tests exercised the media shortcuts, rapid file paging,
 display settings, sharing, paired-browser removal and protected dialogs.
 Packaged virtual 4K checks covered all nine illustrations, Audio, Back,
 static scenery and solid black. The fixture now waits for the Dock focus
-rail before navigating from the initial Classic frame. This does not verify
-real NUC animation performance or sofa readability.
+rail before navigating from the initial Classic frame.
+
+On the updated NUC, verified the running dashboard and provider logo
+directory against the build. TV snapshots showed the unobstructed aurora
+above the Dock, official marks, nine illustrated Settings categories,
+Display preview and Audio meter. Down from Settings reached Videos in Apps;
+Back restored the Settings shortcut. No settings or volume changes.
+Snapshots do not establish frame pacing or sofa readability.
 
 **19 December 2026 · Current.** A near-black dashboard with mint focus,
 a violet and teal wave that follows the selection, and a quieter background
