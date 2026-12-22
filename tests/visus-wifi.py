@@ -49,6 +49,9 @@ async def wifi(tv):
     (tv.root / "Wireless.qml").write_text(source)
     (tv.root / "nmcli").write_text("""#!/bin/sh
 IFS= read -r line
+# Simulate noisy helper output without echoing any entered text.
+echo simulated-join-output
+echo simulated-join-error >&2
 if [ "$*" = "--wait 40 --ask device wifi connect Unit ifname test0 private yes" ] && [ "$line" = 'qqqqqq !' ]; then
     echo matched >> calls
 else
@@ -86,6 +89,9 @@ ShellRoot {
     await tv.keys("Return")
     await tv.wait_for(lambda: calls.stat().st_size)
     assert calls.read_text().strip() == "matched", "Expected one dummy password on stdin only"
+    log = (tv.root / "log").read_bytes()
+    assert not any(value in log for value in (b"qqqqqq !", b"fixture-only", b"simulated-join-")), \
+        "Wi-Fi input or helper output escaped into the session log"
     print("Wi-Fi rescan refusal, keyboard cancellation, spaces, symbols, separate confirmation and stdin passed")
 
 

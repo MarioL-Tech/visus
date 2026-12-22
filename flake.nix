@@ -72,7 +72,9 @@
         visus-check-link --help
         if visusctl status 2> error; then exit 1; fi
         grep -q XDG_RUNTIME_DIR error
-        python3 -B -m unittest -v test_visus_core.CoreTest.test_private_film_pipe
+        python3 -B -m unittest -v \
+          test_visus_core.CoreTest.test_private_film_pipe \
+          test_visus_core.CoreTest.test_server_address_pipe
         touch "$out"
       '';
 

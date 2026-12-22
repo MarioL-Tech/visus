@@ -7,6 +7,8 @@ to apply one. Back returns to devices, then to the dashboard. Without
 a configured server, the first selection is Home Assistant settings.
 
 No Home Assistant server runs on Visus. If you skip setup, Visus makes no Home Assistant requests.
+The status schema below describes local access. Paired HTTPS clients get
+entity state but not the configured URL, including on the event stream.
 
 1. On the existing Home Assistant server, create a dedicated **non-admin** user. Review which devices, scripts and scenes that user can access. Scripts and scenes can trigger more consequential operations than their names suggest. Treat people with TV or paired remote access as trusted users of those controls.
 2. In that account’s profile, under **Security → Long-lived access tokens**, create a token for Visus. Keep it private. Do not paste it into a command line, issue, Git file, Nix expression or screenshot.

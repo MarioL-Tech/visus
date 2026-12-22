@@ -6,6 +6,11 @@ Core needs `pkgs.jellyfin-desktop`, `pkgs.google-chrome` (unfree, verified `goog
 
 Joyn opens the Austrian web player at https://www.joyn.at/ in its own Chrome profile. Use Apps → Quick launch to pin it without changing other slots.
 
+The Jellyfin editor writes the reviewed JSON line to `visusctl app.server`
+on stdin rather than exposing the address in the command line. The address
+is still visible for review on the TV. Paired action responses omit the
+saved server even when another command returns application status.
+
 ### Local files and device sharing
 
 From any Dock tile, press **Down** to jump to the Videos tile in Apps.

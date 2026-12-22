@@ -44,6 +44,13 @@ whether a power request is awaiting confirmation. HTTPS callers also
 receive their own browser pairing label in `deviceId`, not the list.
 Pairing management and `remote.status` remain restricted to the TV socket.
 
+The TV keeps the configured Jellyfin server and Home Assistant URL local.
+Paired HTTPS action results omit the setup fields `server`, `url` and
+`token`, including status returned with Home and playback actions. Paired
+Home Assistant events omit the same fields. Entity names and controls
+remain visible to trusted paired remotes. This does not change pairing
+itself or remove the requirement for local approval.
+
 - See core/server.py REMOTE for the exact phone allowlist. App, system,
   HA, CEC and overlay schemas are in the linked guides. Configuration of
   accounts, pairing, shortcut writes and renderer events are Unix-only.

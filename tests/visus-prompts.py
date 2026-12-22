@@ -8,6 +8,16 @@ from visus_wayland import DASHBOARD, run
 
 REPLIES = """
 case "$1" in
+    app.server)
+        if [ "$#" != 1 ]; then echo unexpected-argument >> calls; exit 1; fi
+        IFS= read -r line
+        case "$line" in
+            '{"url":"https://w"}') echo reviewed >> calls ;;
+            '{"url":"https://1"}') echo standalone >> calls ;;
+            '{"url":""}') echo cleared >> calls ;;
+            *) echo unexpected-input >> calls ;;
+        esac
+        exit 0 ;;
     remote.status) echo '{"origin":"https://visus.invalid","count":1,"remaining":0}'; exit 0 ;;
     app.status) echo '{"apps":[{"id":"jellyfin","installed":true,"name":"Jellyfin"},{"id":"spotify","installed":true,"name":"Spotify"},{"id":"prime","installed":true,"name":"Prime Video"}]}'; exit 0 ;;
     cec.status) echo '{"available":true,"power":"on"}'; exit 0 ;;
@@ -64,6 +74,13 @@ sys.exit(0 if visus_g20s.request() else 1)
             return border.count(bytes.fromhex("83f7d1")) > 1000
         await tv.wait_for(server_ready)
 
+    async def saved(marker):
+        await tv.wait_for(lambda: tv.calls.stat().st_size)
+        assert tv.calls.read_text().strip() == marker, "Expected reviewed address only on stdin"
+        log = (tv.calls.parent / "log").read_bytes()
+        assert b'"url":"https://' not in log, "Address payload reached the session log"
+        tv.calls.write_text("")
+
     # No confirmation key is sent to any power prompt. systemctl is stubbed.
     await event("navigate", page="power")
     await keys("Return")
@@ -105,7 +122,7 @@ sys.exit(0 if visus_g20s.request() else 1)
     await keys("Return", "Return")
     assert not tv.calls.read_text(), "Editing or OK saved a protected server"
     await keys("F12")
-    await expect("app.server", {"url": "https://w"})
+    await saved("reviewed")
     await keys("Escape")
 
     # A network-equivalent Return can open the prompt, never approve it.
@@ -195,7 +212,7 @@ sys.exit(0 if visus_g20s.request() else 1)
     await keys("Down", "Down", "Down", *(["Right"] * 9), "Return")
     assert not tv.calls.read_text(), "Done saved the address"
     await keys("Return")
-    await expect("app.server", {"url": "https://1"})
+    await saved("standalone")
     # A new Core snapshot can require physical approval while an old
     # standalone editor is still open. Never retain the weaker setting.
     await event("navigate", page="settings")
@@ -208,7 +225,7 @@ sys.exit(0 if visus_g20s.request() else 1)
     await keys("Return")
     assert not tv.calls.read_text(), "Open confirmation silently lost its F12 requirement"
     await keys("F12")
-    await expect("app.server", {"url": ""})
+    await saved("cleared")
     listener.close()
     assert attempts.empty()
     await asyncio.wait_for(listener.wait_closed(), 3)

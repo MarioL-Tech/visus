@@ -347,6 +347,14 @@ def application(core, assets, local=False):
             return web.json_response({})
         return web.json_response(result)
 
+    def phone_fields(result):
+        # App status also accompanies launch, stop and Home. HA state
+        # accompanies controls and events. Keep setup fields on the TV
+        # without modifying the shared snapshot or the pairing response.
+        if isinstance(result, dict):
+            return {k: v for k, v in result.items() if k not in ("server", "url", "token")}
+        return result
+
     async def action(request):
         obj = await body(request)
         name, data = obj["action"], obj.get("data", {})
@@ -356,6 +364,8 @@ def application(core, assets, local=False):
             raise web.HTTPUnauthorized()
         async with asyncio.timeout(40):
             result = await core.handle(name, data, local)
+        if not local:
+            result = phone_fields(result)
         if not local and name == "remote.state":
             result["deviceId"] = device_id(request["key"])
         return web.json_response(result)
@@ -382,6 +392,8 @@ def application(core, assets, local=False):
                     event = {"event": "heartbeat"}
                 if not local and request["key"] not in pairing.devices:
                     break
+                if not local and event["event"] == "ha":
+                    event = {**event, "state": phone_fields(event["state"])}
                 # The private receiver may have closed or replaced its file
                 # while this event waited. Keep initial snapshots complete,
                 # but never replay old prompts, senders or image paths.

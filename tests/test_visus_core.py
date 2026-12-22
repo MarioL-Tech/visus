@@ -477,6 +477,22 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertLessEqual(self.core.assistant.deadline, asyncio.get_running_loop().time())
                 self.assertIsNone(self.core.overlays.current)
 
+    async def test_server_address_pipe(self):
+        runtime = self.root / "visus"
+        runtime.mkdir()
+        await web.UnixSite(await self.runner(True), str(runtime / "core.sock")).start()
+        client = [sys.executable, "-B", VISUS / "core/client.py"]
+        if os.environ.get("VISUS_TEST_PACKAGED_TOOLS") == "1":
+            client = ["visusctl"]
+        with patch.object(self.core, "handle", new_callable=AsyncMock, return_value={"apps": []}) as handle:
+            proc = await asyncio.create_subprocess_exec(*client, "app.server", stdin=-1, stdout=-1,
+                stderr=-1, env=dict(os.environ, XDG_RUNTIME_DIR=str(self.root)))
+            data = {"url": "https://library.invalid"}
+            output, error = await asyncio.wait_for(proc.communicate(json.dumps(data).encode() + b"\n"), 3)
+            self.assertEqual(proc.returncode, 0)
+            self.assertFalse(data["url"].encode() in output + error)
+            self.assertTrue(handle.await_args.args == ("app.server", data, True))
+
     async def test_private_film_pipe(self):
         runtime = self.root / "visus"
         runtime.mkdir()
@@ -940,6 +956,38 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.core.emit("revoked")
                 self.assertEqual((await ws.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
             self.assertEqual((await client.post(endpoint)).status, 401)
+
+    async def test_setup_fields_stay_local(self):
+        private = ("https://library.invalid", "https://rooms.invalid", "synthetic-field")
+        status = {"server": private[0], "apps": [], "active": ""}
+        self.core.ha.url, self.core.ha.token = private[1:]
+        async with await self.tls_client() as phone:
+            self.pair.issue()
+            phone.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+
+            async def check(name, data=None):
+                reply = await phone.post("/api/v1/action", json={"action": name, "data": data or {}})
+                self.assertEqual(reply.status, 200)
+                result = await reply.json()
+                self.assertFalse(any(value in json.dumps(result) for value in private), name)
+                return result
+
+            with patch.object(self.core.media.apps, "_status", return_value=status), \
+                    patch.object(self.core.media, "home", new_callable=AsyncMock):
+                self.assertIn("apps", await check("app.status"))
+                for name, data in (("app.home", {}), ("input.key", {"key": "Home"})):
+                    self.assertIn("active", await check(name, data))
+                self.assertEqual((await self.core.handle("app.status", {}, True))["server"], private[0])
+            self.assertIn("entities", await check("ha.status"))
+            state = await self.core.handle("ha.status", {}, True)
+            self.assertEqual(state["url"], private[1])
+            self.assertNotIn("token", state)
+            async with phone.ws_connect("/api/v1/events") as ws:
+                self.core.emit("ha", state=state)
+                message = await ws.receive_json(timeout=2)
+                self.assertIn("entities", message["state"])
+                self.assertFalse(any(value in json.dumps(message) for value in private))
+                self.assertEqual(state["url"], private[1])
 
     @patch("server.run", new_callable=AsyncMock, return_value="Volume: 0.25")
     async def test_revoke_only_selected_pairing(self, _run):

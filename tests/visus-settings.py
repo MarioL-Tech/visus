@@ -32,7 +32,7 @@ case "$1" in
             echo '{"entities":[],"url":""}'
             exit 0
         fi
-        if [ "$#" = 1 ] && [ "$line" = '{"url":"https://q","token":"Q"}' ]; then
+        if [ "$#" = 1 ] && [ "$line" = '{"url":"https://q","token":"QQQQQQQ"}' ]; then
             echo matched >> calls
         else
             echo mismatch >> calls
@@ -66,7 +66,7 @@ async def settings(tv):
     await tv.keys("Down", "Down", "Return", "Down", "Down", *(["Right"] * 9), "Return")
     await tv.keys("Down", "Return", "Return", "Escape")  # Back clears dummy token
     await tv.keys("Return", "Down", "Down", "Down", "Return")  # Shift
-    await tv.keys("Up", "Up", "Up", "Return")  # Uppercase dummy
+    await tv.keys("Up", "Up", "Up", *(["Return"] * 7))  # Distinct dummy for log checks.
     await reject_picks("masked-token")
     await tv.keys("F12", "Down", "Down", "Down", "Right", "Right", "Right", "Return")
     await tv.keys("Down", "Return", "Return")
@@ -74,6 +74,8 @@ async def settings(tv):
     await tv.keys("F12")
     await tv.wait_for(lambda: tv.calls.stat().st_size)
     assert tv.calls.read_text().strip() == "matched", "Expected one dummy payload on stdin only"
+    log = (tv.calls.parent / "log").read_bytes()
+    assert b"QQQQQQQ" not in log and b"https://q" not in log, "Setup input reached the session log"
     print("Home Assistant address, masked token, cancel, Shift, Save guard and stdin passed")
     tv.calls.write_text("")
     await tv.keys("Escape")

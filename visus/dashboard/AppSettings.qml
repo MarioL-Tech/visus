@@ -67,7 +67,10 @@ FocusScope {
         if (request.running) return
         notice = ""
         action = name
-        request.command = payload ? ["visusctl", name, JSON.stringify(payload)] : ["visusctl", name]
+        // Keep the reviewed address out of process arguments and launch logs.
+        request.addressInput = name === "app.server" ? JSON.stringify(payload) : ""
+        request.stdinEnabled = !!request.addressInput
+        request.command = payload && !request.stdinEnabled ? ["visusctl", name, JSON.stringify(payload)] : ["visusctl", name]
         request.running = true
     }
     function cancel() {
@@ -129,6 +132,14 @@ FocusScope {
     Component.onCompleted: call("app.status")
     Process {
         id: request
+        property string addressInput: ""
+        onStarted: {
+            if (!addressInput) return
+            write(addressInput + "\n")
+            stdinEnabled = false
+            addressInput = ""
+        }
+        onExited: addressInput = ""
         stdout: StdioCollector {
             onStreamFinished: {
                 let result = null
