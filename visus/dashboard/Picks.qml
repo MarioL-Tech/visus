@@ -12,6 +12,8 @@ Rectangle {
     property int index: 0
     property bool more: false
     property bool details: false
+    property bool cinematic: false
+    readonly property bool motion: cinematic && Appearance.animations
     color: "#fa08090d"
     onOverlayChanged: { index = 0; more = false; details = false }
 
@@ -56,7 +58,7 @@ Rectangle {
     MouseArea { anchors.fill: parent }
     Current {
         anchors.fill: parent; opacity: .18
-        visible: Appearance.wallpaper !== "solid"
+        visible: !view.cinematic && Appearance.wallpaper !== "solid"
     }
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter; y: 58
@@ -96,7 +98,19 @@ Rectangle {
                 required property var modelData
                 readonly property bool chosen: !view.more && view.index === index
                 width: 338; spacing: 14
-                opacity: chosen ? 1 : .78
+                property real arrival: 1
+                Component.onCompleted: if (view.motion) entrance.start()
+                SequentialAnimation {
+                    id: entrance
+                    PropertyAction { target: card; property: "arrival"; value: 0 }
+                    PauseAnimation { duration: 85 + card.index * 65 }
+                    NumberAnimation { target: card; property: "arrival"; to: 1; duration: 460; easing.type: Easing.OutQuart }
+                }
+                opacity: Math.max(.001, arrival) * (chosen ? 1 : .78)
+                transform: Translate {
+                    x: (1 - card.arrival) * (1.5 - card.index) * 124
+                    y: (1 - card.arrival) * 155
+                }
                 Rectangle {
                     width: parent.width; height: 440; radius: 22
                     color: "#132237"
@@ -114,10 +128,24 @@ Rectangle {
                             g.addColorStop(1, "#122338")
                             c.fillStyle = g
                             c.fillRect(0, 0, width, height)
-                            c.fillStyle = "#ffebbe"
-                            c.beginPath()
-                            c.arc(106 + i * 41, 199, 72 - i * 8, 0, 2 * Math.PI)
-                            c.fill()
+                        }
+                    }
+                    // The sun rises behind the silhouette as focus lands.
+                    Rectangle {
+                        x: 106 + card.index * 41 - radius
+                        y: 199 - radius + (view.cinematic && !card.chosen ? 62 : 0)
+                        radius: 72 - card.index * 8
+                        width: radius * 2; height: width; color: "#ffebbe"
+                        Behavior on y {
+                            enabled: view.motion
+                            NumberAnimation { duration: 580; easing.type: Easing.OutCubic }
+                        }
+                    }
+                    Canvas {
+                        anchors.fill: parent
+                        onPaint: {
+                            const c = getContext("2d")
+                            const i = card.index
                             for (let layer = 0; layer < 3; ++layer) {
                                 c.fillStyle = ["#384064","#232945","#10182a"][layer]
                                 c.beginPath()
@@ -136,7 +164,8 @@ Rectangle {
                         x: 25; y: 33; width: parent.width - 50
                         text: card.modelData.text; font.weight: Font.Bold
                         font.pixelSize: Appearance.px(41); wrapMode: Text.Wrap
-                        maximumLineCount: 2
+                        height: 110
+                        fontSizeMode: Text.Fit; minimumPixelSize: 26
                     }
                     Rectangle {
                         anchors.fill: parent; color: "transparent"
@@ -147,6 +176,7 @@ Rectangle {
                 }
                 Copy {
                     width: parent.width; text: card.modelData.text
+                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 23
                     font.weight: Font.DemiBold; font.pixelSize: Appearance.px(31)
                 }
                 Copy {
@@ -174,10 +204,18 @@ Rectangle {
         text: view.overlay?.text ?? "OK for details    ·    Back to dismiss"
     }
     Rectangle {
-        visible: view.details; anchors.fill: parent; color: "#ce030814"
+        property real reveal: view.details ? 1 : 0
+        Behavior on reveal {
+            enabled: view.motion
+            NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+        }
+        visible: reveal > 0; enabled: view.details; opacity: reveal
+        anchors.fill: parent; color: "#ce030814"
         MouseArea { anchors.fill: parent; onClicked: view.details = false }
         Rectangle {
             anchors.centerIn: parent; width: 1130; height: 542; radius: 34
+            scale: .32 + .68 * parent.reveal
+            anchors.horizontalCenterOffset: (1 - parent.reveal) * (view.index - 1.5) * 378
             color: "#112139"; border.color: "#689cd4f0"
             Column {
                 x: 64; y: 56; width: parent.width - 128; spacing: 20

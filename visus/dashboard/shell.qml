@@ -69,7 +69,8 @@ ShellRoot {
         {title:"Receive photo", detail:"Paired phone", action:"photo", icon:"remote"},
         {title:"Receive video", detail:"Paired device · MP4", action:"video", icon:"film"},
         {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"},
-        {title:"Receive screen", detail:"Paired PC · Silent", action:"screen", icon:"remote"}
+        {title:"Receive screen", detail:"Paired PC · Silent", action:"screen", icon:"remote"},
+        {title:"Ask AI", detail:"Offline film picks", action:"assistant", icon:"spark", accent:"#b7acff"}
     ])
     readonly property var settingsTiles: [
         { title: "Display", detail: "Mode & appearance", action: "display" },
@@ -466,6 +467,9 @@ ShellRoot {
                 } else if (start + dy * columns < tiles.length) {
                     if (preferredColumn < 0) preferredColumn = selected % columns
                     selected = Math.min(start + dy * columns + preferredColumn, tiles.length - 1)
+                    // Keep the existing video → screen shortcut on the short last row.
+                    if (page === "apps" && dy > 0 && tiles[start + 3]?.action === "video" && preferredColumn === 3)
+                        selected = appTiles.findIndex(item => item.action === "screen")
                 }
             }
         } else if (row === 2) {
@@ -537,6 +541,7 @@ ShellRoot {
         case "smart": wireless.setSource("SmartHome.qml", { localKeyRequired }); break
         case "clients": wireless.setSource("AppSettings.qml", { localKeyRequired }); break
         case "remote": wireless.setSource("Remote.qml"); break
+        case "assistant": wireless.setSource("AskAI.qml"); break
         case "photo": case "video": case "screen":
             if (action !== "photo" && spotifyPid) message = "Stop Spotify before sharing"
             else if (localKeyRequired) send(action + ".open")

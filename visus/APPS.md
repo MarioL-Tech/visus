@@ -20,6 +20,18 @@ Dock press Down twice, then Right and OK. A [paired computer](remote/README.md#s
 can request a silent live presentation. Only approve a sender you
 recognize. Back stops the session.
 
+**Apps → Ask AI** is currently an offline film guide. From the Dock,
+press Down twice, Right twice, then OK. Choose a mood with Left/Right
+and press OK for four curated films. OK opens the highlighted film’s
+details. Back restores the card, then the mood, then the Apps tile.
+No request is sent to an assistant or streaming service, and no title
+starts playback. Availability is unknown. The animated sky, orbit,
+card entrances and detail zoom follow Settings → Display → Animations.
+
+Run `python3 -B tests/visus-picks.py` with the private Wayland test
+dependencies and grim. It checks both motion settings, four moods,
+focus restoration and cancellation with a disposable Core stub.
+
 In Videos or Music, use **Up/Down** for one file and **Left/Right**
 for five files. The counter shows the current position. OK plays the
 highlighted file; a new arrival never starts playback by itself. The

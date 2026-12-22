@@ -8,6 +8,8 @@ Item {
     property color tint: "white"
     height: width
     readonly property var paths: ({
+        spark: "M10 4 Q10 13 2 13 Q10 13 10 22 Q10 13 18 13 Q10 13 10 4 Z M19 2 V8 M16 5 H22",
+        happy: "M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 M9 9 V10 M15 9 V10 M7 14 Q12 21 17 14",
         browser: "M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 M2 12 H22 M12 2 C6 7 6 17 12 22 C18 17 18 7 12 2",
         pause: "M8 5 V19 M16 5 V19",
         previous: "M5 5 V19 M19 5 L8 12 L19 19 Z",
