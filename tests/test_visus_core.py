@@ -472,12 +472,123 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(paths, ["/api/v1/assistant/link"])
             callback.assert_not_awaited()
 
+    async def test_film_adapter(self):
+        import films
+
+        examples = json.loads((VISUS / "companion/films.example.json").read_text())
+        request, ready, audience, release, receipt, cancel = examples
+        binding = dict(target_id=request["target_id"], pairing_id=request["pairing_id"])
+        queue = asyncio.Queue()
+        self.core.subscribers[queue] = True
+        async with await self.tls_client():
+            tls = ssl.create_default_context(cafile=str(self.root / "cert"))
+            self.pair.issue()
+            self.pair.redeem(self.pair.code)
+            labels = [d["id"] for d in (await self.pair.local("status"))["devices"]]
+            audience["browsers"] = labels
+            seen = set()
+            for case in ("unenrolled", "deny", "cancel", "foreign", "expired", "late", "stale", "action",
+                         "withdraw", "logout", "revoked", "accepted"):
+                with self.subTest(case=case):
+                    closed = asyncio.Event()
+                    waiting = asyncio.Event()
+                    channel = Mock()
+                    channel.wait_closed = closed.wait
+                    channel.current.return_value = case != "unenrolled"
+                    channel.send = AsyncMock()
+                    if case == "accepted":
+                        channel.send.side_effect = ConnectionError("Lost receipt")
+                    now = 1900000000000
+                    clock = Mock(side_effect=[now, now + (10000 if case == "late" else 1)])
+                    messages = []
+
+                    async def exchange(raw):
+                        data = json.loads(raw)
+                        messages.append(data)
+                        if len(messages) == 1:
+                            rid = data["request_id"]
+                            self.assertNotIn(rid, seen)
+                            seen.add(rid)
+                            self.assertEqual(data, {**request, "request_id": rid})
+                            self.assertFalse(self.core.assistant.key)
+                            response = cancel if case == "deny" else ready
+                        else:
+                            rid = messages[0]["request_id"]
+                            aid = data["audience_id"]
+                            self.assertEqual(data, {**audience, "request_id": rid, "audience_id": aid})
+                            self.assertTrue(self.core.assistant.key)
+                            if case in ("withdraw", "logout"):
+                                waiting.set()
+                                await asyncio.Future()
+                            response = {**release, "audience_id": aid}
+                            if case == "foreign":
+                                response["pairing_id"] = "0" * 32
+                            if case == "stale":
+                                response["audience_id"] = "0" * 32
+                            if case == "action":
+                                response["cards"] = [{**release["cards"][0], "launch": "browser"}]
+                            if case == "expired":
+                                response["expires_at_ms"] = now
+                            if case == "cancel":
+                                response = cancel
+                            if case == "revoked":
+                                channel.current.return_value = False
+                        return json.dumps({**response, "request_id": rid}).encode()
+
+                    channel.exchange = exchange
+                    link = await self.core.handle("assistant.link", {}, True)
+                    task = asyncio.create_task(films.run_once(channel, link=link, origin=self.pair.origin,
+                                                              tls=tls, now_ms=clock, **binding))
+                    if case == "unenrolled":
+                        self.assertEqual(await asyncio.wait_for(task, 2), "withdrawn")
+                        self.assertTrue(queue.empty())
+                        self.assertFalse(messages)
+                        continue
+                    offer = (await asyncio.wait_for(queue.get(), 2))["filmOffer"]
+                    await self.core.handle("assistant.ask", {"id": offer, "mood": 1}, True)
+                    if case in ("withdraw", "logout"):
+                        await asyncio.wait_for(waiting.wait(), 2)
+                        if case == "withdraw":
+                            await self.core.handle("assistant.withdraw", {"id": offer}, True)
+                        else:
+                            closed.set()
+                    if case in ("foreign", "expired", "stale", "action"):
+                        with self.assertRaises(ValueError):
+                            await asyncio.wait_for(task, 2)
+                    else:
+                        expected = {"deny": "declined", "cancel": "declined", "late": "refused",
+                                    "revoked": "refused", "accepted": "accepted"}
+                        self.assertEqual(await asyncio.wait_for(task, 2), expected.get(case, "withdrawn"))
+                    self.assertFalse((await asyncio.wait_for(queue.get(), 2))["filmOffer"])
+                    self.assertFalse(self.core.assistant.key or self.core.films)
+                    self.assertEqual(bool(self.core.overlays.current), case == "accepted")
+                    if case in ("late", "accepted"):
+                        channel.send.assert_awaited_once()
+                        self.assertEqual(json.loads(channel.send.call_args.args[0]), {
+                            **receipt, "request_id": messages[0]["request_id"],
+                            "audience_id": messages[1]["audience_id"], "status": expected[case]})
+                    elif case in ("withdraw", "foreign", "expired", "stale", "action"):
+                        channel.send.assert_awaited_once()
+                        self.assertEqual(json.loads(channel.send.call_args.args[0]),
+                                         {**cancel, "request_id": messages[0]["request_id"]})
+                    else:
+                        channel.send.assert_not_awaited()
+
     async def test_film_examples(self):
+        import films
+
         # Check the proposed handoff against the real, narrower TV API.
         # This is not a Relay implementation or an approval simulator.
         path = VISUS / "companion/films.example.json"
         frames = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=actuarius.unique)
         request, ready, audience, release, receipt, cancel = frames
+        base = {k: v for k, v in ready.items() if k != "type"}
+        valid = json.dumps(ready).encode()
+        for raw in (b"\xff", b" " * 16384 + valid, b'{"type":"film.ready",' + valid[1:],
+                    json.dumps(request).encode(), json.dumps({**ready, "v": "other"}).encode(),
+                    json.dumps({**ready, "request_id": "stale"}).encode()):
+            with self.assertRaises(ValueError):
+                films.frame(raw, base, "film.ready", set())
         self.assertEqual([frame["type"] for frame in frames], [
             "film.request", "film.ready", "film.audience", "film.release", "film.receipt", "film.cancel"])
         self.assertEqual(actuarius.MOODS[request["mood"]], "Unwind")

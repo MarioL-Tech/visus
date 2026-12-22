@@ -111,22 +111,26 @@ async def recommend(mood, preference, *, turn, origin, tls, invitation, review):
         async with asyncio.timeout_at(min(deadline, loop.time() + 75)):
             if await review(preview) is not True:
                 return "declined"
-        payload = {"cards": [{"title": title, "reason": reason} for title, reason in cards]}
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as client:
-                if loop.time() >= deadline:
+        return await _post_cards(origin, tls, grant, cards, lambda: loop.time() < deadline)
+
+
+async def _post_cards(origin, tls, grant, cards, can_dispatch):
+    payload = {"cards": [{"title": title, "reason": reason} for title, reason in cards]}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as client:
+            if not can_dispatch():
+                return "refused"
+            async with client.post(origin + "/api/v1/assistant/picks", ssl=tls, json=payload,
+                                   headers={"Authorization": "Bearer " + grant["token"]},
+                                   allow_redirects=False) as response:
+                if response.status == 204:
+                    return "accepted"
+                if response.status in (400, 401, 409):
                     return "refused"
-                async with client.post(origin + "/api/v1/assistant/picks", ssl=tls, json=payload,
-                                       headers={"Authorization": "Bearer " + grant["token"]},
-                                       allow_redirects=False) as response:
-                    if response.status == 204:
-                        return "accepted"
-                    if response.status in (400, 401, 409):
-                        return "refused"
-        except (aiohttp.ClientError, TimeoutError):
-            # The TV may already have accepted the row. Never resend.
-            pass
-        return "unknown"
+    except (aiohttp.ClientError, TimeoutError):
+        # The TV may already have accepted the row. Never resend.
+        pass
+    return "unknown"
 
 
 def link_headers(link, origin):
@@ -153,6 +157,23 @@ async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, r
     The private host must authorize the actual mood before any provider turn.
     TV selection alone is not consent: it could come from a paired remote.
     """
+    async def request(index, invitation, dispatch):
+        mood = MOODS[index]
+        async with asyncio.timeout(25):
+            preference = await authorize(mood)
+        if preference is None:
+            return "declined"
+
+        async def decide(preview):
+            return await review(preview) is True and dispatch()
+
+        return await recommend(mood, preference, turn=turn, origin=origin, tls=tls,
+                               invitation=invitation, review=decide)
+
+    return await _broker(socket, link, origin, tls, request)
+
+
+async def _broker(socket, link, origin, tls, request):
     check_target(origin, tls)
     if (socket is None) == (link is None):
         raise ValueError("Select exactly one broker transport")
@@ -183,7 +204,6 @@ async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, r
             index = selection["mood"]
             if type(index) is not int or index not in range(len(MOODS)):
                 raise ValueError("Invalid TV mood")
-            mood = MOODS[index]
             grant = asyncio.get_running_loop().create_future()
             sending = False
 
@@ -198,23 +218,15 @@ async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, r
                 async for message in ws:
                     if grant.done() or message.type != aiohttp.WSMsgType.TEXT:
                         break
-                    grant.set_result(message.json())
+                    grant.set_result(message.json(loads=lambda text: json.loads(text, object_pairs_hook=unique)))
 
-            async def decide(preview):
+            def dispatch():
                 nonlocal sending
-                sending = await review(preview) is True and not ws.closed
+                sending = not ws.closed and not reader.done()
                 return sending
 
-            async def work():
-                async with asyncio.timeout(25):
-                    preference = await authorize(mood)
-                if preference is None:
-                    return "declined"
-                return await recommend(mood, preference, turn=turn, origin=origin, tls=tls,
-                                       invitation=invitation, review=decide)
-
             reader = asyncio.create_task(watch())
-            attempt = asyncio.create_task(work())
+            attempt = asyncio.create_task(request(index, invitation, dispatch))
             try:
                 await asyncio.wait((reader, attempt), return_when=asyncio.FIRST_COMPLETED)
                 # Successful consumption also closes the socket. Only the HTTPS

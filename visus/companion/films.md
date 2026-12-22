@@ -56,3 +56,41 @@ pending work on both sides. If cancellation crosses release, discard
 the release before POST; if already posted, report the actual receipt
 or unknown. A lost receipt is unknown. Cancellation cannot recall a
 submitted turn, in-flight POST or displayed cards.
+
+## Exercising the Visus side
+
+[`films.run_once`](films.py) is an injectable, one-request adapter on
+the private host. It shares the existing WSS broker and HTTPS delivery
+code, not the demo turn or the Tk approval callbacks. There is **no
+production channel**. Do not connect this to Relay's demo, owner or
+companion-device routes. It cannot authenticate an owner or enroll a TV.
+
+The test channel implements:
+
+- `current(target_id, pairing_id, origin)`: synchronous, fail closed;
+  verify the enrolled binding and that this request is still authorized.
+- `wait_closed()`: wake on disconnect, revocation, session loss or
+  cancellation, including while waiting for TV input. Invalidate
+  `current` first. The adapter closes the TV broker on early termination.
+- `exchange(bytes)`: submit once and await exactly one response as bytes.
+  The channel must reject unsolicited, duplicate and oversized frames
+  before buffering, never reconnect, and propagate cancellation.
+- `send(bytes)`: best-effort terminal cancellation or receipt. Failure
+  is not permission to resend. The caller owns channel teardown.
+
+The host must independently supply the enrolled TV origin, TLS trust,
+one-use link and a trusted UTC `now_ms()` (no integer if uncertain).
+IDs and a positive test callback alone do **not** establish trust.
+Relay must enforce the two private approvals before issuing a release.
+No adapter may interpret a TV selection as either decision.
+
+From the repository root with Python 3.11+, aiohttp and OpenSSL:
+
+```sh
+PYTHONPATH=tests python3 -B -m unittest \
+  test_visus_core.CoreTest.test_film_adapter \
+  test_visus_core.CoreTest.test_film_examples
+```
+
+These use a synthetic channel, disposable pairings and loopback TLS.
+They exercise the real Core receiver, not an authenticated Relay login.

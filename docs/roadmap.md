@@ -1414,6 +1414,13 @@ separate mood, readiness, audience binding, approved release and receipt.
 Only the cards object passes the TV API. Core caps a late review grant at
 the original selection deadline. This does not enroll a TV in Relay.
 
+**Visus adapter · synthetic Relay only.** An injected channel now drives
+one request through the real WSS broker and HTTPS receiver. Packaged
+Dock → Unwind → synthetic release → second card → Back passed in an
+isolated compositor. Fixtures cover refusal, lost receipt, stale audience,
+logout, TV withdrawal and expiry. There is no Relay-side enrollment or
+authenticated film transport yet. Do not substitute demo credentials.
+
 - [ ] Bind both decisions to an authenticated Actuarius owner session.
   Do not forward the general Core socket, share Relay credentials
   with the TV or give the AI a phone token. Separate
