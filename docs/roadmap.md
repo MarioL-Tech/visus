@@ -1159,6 +1159,13 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Phone → NUC · live check.** The owner confirmed the HTTPS connection
+check and G20S pairing on the home network. Core reported one paired
+device. The owner then confirmed that a selected photo displayed and
+a short MP4 played using physical G20S approval. Audio and sync were
+not separately confirmed. This tests selected files, not mirroring,
+iPhone compatibility or a PC sender.
+
 **Keyboard-free approval · tested offline.** For a photo or video offer,
 tap OK, wait for the TV prompt, then hold physical G20S OK for 2–6 seconds
 and release. F12 remains available. Phone OK can start the check but cannot
@@ -1196,8 +1203,8 @@ not approve. F12 allowed playback before the final chunk. OK paused and
 Back returned to Receive video. A second run stopped from the sender.
 The test used a temporary input config and a dummy Pulse sink. Separate
 Electron tests used synthetic file bytes and intercepted HTTPS to check
-the actual sender, ordered slices and Stop. No physical sender, speaker,
-Wi-Fi or NUC playback verified.
+the actual sender, ordered slices and Stop. These offline tests did not
+exercise a physical sender, speaker, Wi-Fi or NUC playback.
 
 **Protocol choices.** Browser [file slices](https://developer.mozilla.org/en-US/docs/Web/API/Blob/slice)
 fit the existing paired transport. For live sharing, [display capture](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia)
@@ -1214,7 +1221,7 @@ is enabled. Do not accept arbitrary DLNA playback URLs.
   tested. Start with a local photo or video from a paired phone.
 - [ ] Test photos over real Wi-Fi from Android and iPhone. Check portrait
   orientation, HEIC export, cancellation, phone sleep and reconnecting.
-  Verify physical G20S approval, short taps and cancellation on the NUC.
+  Verify that short taps alone never approve and Back cancels on the NUC.
 - [ ] Verify a short selected video from each requested PC and smartphone
   after resolving pairing. Test codec failures, audio sync, long clips,
   real Wi-Fi throughput, interruption, sleep, revocation and decoder limits.
