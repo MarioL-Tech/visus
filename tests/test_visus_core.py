@@ -2045,6 +2045,46 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.core.handle("overlay.event", event, True)
         return event
 
+    async def test_file_waiting_on_focus(self):
+        media = self.core.media
+        data = {"folder": "Videos", "file": "fixture.mp4"}
+        with patch("apps.Apps._status", return_value={}), patch.object(media, "play", new_callable=AsyncMock) as play:
+            for change in ("menu", "dismissed", "already open", "notice"):
+                with self.subTest(change=change):
+                    play.reset_mock()
+                    self.core.overlays.deadline = 0
+                    if change == "already open":
+                        self.core.handset.menu()
+                    async with media.lock:
+                        start = asyncio.create_task(self.core.handle("media.play", data, True))
+                        await asyncio.sleep(0)
+                        if change == "notice":
+                            self.core.notify("system", "Fixture")
+                        elif change != "already open":
+                            self.core.handset.menu()
+                            if change == "dismissed":
+                                self.core.handset.menu()
+                    if change == "notice":
+                        await asyncio.wait_for(start, 1)
+                        play.assert_awaited_once_with(data)
+                    else:
+                        with self.assertRaises(ValueError):
+                            await asyncio.wait_for(start, 1)
+                        play.assert_not_awaited()
+                        panel = self.core.overlay("status", {})["overlay"]
+                        if change != "dismissed":
+                            self.assertEqual(panel["id"], self.core.handset.menu_id)
+                            self.core.handset.menu()
+                        else:
+                            self.assertIsNone(panel)
+            play.reset_mock()
+            self.core.handset.menu()
+            self.assertTrue(self.core.player_keys_blocked())
+            self.core.overlays.deadline = 0
+            self.assertFalse(self.core.player_keys_blocked())
+            await self.core.handle("media.play", data, True)
+            play.assert_awaited_once_with(data)
+
     async def test_file_waiting_on_handoff(self):
         media = self.core.media
         data = {"folder": "Videos", "file": "fixture.mp4"}

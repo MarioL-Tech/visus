@@ -93,8 +93,7 @@ class Core:
         return self.power_deadline > now or (bool(self.pairing.code) and self.pairing.expiry > now)
 
     def player_keys_blocked(self):
-        overlay = self.overlay("status", {})["overlay"]
-        return self.prompt_active() or bool(overlay and overlay["focus"])
+        return self.prompt_active() or self.overlays.focused
 
     def film_busy(self):
         return (self.photos.phase or self.prompt_active() or self.browser_starting
@@ -242,12 +241,18 @@ class Core:
         if action == "media.play":
             # Even Home or switching between folders can leave the same
             # parked browser in place. Do not start a file from the old UI.
+            if self.overlays.focused:
+                raise ValueError("TV prompt active")
+            focus = self.overlays.focus_generation
             selection = self.handoff, self.media.control_target
         elif action == "media.control":
             player = target or self.media.control_target
         async with self.media.lock:
-            if action == "media.play" and selection != (self.handoff, self.media.control_target):
-                raise ValueError("Player changed")
+            if action == "media.play":
+                if selection != (self.handoff, self.media.control_target):
+                    raise ValueError("Player changed")
+                if focus != self.overlays.focus_generation:
+                    raise ValueError("TV focus changed")
             if action == "media.control" and player != self.media.control_target:
                 if target is not None:
                     return  # The old Quick settings menu was already dismissed.

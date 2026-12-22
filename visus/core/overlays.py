@@ -130,7 +130,14 @@ class Overlays:
     def __init__(self):
         self.current = None
         self.revision = 0
+        # A dialog can open and close while an input is waiting. Passive
+        # notices and status reads must not invalidate that input.
+        self.focus_generation = 0
         self.deadline = 0
+
+    @property
+    def focused(self):
+        return bool(self.current and self.current["focus"] and time.monotonic() < self.deadline)
 
     def handle(self, action: str, data: dict) -> dict:
         require(isinstance(data, dict))
@@ -147,6 +154,8 @@ class Overlays:
                 require(not candidate["focus"], "Another dialog is active")
             else:
                 self.current = candidate
+                if candidate["focus"]:
+                    self.focus_generation += 1
                 self.identifier = secrets.token_hex(8)
                 self.revision = 1
                 self.deadline = now + candidate["duration"] / 1000

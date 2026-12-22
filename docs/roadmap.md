@@ -730,8 +730,11 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   handoffs under its media lock. Synthetic tests include simultaneous
   file starts, natural exit, switching folders, Stop, Home, another
   app launch and ordinary lock contention without a handoff.
-  Next: check a focused Quick settings overlay appearing while a file
-  waits inside Core, keeping passive notices separate.
+  Quick settings could also appear and disappear during that wait. Core
+  now rejects a new file while a dialog holds focus or if a dialog took
+  focus during the wait. Passive notices and fresh starts after expiry
+  remain usable. Next: check queued widget controls when folder navigation
+  keeps the same parked Spotify process.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
