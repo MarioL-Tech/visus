@@ -177,13 +177,17 @@ class Core:
             await asyncio.sleep(.5)
 
     def publish_active(self):
-        # If Chrome exits itself, discard its keyboard before the dashboard
-        # can receive OK or a new client can replace it.
-        if self.handset.buttons in (["field"], ["address"]) and (
-                not self.media.apps.full_browser or self.media.apps.process is not self.handset.menu_browser):
+        # Clear an old keyboard before another app or Home receives input.
+        chrome_lost = self.handset.buttons in (["field"], ["address"]) and (
+            not self.media.apps.full_browser or self.media.apps.process is not self.handset.menu_browser)
+        search_lost = self.handset.buttons == ["type"] and self.handset.menu_player != self.media.control_target
+        if chrome_lost or search_lost:
             layer = self.overlays.handle("status", {})["overlay"]
             if layer and layer["id"] == self.handset.menu_id:
                 self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
+            self.handset.menu_id = None
+            self.handset.typing_for = None
+            self.handset.buttons = []
         self.last_active = self.media.active
         if self.last_active and self.films and self.films.chosen:
             self.films.finish()

@@ -698,8 +698,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   client with or without a passive notice, and refused them after an exit,
   replacement, menu, pairing prompt or power prompt. This does not establish
   actual compositor focus or retract a key once dispatched.
-  Next: test whether Search keyboard from an old app menu can target a
-  replacement browser. Use only simulated clients.
+  Search keyboard could follow an old menu into a new instance of the same
+  app. The menu and submitted text now require the original foreground
+  player. Publishing a change clears the old keyboard. Check an unfinished
+  draft, parked Spotify, a rejected stale submission and fresh UTF-8 input
+  with `test_visus_core.py` and the private `tests/visus-keyboard.py`.
+  Next: check native Next/Previous field during menu handoff, including a
+  browser moving into the background without changing process.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

@@ -109,7 +109,8 @@ class Handset:
 
     def keyboard(self):
         app = self.core.media.active
-        if self.core.media.apps.full_browser or app not in CLIENTS or app in ("youtube", "jellyfin"):
+        if (self.menu_player != self.core.media.control_target or self.core.media.apps.full_browser
+                or app not in CLIENTS or app in ("youtube", "jellyfin")):
             return
         self.typing_for = self.core.media.apps.process
         result = self.core.overlays.handle("show", {
@@ -126,7 +127,8 @@ class Handset:
                 or not isinstance(text, str) or not text.isprintable() or not 1 <= len(text) <= 128):
             raise ValueError()
         async with self.core.media.lock:
-            if not self.core.media.apps.active or self.core.media.apps.process is not self.typing_for:
+            if (self.menu_player != self.core.media.control_target or not self.core.media.active
+                    or self.core.media.apps.process is not self.typing_for):
                 raise ValueError()
             self.core.overlay("dismiss", {"id": data["id"], "revision": data["revision"]})
             self.menu_id = None

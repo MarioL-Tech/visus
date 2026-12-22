@@ -2203,6 +2203,56 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(spawn.call_args.kwargs["env"]["LC_ALL"], "C.UTF-8")
             spawn.return_value.communicate.assert_awaited_once_with("Grüße aus Wien".encode())
 
+    async def test_stale_search_menu_and_draft(self):
+        media = self.core.media
+        menu = self.core.handset
+        with patch("handset.input_event", new_callable=AsyncMock) as send:
+            media.apps.current = "joyn"
+            media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+            menu.menu()
+            media.apps.process = Mock(pid=4243, returncode=None, wait=AsyncMock())
+            self.core.publish_active()
+            await self.menu_choice("Search keyboard")
+            self.assertIsNone(menu.typing_for)
+            self.assertIsNone(self.core.overlay("status", {})["overlay"])
+
+            menu.menu()
+            await self.menu_choice("Search keyboard")
+            self.assertIs(menu.typing_for, media.apps.process)
+            data = {"id": menu.menu_id, "revision": 1, "text": "Fixture"}
+            media.apps.process = Mock(pid=4244, returncode=None, wait=AsyncMock())
+            self.core.publish_active()
+            self.assertIsNone(self.core.overlay("status", {})["overlay"])
+            self.assertIsNone(menu.typing_for)
+            self.assertIsNone(menu.menu_id)
+            with self.assertRaises(ValueError):
+                await self.core.handle("handset.type", data, True)
+            send.assert_not_awaited()
+            menu.menu()
+            await self.menu_choice("Search keyboard")
+            data["id"] = menu.menu_id
+            await self.core.handle("handset.type", data, True)
+            send.assert_awaited_once_with("text", {"text": "Fixture"})
+
+    async def test_search_does_not_type_into_parked_spotify(self):
+        media = self.core.media
+        media.apps.current = "spotify"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        self.core.handset.menu()
+        await self.menu_choice("Search keyboard")
+        data = {"id": self.core.handset.menu_id, "revision": 1, "text": "Fixture"}
+        with patch("handset.input_event", new_callable=AsyncMock) as send:
+            async with media.lock:
+                typing = asyncio.create_task(self.core.handle("handset.type", data, True))
+                await asyncio.sleep(0)
+                self.assertFalse(typing.done())
+                media.parked = True
+            with self.assertRaises(ValueError):
+                await asyncio.wait_for(typing, 1)
+            send.assert_not_awaited()
+            self.core.publish_active()
+            self.assertIsNone(self.core.overlay("status", {})["overlay"])
+
     async def test_web_keyboard_bound_to_open_client(self):
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("handset.input_event", new_callable=AsyncMock) as send:

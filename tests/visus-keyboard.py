@@ -40,9 +40,9 @@ async def keyboard(tv):
             assert await proc.wait() == 0
 
         def board_visible():
-            # Sample only the initial Q key on the private 1920x1080 output.
-            # Core can report an open keyboard even when no key is painted.
-            ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,670 4x4", "-"], env=tv.env)
+            # Sample the bottom of Q below the mint Classic Videos tile.
+            # Both surfaces can paint the same accent at the key's top.
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,704 4x4", "-"], env=tv.env)
             return ppm.endswith(bytes.fromhex("83f7d1") * 16)
 
         async def open_board():
@@ -65,6 +65,16 @@ async def keyboard(tv):
             await open_board()
             await tv.keys("Return", "Escape")
             await check("empty")
+            # Simulate the client disappearing while an unfinished query
+            # is visible. Reuse the blank fixture to observe stray input.
+            await open_board()
+            await tv.keys("Return")
+            core.media.apps.process = None
+            core.publish_active()
+            await tv.wait_for(lambda: not board_visible())
+            await check("empty")
+            core.media.apps.process = browser
+            core.publish_active()
             await open_board()
             await tv.keys("Return", "Down", "Down", *(["Right"] * 7), "Return")  # qü
             await tv.keys("Up", "Up", *(["Left"] * 7), "Return")  # q
