@@ -35,6 +35,27 @@ def device_id(key):
     return "-".join(label[i:i + 4] for i in (0, 4, 8))
 
 
+class AssistantInvite:
+    """A single outstanding presentation request, never a paired remote."""
+
+    def __init__(self):
+        self.cancel()
+
+    def cancel(self):
+        self.key = ""
+        self.deadline = 0
+
+    def issue(self):
+        token = secrets.token_urlsafe(32)
+        self.key = digest(token)
+        self.deadline = time.monotonic() + 90
+        return {"token": token, "expiresIn": 90}
+
+    def check(self, key):
+        if time.monotonic() >= self.deadline or not hmac.compare_digest(self.key, key):
+            raise web.HTTPUnauthorized()
+
+
 class Pairing:
     def __init__(self, path):
         self.path = path
@@ -138,7 +159,11 @@ def application(core, assets, local=False):
             if request.path.startswith("/api/") and request.path != "/api/v1/pair":
                 auth = request.headers.get("Authorization", "")
                 key = digest(auth[7:])
-                if not auth.startswith("Bearer ") or key not in pairing.devices:
+                if not auth.startswith("Bearer "):
+                    raise web.HTTPUnauthorized()
+                if request.match_info.handler is assistant_picks:
+                    core.assistant.check(key)
+                elif key not in pairing.devices:
                     raise web.HTTPUnauthorized()
                 request["key"] = key
         try:
@@ -164,6 +189,13 @@ def application(core, assets, local=False):
         if not isinstance(obj, dict):
             raise ValueError()
         return obj
+
+    async def assistant_picks(request):
+        data = await body(request)
+        # A grant can expire, be replaced or be used while reading the body.
+        core.assistant.check(request["key"])
+        core.present_picks(data)
+        return web.Response(status=204)
 
     async def pair(request):
         token = pairing.redeem((await body(request))["code"])
@@ -267,6 +299,7 @@ def application(core, assets, local=False):
 
         app.router.add_get("/connection-check", connection_check)
         app.router.add_post("/api/v1/pair", pair)
+        app.router.add_post("/api/v1/assistant/picks", assistant_picks)
         app.router.add_post("/api/v1/{kind:photo|video|screen}/{operation:offer|status|cancel|chunk}", share)
         for asset in assets.iterdir():
             if asset.suffix not in {".js", ".css", ".html", ".png", ".svg", ".webmanifest", ".ico"}:

@@ -45,7 +45,7 @@ sending an update. These focus rules do not change who can approve an action.
 ## Description
 
 - `type`: `system` (default), `volume`, `network`, `ha` (Home Assistant),
-  `media`, `confirmation`, `ui` or the local-only `picks` presentation below.
+  `media`, `confirmation`, `ui` or the restricted `picks` presentation below.
 - `focus`: boolean. False by default; `ui` can opt in, `picks` requires true. `confirmation`
   always has focus and shows built-in Cancel/Confirm buttons, initially Cancel.
   Supply `text` but no custom controls or meter for confirmations.
@@ -97,11 +97,41 @@ one final `button`. Each recommendation may include a plain-text `reason`
 and no meter. Selection emits the component ID; it never launches media.
 Replace the components via a revision-checked update to show another page.
 
-Only the local Core socket can create, edit or directly dismiss picks. A
+Only the local Core socket accepts raw picks, edits or direct dismissal. A
 new row cannot interrupt an existing focused overlay, active pairing code or
 phone power prompt. This is not a private channel: paired remotes can see
 overlay events and navigate with keys. Do not send sensitive information.
-An external assistant still needs separate, scoped authorization.
+
+## One-time assistant invitation
+
+This is an integration API, not a connected AI service. A trusted local
+broker can request one row via `visusctl assistant.invite` when private
+HTTPS is configured. Capture its JSON output privately: `token` is a
+secret, valid for `expiresIn` (90 seconds). Never put it in a prompt, URL,
+shell argument, screen overlay or log. Keep it in the sending adapter,
+not the model. A new invitation, Core restart or local
+`visusctl assistant.cancel` invalidates the outstanding invitation.
+Cancellation does not retract an already displayed row; use Back.
+
+The adapter sends `POST /api/v1/assistant/picks` to the verified Visus
+HTTPS origin with `Authorization: Bearer <token>` and
+`Content-Type: application/json`. Example body:
+
+```json
+{"cards":[{"title":"Snow Moon","reason":"A quiet winter mystery for tonight."}]}
+```
+
+Send 1–4 cards. Only printable titles (1–120 characters) and reasons
+(1–200) are accepted. Core supplies the heading, IDs, 30-second timeout,
+local artwork and “Availability unknown”. The text is unverified and
+visible to paired remotes. Never include private viewing data.
+
+HTTP 204 consumes the invitation and means Core accepted the row, not
+that anyone saw or selected it. Invalid content (400) and a busy TV
+(409) do not consume it; 401 requires a fresh invitation. Do not retry
+automatically. The token grants no event stream, status, input, launch,
+pairing or media access. Phone tokens cannot submit a row. OK shows
+details locally; selection is not sent back to the assistant.
 
 ## Changes and events
 

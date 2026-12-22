@@ -17,9 +17,9 @@ from cec import Cec
 from handset import Handset
 from homeassistant_visus import HomeAssistant
 from media import FORMATS, Media, VOLUME, SINK, input_event, run
-from overlays import Overlays
+from overlays import Overlays, assistant_row
 from photos import PhotoReceiver
-from transport import Pairing, application, save, tls_config
+from transport import AssistantInvite, Pairing, application, save, tls_config
 
 # Phone tokens are full TV remotes, not administrator or AI credentials.
 REMOTE = {
@@ -43,6 +43,7 @@ class HardwareAdapter(Protocol):
 class Core:
     def __init__(self, runtime, config):
         self.pairing = Pairing(config / "devices.json")
+        self.assistant = AssistantInvite()
         self.overlays = Overlays()
         self.media = Media(runtime)
         self.ha = HomeAssistant()
@@ -87,6 +88,16 @@ class Core:
     def prompt_active(self):
         now = time.monotonic()
         return self.power_deadline > now or (bool(self.pairing.code) and self.pairing.expiry > now)
+
+    def present_picks(self, data):
+        row = assistant_row(data)
+        if (self.photos.phase or self.prompt_active() or self.browser_starting
+                or self.media.apps.full_browser or self.media.lock.locked()
+                or self.overlay("status", {})["overlay"]):
+            raise web.HTTPConflict()
+        # No await between the final authorization check and consumption.
+        self.assistant.cancel()
+        self.overlay("show", row)
 
     def overlay(self, action, data):
         # Internal volume and network updates still apply during a prompt.
@@ -283,6 +294,15 @@ class Core:
                 raise web.HTTPForbidden()
         if not local and name not in REMOTE:
             raise web.HTTPForbidden()
+        if local and name in ("assistant.invite", "assistant.cancel"):
+            if data:
+                raise ValueError("No parameters expected")
+            if name == "assistant.cancel":
+                self.assistant.cancel()
+                return {}
+            if not self.pairing.origin:
+                raise ValueError("Requires the private HTTPS listener")
+            return self.assistant.issue()
         if not local and name == "app.launch" and ("original" in data or data.get("id") == "browser"):
             raise web.HTTPForbidden()
         if local and self.media.apps.signing_in and name in ("app.home", "handset.press", "handset.browser", "input.key"):

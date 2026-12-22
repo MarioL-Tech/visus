@@ -56,6 +56,74 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.pair.code)
         self.assertFalse(self.pair.devices)
 
+    @unittest.skipUnless(shutil.which("openssl"), "Requires openssl")
+    async def test_assistant_invite(self):
+        endpoint = "/api/v1/assistant/picks"
+        row = {"cards": [{"title": "Snow Moon", "reason": "A quiet evening."}]}
+        async with await self.tls_client() as client:
+            async def invite():
+                grant = await self.core.handle("assistant.invite", {}, True)
+                self.assertEqual(grant["expiresIn"], 90)
+                client.headers["Authorization"] = "Bearer " + grant["token"]
+
+            async def send(payload=row):
+                return await client.post(endpoint, json=payload)
+
+            self.assertEqual((await send()).status, 401)
+            self.pair.issue()
+            client.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+            self.assertEqual((await send()).status, 401)
+            for name in ("assistant.invite", "assistant.cancel"):
+                self.assertEqual((await client.post("/api/v1/action", json={"action": name})).status, 403)
+            saved = self.pair.path.read_bytes()
+            await invite()
+            old = client.headers["Authorization"]
+            await invite()
+            self.assertEqual((await client.post(endpoint, json=row, headers={"Authorization": old})).status, 401)
+            self.assertEqual((await client.get("/api/v1/events")).status, 401)
+            self.assertEqual((await client.post("/api/v1/action", json={"action": "remote.state"})).status, 401)
+            self.assertEqual((await client.post("/api/v1/photo/offer", json={})).status, 401)
+            self.assertEqual((await client.post(endpoint, json=row, headers={"Origin": "https://other.test"})).status, 403)
+            await self.core.handle("assistant.cancel", {}, True)
+            self.assertEqual((await send()).status, 401)
+            # Simulate the owner cancelling between auth and JSON decoding.
+            await invite()
+            read_json = web.Request.json
+
+            async def cancel_during_read(request):
+                await self.core.handle("assistant.cancel", {}, True)
+                return await read_json(request)
+
+            with patch.object(web.Request, "json", cancel_during_read):
+                self.assertEqual((await send()).status, 401)
+            await invite()
+            self.core.assistant.deadline = 0
+            self.assertEqual((await send()).status, 401)
+            await invite()
+            for invalid in ({"cards": []}, {"cards": row["cards"] * 5}, {**row, "action": "app.launch"},
+                            {"cards": [{"title": "Title", "asset": "https://example.org"}]},
+                            {"cards": [{"title": "Title", "provider": "Netflix"}]},
+                            {"cards": [{"title": "Title", "reason": "a" * 201}]}):
+                self.assertEqual((await send(invalid)).status, 400)
+            self.assertIsNone(self.core.overlays.current)
+            self.core.photos.open()
+            self.assertEqual((await send()).status, 409)
+            self.core.photos.close()
+            self.pair.issue()
+            self.assertEqual((await send()).status, 409)
+            self.pair.code = ""
+            self.core.overlay("show", {"type": "confirmation", "text": "Test"})
+            self.assertEqual((await send()).status, 409)
+            self.assertEqual(self.core.overlays.current["text"], "Test")
+            self.core.overlay("dismiss", {"id": self.core.overlays.identifier, "revision": 1})
+            replies = await asyncio.gather(send(), send())
+            self.assertEqual(sorted(r.status for r in replies), [204, 401])
+            shown = self.core.overlays.current
+            self.assertEqual(shown["type"], "picks")
+            self.assertEqual(shown["components"][0]["text"], "Snow Moon")
+            self.assertEqual(shown["components"][0]["detail"], "Availability unknown")
+            self.assertEqual(self.pair.path.read_bytes(), saved)
+
     async def test_unix_owner(self):
         sock = str(self.root / "core.sock")
         await web.UnixSite(await self.runner(True), sock).start()
@@ -66,8 +134,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with patch("transport.os.getuid", return_value=os.getuid() + 1):
                 self.assertEqual((await check()).status, 403)
 
-    @unittest.skipUnless(shutil.which("openssl"), "Requires openssl")
-    async def test_tls_pair_events_revoke(self):
+    async def tls_client(self):
         cert, key = str(self.root / "cert"), str(self.root / "key")
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                         "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
@@ -79,7 +146,11 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context).start()
         origin = self.pair.origin = "https://127.0.0.1:" + str(runner.addresses[0][1])
         connector = aiohttp.TCPConnector(ssl=ssl.create_default_context(cafile=cert))
-        async with aiohttp.ClientSession(origin, connector=connector) as client:
+        return aiohttp.ClientSession(origin, connector=connector)
+
+    @unittest.skipUnless(shutil.which("openssl"), "Requires openssl")
+    async def test_tls_pair_events_revoke(self):
+        async with await self.tls_client() as client:
             self.assertIn("Visus", await (await client.get("/")).text())
             self.assertEqual((await client.get("/test.cjs")).status, 404)
             endpoint = "/api/v1/action"

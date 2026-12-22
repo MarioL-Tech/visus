@@ -1308,11 +1308,22 @@ and [a four-card row](../visus/dashboard/Picks.qml). In headless Wayland,
 tested navigation, details, another page and dismissal. A fullscreen Chrome
 fixture received the next arrow key after Back. No live AI or catalog is connected.
 
+**One-time external suggestions · private fixture.** A trusted local
+integration can [invite one row](../visus/OVERLAYS.md#one-time-assistant-invitation)
+for 90 seconds and cancel before submission. The adapter sends only titles
+and reasons, not UI, provider claims or launch targets. Packaged Core and
+Quickshell with a temporary HTTPS origin accepted four fictional titles.
+Right → OK selected the second card; Back twice closed details and the row
+without playback. TLS tests cover competing sends, cancellation during a
+read, expiry, prompt priority and separation from phone credentials.
+No live model or NUC test. The on-TV request UI and external adapter are
+still needed; never pass the invitation to the model.
+
 - [ ] Connect opaque artwork IDs to a trusted poster source, never model-supplied
   paths or URLs. Test the illustrated fallback, long text and empty results.
   Verify focus return over real players on the NUC.
-- [ ] Add an optional external assistant connection with a revocable,
-  overlay-only identity. Do not give the AI a full phone token. Separate
+- [ ] Connect an optional assistant adapter and TV request UI using the
+  one-time invitation. Do not give the AI a full phone token. Separate
   recommendation requests, presentation, user selection and launch permission.
 - [ ] Start catalog lookup with the external Jellyfin server, read-only and
   opt-in. Respect the current profile and parental limits. Ask before

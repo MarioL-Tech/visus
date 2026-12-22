@@ -224,5 +224,7 @@ temporary loopback certificate and a generated canvas, not a real desktop.
 
 External generative UI must use the bounded [overlay protocol](OVERLAYS.md),
 not executable markup. Interaction events are data, not permission to execute
-an action. Do not give an AI the TV account or a phone token; implement a
-separate least-privilege broker before connecting one.
+an action. Do not give an AI the TV account or a phone token. A trusted
+local integration can invite a single [assistant suggestion row](OVERLAYS.md#one-time-assistant-invitation)
+over the existing private HTTPS listener. There is no model, library access
+or automatic recommendation request.

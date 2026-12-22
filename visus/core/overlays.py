@@ -108,6 +108,22 @@ def validate(data):
                      "position": position, "components": components})
 
 
+def assistant_row(data):
+    """Only free text crosses this boundary. Core chooses all UI and IDs."""
+    fields(data, {"cards"})
+    cards = data.get("cards")
+    require(isinstance(cards, list) and 1 <= len(cards) <= 4)
+    items = []
+    for index, card in enumerate(cards):
+        fields(card, {"title", "reason"})
+        items.append({"id": f"pick{index}", "kind": "recommendation", "asset": "film",
+                      "text": card["title"], "reason": card["reason"],
+                      "detail": "Availability unknown"})
+    return validate({"type": "picks", "focus": True, "title": "Assistant suggestions",
+                     "text": "AI suggestions · OK for details · Back to dismiss",
+                     "components": items})
+
+
 class Overlays:
     """One visible surface. Passive notifications never replace a focused dialog."""
 
