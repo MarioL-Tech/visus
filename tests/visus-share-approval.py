@@ -95,6 +95,14 @@ sys.exit(0 if visus_g20s.request("share") else 1)
             assert attempts.empty() and not tv.calls.read_text()
             await tv.event("photo", photo=None)
 
+        await tv.event("photo", photo=dict(id="screen", phase="offered", sender="test", screen=True))
+        _, writer = await arm()
+        await tv.keys("Return")
+        assert not tv.calls.read_text(), "OK alone accepted a live screen"
+        await reply(writer, b"share\n")
+        await tv.expect("photo.approve", {"id": "screen"})
+        await tv.event("photo", photo=None)
+
         await offer("keyboard")
         old = await arm()
         await tv.keys("F12")

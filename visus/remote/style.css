@@ -39,6 +39,8 @@ main, #touch { display: grid; gap: var(--gap); }
   }
   #desktop-file:is(:hover, :focus-visible) { border-color: #83f7d1; }
   #desktop-status { margin-bottom: 0; font-size: .9rem; }
+  #share-screen { margin-top: 24px; width: 100%; color: #bce7ff; }
+  #screen-info { font-size: .9rem; margin-bottom: 0; }
 }
 nav { border-bottom: 1px solid #ffffff24; gap: 2px; }
 button, input {

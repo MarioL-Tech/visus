@@ -9,6 +9,7 @@ Rectangle {
     signal acceptOffer(string identifier)
     readonly property string phase: stateData?.phase ?? ""
     readonly property bool video: stateData?.video ?? false
+    readonly property bool mirroring: stateData?.screen ?? false
     readonly property string offer: phase === "offered" ? stateData.id : ""
     readonly property bool canApprove: !!offer && visible && focused && Window.active
     property bool retry: false
@@ -67,9 +68,10 @@ Rectangle {
         fillMode: Image.PreserveAspectFit
         cache: false
         asynchronous: true
+        retainWhileLoading: viewer.mirroring && viewer.phase === "live"
     }
     Column {
-        visible: viewer.phase !== "showing" || image.status === Image.Error
+        visible: !["showing", "live"].includes(viewer.phase) || image.status === Image.Error
         anchors.centerIn: parent
         width: parent.width * 0.8
         spacing: 28
@@ -87,13 +89,16 @@ Rectangle {
             color: Appearance.accent
             font.pixelSize: Appearance.px(24)
             font.letterSpacing: 4
-            text: viewer.video ? "VISUS    /    VIDEO" : "VISUS    /    PHOTO"
+            text: viewer.mirroring ? "VISUS    /    SCREEN" : viewer.video ? "VISUS    /    VIDEO" : "VISUS    /    PHOTO"
         }
         Line {
             color: "white"
             font.pixelSize: Appearance.px(52)
             font.weight: Font.DemiBold
-            text: viewer.video ? (viewer.phase === "waiting" ? "Ready for one MP4" :
+            text: viewer.mirroring ? (viewer.phase === "waiting" ? "Ready for a computer screen" :
+                viewer.phase === "offered" ? "Show a live screen for up to 15 minutes?" :
+                viewer.phase === "live" ? "Could not display this screen" : "Choose what to share on your computer") :
+                viewer.video ? (viewer.phase === "waiting" ? "Ready for one MP4" :
                 viewer.phase === "offered" ? "Play this video on the TV?" : "Shared video") :
                 viewer.phase === "waiting" ? "Ready for one photo" :
                 viewer.phase === "offered" ? "Show this photo on the TV?" :
@@ -102,12 +107,12 @@ Rectangle {
         }
         Line {
             visible: viewer.phase === "offered"
-            text: visible ? viewer.stateData.sender + "    ·    " + (viewer.video ?
+            text: visible ? viewer.stateData.sender + "    ·    " + (viewer.mirroring ? "Live · No audio" : viewer.video ?
                 (viewer.stateData.bytes / 1048576).toFixed(1) + " MiB" :
                 viewer.stateData.width + " × " + viewer.stateData.height) : ""
         }
         Rectangle {
-            visible: !viewer.video && viewer.phase === "receiving"
+            visible: !viewer.mirroring && !viewer.video && viewer.phase === "receiving"
             width: parent.width * 0.55
             anchors.horizontalCenter: parent.horizontalCenter
             height: 10
@@ -121,7 +126,9 @@ Rectangle {
             }
         }
         Line {
-            text: viewer.video && viewer.phase === "waiting" ? "Open Apps → Send video on your paired device within 90 seconds." :
+            text: viewer.mirroring && viewer.phase === "waiting" ? "Click Share screen on your paired computer within 90 seconds." :
+                viewer.mirroring && viewer.phase !== "offered" ? "Back stops sharing. No audio is sent." :
+                viewer.video && viewer.phase === "waiting" ? "Open Apps → Send video on your paired device within 90 seconds." :
                 viewer.video && viewer.phase !== "offered" ? "Keep the sender open. OK pauses playback. Back stops it." :
                 viewer.phase === "waiting" ? "Open Apps → Send photo on your paired phone within 90 seconds." :
                 viewer.phase === "offered" ? (approval.ready ?
@@ -137,6 +144,18 @@ Rectangle {
             color: Appearance.accent
             font.pixelSize: Appearance.px(26)
             text: viewer.phase === "offered" ? "Back to decline   ·   Offer expires after 30 seconds" : "Back to cancel"
+        }
+    }
+    Rectangle {
+        visible: viewer.mirroring && viewer.phase === "live"
+        anchors { right: parent.right; top: parent.top; margins: 32 }
+        color: "#b02138"; radius: 12
+        width: badge.width + 36; height: badge.height + 20
+        Text {
+            id: badge
+            anchors.centerIn: parent
+            text: "LIVE SCREEN   ·   Back to stop"
+            color: "white"; font.pixelSize: Appearance.px(24); font.bold: true
         }
     }
     MouseArea { anchors.fill: parent; onClicked: viewer.decline() }

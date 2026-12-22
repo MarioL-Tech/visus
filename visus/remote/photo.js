@@ -36,11 +36,12 @@ async function displayPixels(file) {
 }
 
 async function shareRequest(job, operation, data, offset) {
+  const kind = job.screen ? 'screen' : job.video ? 'video' : 'photo';
   const binary = operation === 'chunk';
   const headers = { Authorization: 'Bearer ' + job.token,
     'Content-Type': binary ? 'application/octet-stream' : 'application/json' };
   if (binary) {
-    headers[job.video ? 'X-Visus-Video' : 'X-Visus-Photo'] = job.id;
+    headers[job.screen ? 'X-Visus-Screen' : job.video ? 'X-Visus-Video' : 'X-Visus-Photo'] = job.id;
     headers['X-Visus-Offset'] = String(offset);
   }
   const controller = new AbortController();
@@ -48,13 +49,13 @@ async function shareRequest(job, operation, data, offset) {
   if (operation !== 'cancel' && operation !== 'offer') job.controller = controller;
   const timer = setTimeout(() => controller.abort(), binary && job.video ? 50000 : 9000);
   try {
-    const response = await fetch((job.video ? '/api/v1/video/' : '/api/v1/photo/') + operation, {
+    const response = await fetch('/api/v1/' + kind + '/' + operation, {
       method: 'POST', headers, body: binary ? data : JSON.stringify(data),
       signal: controller.signal, mode: 'same-origin', credentials: 'omit',
       cache: 'no-store', redirect: 'error'
     });
     if (response.status === 401 && token === job.token) forget();
-    if (response.status === 409) throw Error('Open Apps → Receive ' + (job.video ? 'video' : 'photo') + ' on the TV and try again.');
+    if (response.status === 409) throw Error('Open Apps → Receive ' + kind + ' on the TV and try again.');
     if (response.status === 400 && job.video) throw Error('Use a fast-start MP4 up to 2 GiB.');
     if (response.status === 410 && operation === 'cancel') return {};
     if (response.status === 410 && operation === 'status' && job.sent) return { phase: 'closed' };
@@ -71,6 +72,7 @@ async function stopSharing(errorMessage = '') {
   const job = stopping || transfer;
   if (job?.pending) return;
   transfer = null;
+  job?.release?.();
   job?.controller?.abort();
   if (job?.id) {
     stopping = job;
@@ -94,6 +96,10 @@ async function stopSharing(errorMessage = '') {
   if (!errorMessage) return sharing.close();
   photoStatus.textContent = errorMessage;
   selectPhoto.disabled = closePhoto.disabled = false;
+  if (job?.screen) {
+    selectPhoto.disabled = true;
+    closePhoto.textContent = 'Close';
+  }
 }
 
 const photoInstructions = $('#share-instructions').textContent;
@@ -193,11 +199,13 @@ sharing.onclose = () => {
   reviewedFile = null;
   photoStatus.textContent = '';
   // Pairing can be revoked while the dialog is open.
+  transfer?.release?.();
   transfer?.controller?.abort();
   transfer = stopping = null;
 };
 selectPhoto.onclick = () => {
   if (stopping) return stopSharing();
+  if (sharing.dataset.kind === 'screen') return transfer?.choose?.();
   if (!reviewedFile) return fileInput.click();
   const file = reviewedFile;
   reviewedFile = null;

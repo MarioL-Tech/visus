@@ -26,6 +26,8 @@ async def dock(tv):
     await tv.expect("photo.open", {})
     await keys("Right", "Return")
     await tv.expect("video.open", {})
+    await keys("Down", "Return")
+    await tv.expect("screen.open", {})
     await keys("Escape", "Return")
     await tv.expect("app.launch", {"id": "joyn"})
 
@@ -35,6 +37,8 @@ async def dock(tv):
     await tv.expect("app.launch", {"id": "joyn"})
     await keys("Down", "Right", "Right", "Right", "Return")
     assert not tv.calls.read_text(), "Receiving video must remain blocked with Spotify"
+    await keys("Down", "Return")
+    assert not tv.calls.read_text(), "Screen sharing must remain blocked with Spotify"
     await keys("Escape")
     await tv.event("snapshot", preferences=dict(prefs, animations=False), shortcuts=pinned,
                    active="", spotifyPid=0, remoteEnabled=False)

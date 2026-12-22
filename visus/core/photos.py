@@ -1,7 +1,8 @@
-"""Exclusive TV-approved receiver for a photo or a sequential video."""
+"""Exclusive TV-approved receiver for a photo, sequential video or live screen."""
 import secrets
 import tempfile
 import time
+import zlib
 from pathlib import Path
 
 from aiohttp import web
@@ -10,10 +11,13 @@ from video import MAX_BYTES, STALL, VideoPipe
 
 
 CHUNK = 96 * 1024
+SCREEN_BYTES = 960 * 540 * 3
 
 
 class PhotoReceiver:
     def __init__(self, runtime, emit):
+        self.screen = False
+        self.decoder = self.frame = None
         self.video = False
         self.pipe = None
         self.runtime = runtime
@@ -36,6 +40,13 @@ class PhotoReceiver:
         if not self.phase:
             return None
         state = {"phase": self.phase, "id": self.id}
+        if self.screen:
+            state["screen"] = True
+            if self.owner:
+                state["sender"] = self.sender
+            if self.file:
+                state["source"] = Path(self.file.name).as_uri()
+            return state
         if self.video:
             state["video"] = True
         if self.owner and self.video:
@@ -48,6 +59,8 @@ class PhotoReceiver:
         return state
 
     def close(self):
+        self.screen = False
+        self.decoder = self.frame = None
         if self.pipe:
             self.pipe.close()
             self.pipe = None
@@ -66,19 +79,27 @@ class PhotoReceiver:
         elif self.phase and time.monotonic() >= self.deadline:
             self.close()
 
-    def open(self, video=False):
+    @property
+    def kind(self):
+        return "screen" if self.screen else "video" if self.video else "photo"
+
+    def open(self, video=False, screen=False):
         self.expire()
         if self.phase:
             raise ValueError("Receiver busy")
         self.id = secrets.token_hex(12)
         self.video = video
+        self.screen = screen
         self.publish("waiting", 90)
 
     def offer(self, key, sender, data):
         self.expire()
         if self.phase != "waiting":
             raise web.HTTPConflict()
-        if self.video:
+        if self.screen:
+            if data != {"format": "rgb24-deflate-960x540"}:
+                raise ValueError("Invalid screen format")
+        elif self.video:
             if set(data) != {"bytes"} or type(data["bytes"]) is not int or not 32 <= data["bytes"] <= MAX_BYTES:
                 raise ValueError("Invalid video size")
             self.size = data["bytes"]
@@ -100,6 +121,11 @@ class PhotoReceiver:
         self.expire()
         if self.phase != "offered" or self.id != identifier:
             raise ValueError("No matching offer")
+        if self.screen:
+            self.end = time.monotonic() + 900
+            self.next_frame = 0
+            self.publish("receiving", 30)
+            return
         if self.video:
             self.pipe = VideoPipe()
             self.publish("receiving", STALL)
@@ -122,6 +148,8 @@ class PhotoReceiver:
 
     def append(self, key, identifier, offset, pixels):
         self.check(key, identifier)
+        if self.screen:
+            return self.screen_chunk(offset, pixels)
         if self.video or self.phase != "receiving" or self.offset != offset:
             raise web.HTTPConflict()
         if len(pixels) != min(CHUNK, self.size - self.offset):
@@ -137,6 +165,49 @@ class PhotoReceiver:
         except OSError:
             self.close()
             raise
+        return {"phase": self.phase, "offset": self.offset}
+
+    def screen_chunk(self, offset, block):
+        # A fresh bounded zlib stream per RGB frame. No sender-controlled
+        # headers, filenames or image codecs reach the dashboard.
+        if self.phase not in ("receiving", "live") or offset != self.offset:
+            raise web.HTTPConflict()
+        if not 0 < len(block) <= CHUNK:
+            raise ValueError("Invalid screen chunk")
+        now = time.monotonic()
+        if self.decoder is None:
+            if now < self.next_frame:
+                raise web.HTTPTooManyRequests()
+            self.next_frame = now + .18
+            self.decoder = zlib.decompressobj()
+            self.frame = bytearray()
+            self.frame_start = offset
+            self.deadline = min(self.deadline, now + 5)
+        try:
+            self.frame.extend(self.decoder.decompress(block, SCREEN_BYTES + 1 - len(self.frame)))
+            if (len(self.frame) > SCREEN_BYTES or self.decoder.unused_data or
+                    offset + len(block) - self.frame_start > SCREEN_BYTES + 4096):
+                raise ValueError("Oversized screen frame")
+            if self.decoder.eof:
+                if len(self.frame) != SCREEN_BYTES:
+                    raise ValueError("Incomplete screen frame")
+                new = tempfile.NamedTemporaryFile(dir=self.runtime, prefix="visus-photo-", suffix=".ppm")
+                try:
+                    new.write(b"P6\n960 540\n255\n")
+                    new.write(self.frame)
+                    new.flush()
+                except OSError:
+                    new.close()
+                    raise
+                if self.file:
+                    self.file.close()
+                self.file = new
+                self.frame = self.decoder = None
+                self.publish("live", min(5, self.end - time.monotonic()))
+        except (OSError, ValueError, zlib.error) as error:
+            self.close()
+            raise ValueError("Invalid screen frame") from error
+        self.offset += len(block)
         return {"phase": self.phase, "offset": self.offset}
 
     async def stream(self, key, identifier, offset, block):

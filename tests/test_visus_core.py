@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest.mock import AsyncMock, Mock, patch
 
 VISUS = Path(__file__).resolve().parents[1] / "visus"
@@ -165,6 +166,58 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(pipe.closed)
                 self.assertIsNone(self.core.photos.snapshot())
                 self.assertEqual((await chunk(bytes(64))).status, 401 if end == "revoke" else 410)
+
+    async def test_screen_receiver(self):
+        from photos import CHUNK, SCREEN_BYTES
+        self.pair.origin = "https://visus.test"
+        self.pair.devices["pc"] = "test"
+        receiver = self.core.photos
+        self.addCleanup(receiver.close)
+        for action in ("open", "approve", "close"):
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("screen." + action, {}, False)
+        frame = os.urandom(SCREEN_BYTES)
+        blocks = zlib.compress(frame)
+        for end in ("cancel", "timeout", "revoke", "invalid", "oversize", "trailing", "short"):
+            self.pair.devices["pc"] = "test"
+            await self.core.handle("screen.open", {}, True)
+            with self.assertRaises(ValueError):
+                receiver.offer("pc", "test", {"width": 960, "height": 540})
+            offer = receiver.offer("pc", "test", {"format": "rgb24-deflate-960x540"})
+            identifier = offer["id"]
+            with self.assertRaises(web.HTTPConflict):
+                receiver.append("pc", identifier, 0, blocks[:CHUNK])
+            receiver.approve(identifier)
+            with self.assertRaises(web.HTTPGone):
+                receiver.append("other", identifier, 0, blocks[:CHUNK])
+            with self.assertRaises(web.HTTPConflict):
+                receiver.append("pc", identifier, 1, blocks[:CHUNK])
+            with self.assertRaises(ValueError):
+                receiver.append("pc", identifier, 0, blocks[:CHUNK+1])
+            if end in ("invalid", "oversize", "trailing", "short"):
+                bad = {"invalid": b"not zlib", "oversize": zlib.compress(bytes(SCREEN_BYTES + 1)),
+                       "trailing": zlib.compress(bytes(SCREEN_BYTES)) + b"x",
+                       "short": zlib.compress(b"x")}[end]
+                with self.assertRaises(ValueError):
+                    receiver.append("pc", identifier, 0, bad)
+            else:
+                for pos in range(0, len(blocks), CHUNK):
+                    assert not receiver.file
+                    receiver.append("pc", identifier, pos, blocks[pos:pos + CHUNK])
+                path = Path(receiver.file.name)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(path.read_bytes(), b"P6\n960 540\n255\n" + frame)
+                self.assertEqual(receiver.phase, "live")
+                if end == "timeout":
+                    receiver.deadline = 0
+                    receiver.expire()
+                elif end == "cancel":
+                    await self.core.handle("photo.close", {"id": identifier}, True)
+                else:
+                    await self.core.handle("remote.revoke", {}, True)
+                self.assertFalse(path.exists())
+            self.assertIsNone(receiver.snapshot())
+            self.assertIsNone(receiver.frame)
 
     async def test_photo_receiver_lifetime(self):
         self.pair.origin = "https://visus.test"

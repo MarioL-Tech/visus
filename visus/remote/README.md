@@ -46,6 +46,31 @@ position locally before making an offer, not codec compatibility. Keep
 the tab open. Narrow windows still have **Apps → Send photo / Send video**.
 This sends a selected file, not a folder or live screen.
 
+## Share a computer screen (experimental)
+
+This is a low-frame-rate presentation mode, not a video player. Use a
+paired desktop browser at least 860 pixels wide, with display capture
+and CompressionStream support. On Wayland the browser also needs a
+working screen sharing portal. Pair only a trusted personal computer.
+
+1. Stop other playback including Spotify. On the TV choose **Apps →
+   Receive screen**, beside Quick launch. On the PC click **Share screen**.
+2. Verify the sender and the live-screen prompt. Tap G20S OK, wait for
+   the hold instruction, then hold OK for 2–6 seconds and release.
+   Local F12 also works. Back declines.
+3. Within 30 seconds click **Choose screen** on the PC and use the browser
+   picker. Prefer a single non-sensitive window. Notifications and anything
+   else in the chosen area can appear on the TV. Keep the sender page open
+   and visible. A red **LIVE SCREEN** badge appears on the TV.
+4. Press Back on the TV or **Stop sharing** on the PC. If disconnected,
+   also stop capture using the browser's own indicator. If the tab is
+   suspended, the TV can stop before the browser notices.
+
+Silent 960 × 540, at most four frames per second, up to 15 minutes. A
+five-second stall ends the live session. Busy pictures can need substantial
+Wi-Fi bandwidth. No phone screen capture, AirPlay, Miracast, Google Cast
+or protected-content support is implied.
+
 ## Send one photo (prototype)
 
 1. On Visus, open **Apps → Receive photo**. This opens a 90-second window.

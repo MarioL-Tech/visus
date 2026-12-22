@@ -12,6 +12,7 @@
   <link rel="apple-touch-icon" href="/icon-192.png">
   <script defer src="/app.js"></script>
   <script defer src="/photo.js"></script>
+  <script defer src="/screen.js"></script>
 </head>
 <body>
   <header>
@@ -43,6 +44,8 @@
       <button id="desktop-file">Drop a file here or click to browse</button>
       <input id="desktop-picker" type="file" accept="image/jpeg,image/png,video/mp4" hidden>
       <p id="desktop-status" role="status">JPEG, PNG or fast-start MP4 · Review before sending</p>
+      <button id="share-screen" hidden>Share screen</button>
+      <p id="screen-info">Screen sharing requires a desktop browser with display capture.</p>
     </section>
     <nav aria-label="Controls">
       <button data-panel="remote" aria-pressed="true">Remote</button>

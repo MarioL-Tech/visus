@@ -68,7 +68,8 @@ ShellRoot {
     readonly property var appTiles: catalog.concat([
         {title:"Receive photo", detail:"Paired phone", action:"photo", icon:"remote"},
         {title:"Receive video", detail:"Paired device · MP4", action:"video", icon:"film"},
-        {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"}
+        {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"},
+        {title:"Receive screen", detail:"Paired PC · Silent", action:"screen", icon:"remote"}
     ])
     readonly property var settingsTiles: [
         { title: "Display", detail: "Mode & appearance", action: "display" },
@@ -536,8 +537,8 @@ ShellRoot {
         case "smart": wireless.setSource("SmartHome.qml", { localKeyRequired }); break
         case "clients": wireless.setSource("AppSettings.qml", { localKeyRequired }); break
         case "remote": wireless.setSource("Remote.qml"); break
-        case "photo": case "video":
-            if (action === "video" && spotifyPid) message = "Stop Spotify before receiving video"
+        case "photo": case "video": case "screen":
+            if (action !== "photo" && spotifyPid) message = "Stop Spotify before sharing"
             else if (localKeyRequired) send(action + ".open")
             else message = "Set up the phone remote first"
             break

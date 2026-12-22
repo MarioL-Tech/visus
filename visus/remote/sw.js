@@ -1,6 +1,6 @@
 // Only cache the public UI. Never intercept API traffic or replay offline actions.
-const cacheName = 'visus-remote-10';
-const assets = ['/', '/app.js', '/photo.js', '/style.css', '/manifest.webmanifest', '/icon.svg',
+const cacheName = 'visus-remote-11';
+const assets = ['/', '/app.js', '/photo.js', '/screen.js', '/style.css', '/manifest.webmanifest', '/icon.svg',
                 '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)));

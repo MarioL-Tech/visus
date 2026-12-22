@@ -152,14 +152,14 @@ def application(core, assets, local=False):
     async def share(request):
         key = request["key"]
         receiver = core.photos
-        video = request.match_info["kind"] == "video"
+        kind = request.match_info["kind"]
         operation = request.match_info["operation"]
-        if receiver.video != video:
+        if receiver.kind != kind:
             raise web.HTTPConflict() if operation == "offer" else web.HTTPGone()
         if operation == "chunk":
-            identifier = request.headers.get("X-Visus-Video" if video else "X-Visus-Photo")
+            identifier = request.headers.get("X-Visus-" + kind.title())
             receiver.check(key, identifier)
-            if receiver.phase != "receiving":
+            if receiver.phase != "receiving" and not (kind == "screen" and receiver.phase == "live"):
                 raise web.HTTPConflict()
             if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
                 raise web.HTTPUnsupportedMediaType()
@@ -168,14 +168,14 @@ def application(core, assets, local=False):
                 block = await request.read()
             if key not in pairing.devices:
                 raise web.HTTPUnauthorized()
-            if video:
+            if kind == "video":
                 return web.json_response(await receiver.stream(key, identifier, offset, block))
             return web.json_response(receiver.append(key, identifier, offset, block))
         data = await body(request)
         if key not in pairing.devices:
             raise web.HTTPUnauthorized()
         if operation == "offer":
-            if receiver.video != video:
+            if receiver.kind != kind:
                 raise web.HTTPConflict()
             return web.json_response(receiver.offer(key, request.remote, data))
         result = receiver.check(key, data["id"])
@@ -245,7 +245,7 @@ def application(core, assets, local=False):
 
         app.router.add_get("/connection-check", connection_check)
         app.router.add_post("/api/v1/pair", pair)
-        app.router.add_post("/api/v1/{kind:photo|video}/{operation:offer|status|cancel|chunk}", share)
+        app.router.add_post("/api/v1/{kind:photo|video|screen}/{operation:offer|status|cancel|chunk}", share)
         for asset in assets.iterdir():
             if asset.suffix not in {".js", ".css", ".html", ".png", ".svg", ".webmanifest", ".ico"}:
                 continue

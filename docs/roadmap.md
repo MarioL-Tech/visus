@@ -1159,6 +1159,17 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**PC screen preview · local check.** The paired desktop remote can
+request a separate [silent presentation session](../visus/remote/README.md#share-a-computer-screen-experimental).
+TV approval precedes the browser picker. No discovery, new listener or
+relay. This is 960 × 540 at up to four frames per second, not a substitute
+for video streaming. The loopback TLS test used synthetic canvas pixels
+and observed red then blue on a private Quickshell output. It covered
+decline, cancellation during the picker, Back, temporary file removal and
+capture release. The picture and live badge were checked at 1080p and
+virtual 4K. Real browser permission UI, portals, PC-to-NUC Wi-Fi,
+latency, display quality and resource use still need hardware testing.
+
 **Desktop file sending · local check.** The paired browser now has a
 wide-screen drop zone and picker with a local review step. Electron
 tests covered cancellation, wrong index placement, multiple files,
@@ -1222,7 +1233,7 @@ requires a fresh user choice. Check audio separately. Compare
 [Windows Miracast](https://support.microsoft.com/en-us/windows/hardware/display-graphics/screen-mirroring-and-projecting-to-your-pc-or-wireless-display)
 on Mario's specific devices. [Google Cast](https://developers.google.com/cast/docs/overview)
 requires a compatible receiver. No discovery, mirroring or Cast endpoint
-is enabled. Do not accept arbitrary DLNA playback URLs.
+is enabled for third-party protocols. Do not accept arbitrary DLNA playback URLs.
 
 - [ ] Inventory senders: Android phone, iPhone, tablet, Linux laptop and
   Windows PC. Record desired media, OS versions and which devices can be

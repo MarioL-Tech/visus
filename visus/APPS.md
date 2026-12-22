@@ -6,7 +6,7 @@ Core needs `pkgs.jellyfin-desktop`, `pkgs.google-chrome` (unfree, verified `goog
 
 Joyn opens the Austrian web player at https://www.joyn.at/ in its own Chrome profile. Use Apps → Quick launch to pin it without changing other slots.
 
-### Local files and phone sharing
+### Local files and device sharing
 
 From any Dock tile, press **Down** to jump to the Videos tile in Apps.
 The row is **Videos · Music · Receive photo · Receive video**. Press OK
@@ -14,6 +14,11 @@ to open a folder or start the selected receiver. Down alone never starts
 playback or accepts a transfer. From the Spotify widget, Down first returns
 to the Dock. Back from a folder restores its tile; Back from Apps restores
 the selected Dock shortcut.
+
+On the next row, **Receive screen** sits beside Quick launch. From the
+Dock press Down twice, then Right and OK. A [paired computer](remote/README.md#share-a-computer-screen-experimental)
+can request a silent live presentation. Only approve a sender you
+recognize. Back stops the session.
 
 In Videos or Music, use **Up/Down** for one file and **Left/Right**
 for five files. The counter shows the current position. OK plays the

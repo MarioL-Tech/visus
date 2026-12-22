@@ -1,0 +1,91 @@
+"""Private Wayland dashboard, real loopback TLS and a synthetic browser surface."""
+import asyncio
+import os
+from pathlib import Path
+import shlex
+import ssl
+import subprocess
+import sys
+from unittest.mock import patch
+
+from aiohttp import web
+from visus_wayland import DASHBOARD, run
+
+VISUS = DASHBOARD.parent
+sys.path.insert(0, str(VISUS / "core"))
+from server import Core
+from transport import application
+
+
+async def screen(tv):
+    runtime = tv.root / "visus"
+    runtime.mkdir()
+    client = shlex.join([sys.executable, "-B", str(VISUS / "core/client.py")])
+    (tv.root / "visusctl").write_text(f'#!/bin/sh\nexec {client} "$@"\n')
+    cert, key = tv.root / "cert", tv.root / "key"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-days", "1", "-keyout", key, "-out", cert], check=True, stderr=subprocess.PIPE)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    with patch.dict(os.environ, tv.env, clear=True):
+        core = Core(runtime, tv.root / "config-dir")
+        local, remote = [web.AppRunner(application(core, VISUS / "remote", unix),
+                                       access_log=None, shutdown_timeout=.2) for unix in (True, False)]
+        await local.setup()
+        await remote.setup()
+        await web.UnixSite(local, str(runtime / "core.sock")).start()
+        await web.TCPSite(remote, "127.0.0.1", 0, ssl_context=tls).start()
+        core.pairing.origin = "https://127.0.0.1:" + str(remote.addresses[0][1])
+        (tv.root / "link").write_text(core.pairing.issue())
+
+        def colour(rgb):
+            ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "940,510 8x8", "-"], env=tv.env)
+            # A browser may convert the canvas via YUV before sampling.
+            return all(abs(a - b) <= 6 for a, b in zip(ppm[-192:], bytes.fromhex(rgb) * 64))
+
+        try:
+            tv.start("wtype", "-s", "45000")
+            tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
+            await tv.wait_for(lambda: bool(core.subscribers))
+            browser = tv.start("env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent", "electron",
+                               "--ozone-platform=wayland", str(Path(__file__).with_suffix(".cjs").resolve()))
+            await tv.wait_for(lambda: bool(core.pairing.devices))
+            await core.handle("screen.open", {}, True)
+            (tv.root / "ready").touch()
+            await tv.wait_for(lambda: core.photos.phase == "offered")
+            await asyncio.sleep(.8)
+            assert core.photos.file is None and not (tv.root / "capture").exists()
+            await tv.keys("Escape")
+            await tv.wait_for(lambda: not core.photos.phase)
+            for attempt in ("retry", "again"):
+                await core.handle("screen.open", {}, True)
+                (tv.root / attempt).touch()
+                await tv.wait_for(lambda: core.photos.phase == "offered")
+                if attempt == "retry":
+                    await tv.keys("F12")
+                    await tv.wait_for(lambda: not core.photos.phase)
+                    assert not list(runtime.glob("visus-photo-*"))
+            await tv.keys("F12")
+            await tv.wait_for(lambda: core.photos.phase == "live")
+            await tv.wait_for(lambda: colour("ff0000"))
+            first = Path(core.photos.file.name)
+            (tv.root / "blue").touch()
+            await tv.wait_for(lambda: colour("0000ff"))
+            assert not first.exists()
+            badge = subprocess.check_output(["grim", "-t", "ppm", "-g", "1500,27 400x75", "-"], env=tv.env)
+            assert badge.count(bytes.fromhex("b02138")) > 2500, "Missing live sharing indicator"
+            assert len(list(runtime.glob("visus-photo-*"))) == 1
+            await tv.keys("Escape")
+            await tv.wait_for(lambda: not core.photos.phase)
+            assert not list(runtime.glob("visus-photo-*"))
+            await tv.wait_for(lambda: browser.poll() is not None)
+            assert browser.returncode == 0
+            print("Loopback TLS: TV approval, synthetic red/blue display, Back, cleanup and capture release passed")
+        finally:
+            core.photos.close()
+            await remote.cleanup()
+            await local.cleanup()
+
+
+run(screen, replies=None)

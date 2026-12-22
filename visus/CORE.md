@@ -175,6 +175,30 @@ sound and the absolute unwrapped mpv path in `VISUS_STREAM_PLAYER`.
 There is no unsandboxed fallback. Decoding uses software. Verify resource
 use, audio and compositor integration on the NUC before wider use.
 
+### Live screen (experimental)
+
+Local `screen.open` reserves the same exclusive receiver. The paired
+`/api/v1/screen/` routes use the same token, offer ID, approval and
+cancellation rules, with `{"format":"rgb24-deflate-960x540"}` as the
+only offer. A photo or video session cannot receive screen chunks.
+After approval, the sender has 30 seconds to start. Each frame is a
+separate zlib stream of exactly 960 × 540 RGB24 pixels, carried in
+ordered binary chunks of at most 96 KiB with `X-Visus-Screen` and
+`X-Visus-Offset` (cumulative compressed bytes across the session).
+
+Core bounds the compressed input and decoded output and rejects extra
+data after each stream. Only complete frames replace the private PPM.
+Frame starts must be at least 180 ms apart. A partial frame or a live
+screen without a new frame expires after five seconds, subject to the
+Core polling interval. The session ends after 15 minutes at most.
+Back, Home, sender cancellation and revocation also clear the receiver.
+There is no recording history, audio, input forwarding to the sender,
+new network listener, or automatic reconnect.
+
+Run `python3 -B tests/visus-screen.py` with the private Wayland test
+dependencies, aiohttp, openssl, Electron and grim. It uses a pinned
+temporary loopback certificate and a generated canvas, not a real desktop.
+
 ### External AI
 
 External generative UI must use the bounded [overlay protocol](OVERLAYS.md),

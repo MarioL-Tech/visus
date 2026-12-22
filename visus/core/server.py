@@ -290,15 +290,15 @@ class Core:
             if name == "app.home" or (name == "input.key" and data.get("key") == "Home"):
                 self.media.apps.signin_event("home-request")
         group, _, action = name.partition(".")
-        if group in ("photo", "video"):
+        if group in ("photo", "video", "screen"):
             if action == "open":
                 if (not self.pairing.origin or not self.pairing.devices or self.media.active
                         or self.media.lock.locked() or self.prompt_active()
                         or self.overlay("status", {})["overlay"]):
                     raise ValueError("Receiver unavailable")
-                if group == "video" and (self.media.spotify_pid or self.media.held):
+                if group != "photo" and (self.media.spotify_pid or self.media.held):
                     raise ValueError("Stop music before streaming")
-                self.photos.open(video=group == "video")
+                self.photos.open(video=group == "video", screen=group == "screen")
             elif action == "close":
                 if self.photos.id == data["id"]:
                     self.photos.close()
@@ -314,7 +314,10 @@ class Core:
             except (OSError, RuntimeError, TimeoutError, ValueError):
                 audio = None
             streaming = self.photos.pipe and self.photos.pipe.player
-            return {"active": "shared-video" if streaming else self.media.active, "volume": audio,
+            active = "shared-video" if streaming else self.media.active
+            if self.photos.screen and self.photos.phase == "live":
+                active = "shared-screen"
+            return {"active": active, "volume": audio,
                     "background": "spotify" if self.media.spotify_pid else "",
                     "confirmPower": time.monotonic() < self.power_deadline}
         if group == "remote":
