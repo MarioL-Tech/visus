@@ -211,6 +211,7 @@ async def continuity(tv, layout):
     runtime.mkdir()
     client = shlex.join([sys.executable, "-B", str(DASHBOARD.parent / "core/client.py")])
     (tv.root / "visusctl").write_text(f"""#!/bin/sh
+if [ "$1" = media.play ]; then echo play >> "$HOME/requests"; fi
 if [ "$1" = media.play ] && [ -f "$HOME/delay" ]; then
     trap 'touch "$HOME/withdrawn"; exit 1' TERM
     touch "$HOME/waiting"
@@ -352,23 +353,54 @@ exec {client} "$@"
             await tv.wait_for(lambda: len(starts) > 3 or (tv.root / "withdrawn").exists())
             assert len(starts) == len(pauses) == 3, "Delayed local file started after Home"
             assert media.apps.process is browser and media.spotify_pid == browser.pid
-            # A fresh Videos selection works after cancellation. Once
-            # started, Home must terminate that player, not Spotify.
+            # A fresh Videos selection works after cancellation.
             if layout == "dock":
                 await tv.keys("Down")
             await tv.keys("Return")
             await tv.wait_for(lambda: selected(0))
+            original = highlighted_title(tv)
+            assert original is not None
             await tv.keys("Return")
             await tv.wait_for(lambda: core.last_active == "mpv")
             movie = media.player
             assert len(starts) == 4 and starts[-1] == "00.mp4"
             assert media.held.process is browser and media.spotify_pid == 0
+            # Remove the playing name while Home is covered. Even a
+            # case-only rename must not transfer the old OK selection.
+            await tv.wait_for(lambda: not selected(0))
+            old = tv.root / "Videos" / "00.mp4"
+            if layout == "dock":
+                old.rename(old.with_suffix(".MP4"))
+            else:
+                old.unlink()
+            movie.returncode = 0
+            await tv.wait_for(lambda: media.spotify_pid == browser.pid and not media.lock.locked())
+
+            def removal_visible():
+                ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
+                    "94,969 580x42", "-"], env=tv.env)
+                return ppm.count(bytes.fromhex("c2eaff")) > 100 and highlighted_title(tv) is None
+
+            await tv.wait_for(removal_visible)
+            requests = tv.root / "requests"
+            before = requests.read_bytes()
+            await tv.keys("Return")
+            assert requests.read_bytes() == before and len(starts) == len(pauses) == 4
+            await tv.keys("Down")
+            await tv.wait_for(lambda: selected(0))
+            replacement = highlighted_title(tv)
+            assert replacement is not None and replacement != original
+            await tv.keys("Return")
+            await tv.wait_for(lambda: core.last_active == "mpv")
+            movie = media.player
+            assert len(starts) == 5 and starts[-1] == ("00.MP4" if layout == "dock" else "01.mp4")
+            # Home terminates only the new foreground player.
             await core.handle("app.home", {}, True)
             movie.terminate.assert_called_once_with()
             movie.wait.assert_awaited_once()
             assert media.player is None and media.apps.process is browser
             assert media.spotify_pid == browser.pid and media.guard is None
-            assert moves == [True, False] * 4 and len(pauses) == 4
+            assert moves == [True, False] * 5 and len(pauses) == 5
             launch.assert_not_awaited()
             assert not commands and not browser.terminate.called
             control.assert_not_awaited()

@@ -716,9 +716,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   the isolated file rendering, checks the counter changes with a rescan
   and verifies the exact OK request before and after the change. A one-page
   short negative control failed the title comparison as expected.
-  Next: check similarly named files across rescans and selection recovery
-  after removal while a player covers the folder. Use disposable files
-  and simulated players only.
+  Separate disposable probes distinguished spaces and literal percent
+  encodings, a hash sign and case variants. In `--continuity`, the file
+  disappears (Classic) or changes extension case (Dock) while the simulated
+  player covers Home. Check the removal notice, no selected row and no
+  launch request on OK. Down selects a visibly different title; a fresh
+  OK starts only that file. Next: interrupt a pending launch with Back or
+  a watch replacement, then check recovery without replay.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
