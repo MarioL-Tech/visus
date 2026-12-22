@@ -21,13 +21,14 @@ async function offerScreen() {
   closePhoto.textContent = 'Cancel';
   sharing.showModal();
   try {
-    const { id, chunk } = await shareRequest(job, 'offer', { format: 'rgb24-deflate-960x540' });
+    const { id, chunk, repeatFrame } = await shareRequest(job, 'offer', { format: 'rgb24-deflate-960x540' });
     if (transfer !== job) {
       shareRequest(job, 'cancel', { id }).catch(() => {});
       return;
     }
     job.id = id;
     job.chunk = chunk;
+    job.repeatFrame = repeatFrame === true;
     while (transfer === job && !job.started) {
       await new Promise(resolve => setTimeout(resolve, 650));
       if (transfer !== job || job.started) return;
@@ -81,6 +82,7 @@ async function captureScreen(job) {
     canvas.height = 540;
     const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
     const rgb = new Uint8Array(960 * 540 * 3);
+    const repeat = new Blob([new Uint8Array([0])]);
     let offset = 0;
     while (transfer === job && sharing.open) {
       if (track.readyState !== 'live' || track.muted || !video.videoWidth || !video.videoHeight)
@@ -91,13 +93,21 @@ async function captureScreen(job) {
       ctx.fillRect(0, 0, 960, 540);
       ctx.drawImage(video, (960 - w) / 2, (540 - h) / 2, w, h);
       const rgba = ctx.getImageData(0, 0, 960, 540).data;
+      // The previous RGB buffer is still the last acknowledged frame:
+      // only one frame can be in flight. Compare before overwriting it.
+      let same = job.repeatFrame && offset > 0;
       for (let i = 0, j = 0; i < rgba.length; i += 4) {
+        if (same && (rgb[j] !== rgba[i] || rgb[j + 1] !== rgba[i + 1] || rgb[j + 2] !== rgba[i + 2]))
+          same = false;
         rgb[j++] = rgba[i];
         rgb[j++] = rgba[i + 1];
         rgb[j++] = rgba[i + 2];
       }
-      const compressed = new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'));
-      const frame = await new Response(compressed).blob();
+      let frame = repeat;
+      if (!same) {
+        const compressed = new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'));
+        frame = await new Response(compressed).blob();
+      }
       for (let i = 0; i < frame.size; i += job.chunk) {
         if (transfer !== job || !sharing.open) return;
         const block = frame.slice(i, i + job.chunk);

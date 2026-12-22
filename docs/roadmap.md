@@ -1159,6 +1159,15 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Still slides · loopback TLS.** A sender and receiver that both support
+repeat frames now keep the same displayed picture when all RGB pixels
+match. During 5.5 seconds after the initial red frame, the packaged
+fixture sent 21 additional payload bytes instead of 30,600 with the
+previous receiver. These counts exclude HTTP/TLS overhead and are not
+Wi-Fi measurements. Changing only an 8 × 8 corner updated the receiver;
+the following blue frame displayed correctly. The previous receiver
+also passed the full-picture fallback and interruption checks.
+
 **Screen interruption · local check.** The sender releases capture on
 the browser's offline event or after five seconds without a complete
 frame acknowledgment. The private TLS test blocked frame uploads and

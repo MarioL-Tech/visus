@@ -70,9 +70,25 @@ async def screen(tv):
             await tv.wait_for(lambda: core.photos.phase == "live")
             await tv.wait_for(lambda: colour("ff0000"))
             first = Path(core.photos.file.name)
+            # Keep one still slide past the five-second receiver timeout.
+            initial = core.photos.offset
+            start = asyncio.get_running_loop().time()
+            while asyncio.get_running_loop().time() - start < 5.5:
+                await asyncio.sleep(.1)
+                core.photos.expire()
+                assert core.photos.phase == "live", "Stationary screen expired"
+            extra = core.photos.offset - initial
+            print("Still slide: initial bytes", initial, "additional payload bytes", extra)
+            assert 0 < extra <= 32, "Static slide retransmitted or not acknowledged"
+            assert first.exists() and colour("ff0000")
+            (tv.root / "corner").touch()
+            await tv.wait_for(lambda: not first.exists())
+            pixels = Path(core.photos.file.name).read_bytes()
+            red, green, blue = pixels[-3:]
+            assert green > 240 and max(red, blue) < 15, "Missed a change at the lower right"
+            assert colour("ff0000"), "Unchanged slide centre should still be red"
             (tv.root / "blue").touch()
             await tv.wait_for(lambda: colour("0000ff"))
-            assert not first.exists()
             badge = subprocess.check_output(["grim", "-t", "ppm", "-g", "1500,27 400x75", "-"], env=tv.env)
             assert badge.count(bytes.fromhex("b02138")) > 2500, "Missing live sharing indicator"
             assert len(list(runtime.glob("visus-photo-*"))) == 1

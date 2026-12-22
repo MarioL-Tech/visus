@@ -115,7 +115,10 @@ class PhotoReceiver:
         self.sender = sender
         self.id = secrets.token_hex(12)
         self.publish("offered", 30)
-        return {"id": self.id, "chunk": CHUNK}
+        result = {"id": self.id, "chunk": CHUNK}
+        if self.screen:
+            result["repeatFrame"] = True
+        return result
 
     def approve(self, identifier):
         self.expire()
@@ -178,6 +181,15 @@ class PhotoReceiver:
         if self.decoder is None:
             if now < self.next_frame:
                 raise web.HTTPTooManyRequests()
+            # A zlib stream cannot start with zero. Only at a frame boundary
+            # can this entire one-byte chunk confirm the current live image.
+            if block == b"\x00":
+                if self.phase != "live" or self.file is None:
+                    raise web.HTTPConflict()
+                self.offset += 1
+                self.next_frame = now + .18
+                self.deadline = min(self.end, now + 5)
+                return {"phase": self.phase, "offset": self.offset}
             self.next_frame = now + .18
             self.decoder = zlib.decompressobj()
             self.frame = bytearray()

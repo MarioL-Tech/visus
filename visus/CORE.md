@@ -181,15 +181,23 @@ Local `screen.open` reserves the same exclusive receiver. The paired
 `/api/v1/screen/` routes use the same token, offer ID, approval and
 cancellation rules, with `{"format":"rgb24-deflate-960x540"}` as the
 only offer. A photo or video session cannot receive screen chunks.
-After approval, the sender has 30 seconds to start. Each frame is a
+After approval, the sender has 30 seconds to start. Each new picture is a
 separate zlib stream of exactly 960 × 540 RGB24 pixels, carried in
 ordered binary chunks of at most 96 KiB with `X-Visus-Screen` and
-`X-Visus-Offset` (cumulative compressed bytes across the session).
+`X-Visus-Offset` (cumulative payload bytes across the session).
+
+If the offer reply includes `repeatFrame: true`, the sender compares all
+RGB pixels against the last confirmed picture. When identical, it sends
+a single zero byte as the entire next chunk instead of another compressed
+picture. This is only valid between complete frames in a live session.
+The byte advances the offset and renews the stall deadline without
+replacing the picture or extending the 15-minute limit. Inside a zlib
+stream, zero bytes are always data. Older clients can send full frames.
 
 Core bounds the compressed input and decoded output and rejects extra
 data after each stream. Only complete frames replace the private PPM.
 Frame starts must be at least 180 ms apart. A partial frame or a live
-screen without a new frame expires after five seconds, subject to the
+screen without a new frame or repeat expires after five seconds, subject to the
 Core polling interval. The session ends after 15 minutes at most.
 Back, Home, sender cancellation and revocation also clear the receiver.
 There is no recording history, audio, input forwarding to the sender,

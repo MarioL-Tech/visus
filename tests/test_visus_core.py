@@ -167,6 +167,54 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(self.core.photos.snapshot())
                 self.assertEqual((await chunk(bytes(64))).status, 401 if end == "revoke" else 410)
 
+    async def test_screen_repeat_requires_complete_live_frame(self):
+        from photos import SCREEN_BYTES
+        receiver = self.core.photos
+        self.addCleanup(receiver.close)
+        receiver.open(screen=True)
+        offer = receiver.offer("pc", "test", {"format": "rgb24-deflate-960x540"})
+        self.assertTrue(offer["repeatFrame"])
+        identifier = offer["id"]
+        repeat = b"\x00"
+        with self.assertRaises(web.HTTPConflict):
+            receiver.append("pc", identifier, 0, repeat)
+        receiver.approve(identifier)
+        with self.assertRaises(web.HTTPConflict):
+            receiver.append("pc", identifier, 0, repeat)
+        picture = zlib.compress(bytes(SCREEN_BYTES))
+        receiver.append("pc", identifier, 0, picture)
+        first = receiver.file
+        offset = len(picture)
+        deadline = receiver.deadline
+        with self.assertRaises(web.HTTPTooManyRequests):
+            receiver.append("pc", identifier, offset, repeat)
+        receiver.next_frame = 0
+        with self.assertRaises(web.HTTPGone):
+            receiver.append("other", identifier, offset, repeat)
+        with self.assertRaises(web.HTTPConflict):
+            receiver.append("pc", identifier, offset - 1, repeat)
+        self.assertEqual(receiver.deadline, deadline)
+        receiver.end = deadline - 1
+        result = receiver.append("pc", identifier, offset, repeat)
+        self.assertEqual(result, {"phase": "live", "offset": offset + 1})
+        self.assertIs(receiver.file, first)
+        self.assertEqual(receiver.deadline, receiver.end)
+        receiver.next_frame = 0
+        with self.assertRaises(web.HTTPConflict):
+            receiver.append("pc", identifier, offset, repeat)
+        # A single zero inside a compressed stream is data, not a repeat.
+        index = picture.index(repeat, 2)
+        receiver.append("pc", identifier, offset + 1, picture[:index])
+        partial = receiver.deadline
+        receiver.append("pc", identifier, offset + 1 + index, repeat)
+        self.assertEqual(receiver.deadline, partial)
+        receiver.append("pc", identifier, offset + 2 + index, picture[index + 1:])
+        self.assertTrue(first.closed)
+        receiver.deadline = 0
+        with self.assertRaises(web.HTTPGone):
+            receiver.append("pc", identifier, receiver.offset, repeat)
+        self.assertIsNone(receiver.file)
+
     async def test_screen_receiver(self):
         from photos import CHUNK, SCREEN_BYTES
         self.pair.origin = "https://visus.test"

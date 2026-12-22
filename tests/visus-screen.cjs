@@ -14,8 +14,8 @@ async function run() {
   const win = new BrowserWindow({ show: false, width: 1100, height: 800,
     webPreferences: { session: s, sandbox: true, backgroundThrottling: false } });
   const js = code => win.webContents.executeJavaScript(code);
-  const until = async check => {
-    for (let i = 0; i < 140; i++) {
+  const until = async (check, attempts = 140) => {
+    for (let i = 0; i < attempts; i++) {
       if (await check()) return;
       await new Promise(resolve => setTimeout(resolve, 40));
     }
@@ -64,8 +64,15 @@ async function run() {
   await js("selectPhoto.click()");
   await until(() => js("requests === 2 && fixture.getVideoTracks()[0].readyState === 'live'"));
   fs.writeFileSync('capture', '');
-  await until(() => fs.existsSync('blue'));
+  await until(() => fs.existsSync('corner'), 230);
   // Keep drawing: a single change between 4 Hz canvas samples can be missed.
+  await js(`window.corner = setInterval(() => {
+    const ctx = surface.getContext('2d');
+    ctx.fillStyle = 'lime';
+    ctx.fillRect(952, 532, 8, 8);
+  }, 100)`);
+  await until(() => fs.existsSync('blue'));
+  await js("clearInterval(corner)");
   await js("setInterval(() => paint('blue'), 100)");
   await until(() => js("fixture.getVideoTracks()[0].readyState === 'ended'"));
   await until(() => js("!transfer && !stopping && !closePhoto.disabled"));
