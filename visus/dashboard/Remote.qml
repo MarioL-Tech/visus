@@ -13,6 +13,15 @@ FocusScope {
     property string notice: ""
     property var status: ({ origin: "", count: 0, remaining: 0 })
     required property bool coreOnline
+    // Never redisplay a pairing image after another app covers Home.
+    // A reply may still be in flight when the dashboard reappears.
+    readonly property bool covered: Window.visibility === Window.Hidden
+    onCoveredChanged: {
+        if (!covered) return
+        qr = ""
+        checking = false
+        if (client.imageRequest) client.discard = true
+    }
     onCoreOnlineChanged: {
         if (coreOnline) {
             request("status")
@@ -65,6 +74,7 @@ FocusScope {
     function request(action, data = {}) {
         if (!coreOnline || client.running) return
         client.discard = false
+        client.imageRequest = action === "pair" || action === "check"
         client.command = ["visusctl", "remote." + action, JSON.stringify(data)]
         client.running = true
     }
@@ -108,6 +118,7 @@ FocusScope {
     Process {
         id: client
         property bool discard: false
+        property bool imageRequest: false
         stdout: StdioCollector {
             onStreamFinished: {
                 if (client.discard || !view.coreOnline) return

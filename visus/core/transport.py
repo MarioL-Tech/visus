@@ -195,14 +195,23 @@ class Pairing:
             if not self.origin:
                 raise ValueError("Remote HTTPS not configured")
             url = self.issue() if action == "pair" else self.origin + "/connection-check"
-            proc = await asyncio.create_subprocess_exec(
-                "qrencode", "-t", "PNG", "-o", "-", "-s", "8",
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-            png, _ = await proc.communicate(url.encode())
-            if proc.returncode:
-                raise RuntimeError("QR unavailable")
-            return {"image": "data:image/png;base64," + base64.b64encode(png).decode(),
-                    "check": action == "check"}
+            issued = self.code if action == "pair" else None
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "qrencode", "-t", "PNG", "-o", "-", "-s", "8",
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+                png, _ = await proc.communicate(url.encode())
+                if proc.returncode or not png:
+                    raise RuntimeError("QR unavailable")
+                if issued and (self.code != issued or time.monotonic() >= self.expiry):
+                    raise RuntimeError("Pairing code no longer active")
+                image = "data:image/png;base64," + base64.b64encode(png).decode()
+            except BaseException:
+                # Cancellation also abandons this code, never a later request.
+                if issued and self.code == issued:
+                    self.code = ""
+                raise
+            return {"image": image, "check": action == "check"}
         if action == "revoke":
             save(self.path, {})
             self.devices.clear()

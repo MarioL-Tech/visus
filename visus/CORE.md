@@ -121,6 +121,11 @@ Stop at any certificate warning. Once HTTPS works, tap OK again and
 release. Wait for the pairing prompt, hold physical G20S OK for 2–6
 seconds and release within 15 seconds. Local F12 remains available.
 Scan the new pairing QR within 90 seconds.
+If another app covers Home, the dashboard clears the image and discards
+late image replies. Start with the connection check again. Hiding an image
+does not revoke a code already issued. If QR generation itself fails,
+Core clears that attempt without cancelling a newer code. Core also
+rejects images for expired, cancelled or replaced codes after encoding.
 POST /api/v1/pair exchanges the one-use fragment code in a JSON code field
 for a token. The browser remembers it; Core stores SHA-256 digests in
 ~/.config/visus/devices.json. Tokens persist until revoked. On the TV use

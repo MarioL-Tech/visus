@@ -6,8 +6,18 @@ from visus_wayland import DASHBOARD, run
 
 REPLIES = """
 case "$1" in
+    remote.pair)
+        if [ -f delay-image ]; then
+            touch encoding
+            while [ -f delay-image ]; do sleep .05; done
+            echo '{"check":false,"image":"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}'
+            touch returned
+            exit 0
+        fi ;;
     remote.status) echo '{"origin":"https://visus.invalid","count":1,"remaining":0}'; exit 0 ;;
-    remote.check) echo '{"check":true,"image":"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}'; exit 0 ;;
+    remote.check)
+        if [ -f returned ]; then touch rechecked; fi
+        echo '{"check":true,"image":"data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="}'; exit 0 ;;
 esac
 """
 
@@ -38,7 +48,16 @@ sys.exit(0 if visus_g20s.request("phone") else 1)
                        remoteEnabled=True, active="")
         await tv.event("navigate", page="settings")
         await tv.keys("Down", "Right", "Right", "Return")
+        # A late QR reply must not appear when the dashboard returns.
+        (root / "delay-image").touch()
+        await tv.keys("F12")
+        await tv.wait_for((root / "encoding").exists)
+        await tv.event("active", active="mpv")
+        await tv.event("active", active="")
+        (root / "delay-image").unlink()
+        await tv.wait_for((root / "returned").exists)
         await tv.keys("Return")
+        assert (root / "rechecked").exists(), "Late image displaced the fresh connection check"
         assert attempts.empty() and not tv.calls.read_text(), "HTTPS check issued a code or armed approval"
 
         async def arm():

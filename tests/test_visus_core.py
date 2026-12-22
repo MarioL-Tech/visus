@@ -47,6 +47,39 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         return runner
 
+    async def test_interrupted_pairing_image(self):
+        self.pair.origin = "https://visus.test"
+        for outcome in ("cancel", "replace", "expire", "failed", "empty", "interrupted", "fresh"):
+            with self.subTest(outcome=outcome), patch("transport.asyncio.create_subprocess_exec") as spawn:
+                proc = spawn.return_value
+                proc.returncode = int(outcome == "failed")
+
+                async def encode(_):
+                    if outcome == "cancel":
+                        await self.pair.local("cancel")
+                    elif outcome == "replace":
+                        self.pair.issue()
+                    elif outcome == "expire":
+                        self.pair.expiry = 0
+                    elif outcome == "interrupted":
+                        raise asyncio.CancelledError
+                    return (b"" if outcome == "empty" else b"png"), None
+
+                proc.communicate.side_effect = encode
+                if outcome == "fresh":
+                    image = await self.pair.local("pair")
+                    self.assertFalse(image["check"])
+                    self.assertTrue(image["image"].startswith("data:image/png;base64,"))
+                else:
+                    error = asyncio.CancelledError if outcome == "interrupted" else RuntimeError
+                    with self.assertRaises(error):
+                        await self.pair.local("pair")
+                if outcome in ("replace", "fresh"):
+                    self.assertTrue(self.pair.code)
+                    await self.pair.local("cancel")
+                self.assertFalse(self.pair.code)
+                self.assertFalse(self.pair.devices)
+
     async def test_connection_qr_has_no_pairing_authority(self):
         self.pair.origin = "https://visus.test"
         with self.assertRaises(web.HTTPForbidden):
