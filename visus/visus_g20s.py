@@ -170,11 +170,13 @@ def monitor(fd, channel):
         if channel in readable or fd not in readable:
             return False
         data = os.read(fd, EVENT.size * 64)
-        if not data:
+        if not data or len(data) % EVENT.size:
+            return False
+        # Reject the entire read on SYN_DROPPED, even if an otherwise
+        # valid release precedes the overflow marker in this batch.
+        if any(kind == 0 and code == 3 for _, _, kind, code, _ in EVENT.iter_unpack(data)):
             return False
         for sec, usec, kind, code, value in EVENT.iter_unpack(data):
-            if kind == 0 and code == 3:
-                return False
             if kind != EV_KEY or code != KEY_SELECT:
                 continue
             stamp = sec * 1_000_000 + usec

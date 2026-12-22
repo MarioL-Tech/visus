@@ -240,6 +240,9 @@ helper with a read-only device allowance for the udev link
 `/dev/visus-g20s-select`. No listener is exposed over the network.
 The receiver must match the USB ancestry, interface, identity and device
 permissions checked by `visus_g20s.py`. The client sends no request fields.
+All hold checks reject an incomplete input record or an overflow marker
+anywhere in the same read as the release. Start a fresh check after
+interrupted input; do not extend or reuse the previous hold.
 
 Selecting Sign in with Chrome starts a 15-second check when phone control
 is configured. A new press and release of physical OK lasting 2–6 seconds

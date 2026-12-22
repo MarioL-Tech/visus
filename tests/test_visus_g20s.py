@@ -120,7 +120,7 @@ class ReceiverTest(unittest.TestCase):
 
 
 class ApprovalTest(unittest.TestCase):
-    def simulate(self, events, disconnected=False):
+    def simulate(self, events, disconnected=False, release_sync=None):
         # Reconstruct the measured tap and hold. Times are relative to
         # readiness, in milliseconds. Use a private socket and fake evdev.
         import socket
@@ -138,7 +138,10 @@ class ApprovalTest(unittest.TestCase):
         def read(*_):
             ms, code, value, *extra = current
             sec, usec = divmod(100_000_000 + (ms - (extra[0] if extra else 0)) * 1000, 1000000)
-            return probe.EVENT.pack(sec, usec, 0 if code == 3 else 1, code, value)
+            data = probe.EVENT.pack(sec, usec, 0 if code == 3 else 1, code, value)
+            if value == 0 and release_sync is not None:
+                data += probe.EVENT.pack(sec, usec, 0, release_sync, 0)
+            return data
         with ExitStack() as stack:
             sender, receiver = socket.socketpair()
             stack.enter_context(sender)
@@ -149,6 +152,11 @@ class ApprovalTest(unittest.TestCase):
             result = probe.monitor(7, sender)
             self.assertEqual(receiver.recv(32), b"ready\n")
             return result
+
+    def test_release_batch_overflow(self):
+        events = [(1000, 353, 1), (3200, 353, 0)]
+        self.assertTrue(self.simulate(events, release_sync=0))  # SYN_REPORT
+        self.assertFalse(self.simulate(events, release_sync=3))  # SYN_DROPPED
 
     def test_measured_select_sequence(self):
         events = [(100, 353, 1), (268, 353, 0), (1000, 353, 1)]
