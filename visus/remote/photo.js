@@ -97,7 +97,76 @@ async function stopSharing(errorMessage = '') {
 }
 
 const photoInstructions = $('#share-instructions').textContent;
+let reviewedFile = null;
+const desktopFile = $('#desktop-file');
+const picker = $('#desktop-picker');
+const desktopStatus = $('#desktop-status');
+const desktopHint = desktopStatus.textContent;
+
+// Match the receiver's progressive MP4 prefix check, not a codec guarantee.
+async function fastStart(file) {
+  const view = new DataView(await file.slice(0, 96 * 1024).arrayBuffer());
+  for (let pos = 0; pos + 8 <= view.byteLength;) {
+    const length = view.getUint32(pos);
+    const kind = String.fromCharCode(...new Uint8Array(view.buffer, pos + 4, 4));
+    if (length < 8 || pos + length > file.size) return false;
+    if (!pos) {
+      if (kind !== 'ftyp' || length < 16) return false;
+    } else if (kind === 'moov') return length > 8;
+    else if (!['free', 'skip', 'wide'].includes(kind)) return false;
+    pos += length;
+  }
+  return false;
+}
+
+async function review(files) {
+  const owner = token;
+  if (!owner || sharing.open || desktopFile.disabled || transfer || stopping) return;
+  const file = files[0];
+  if (files.length !== 1) {
+    desktopStatus.textContent = 'Choose one file at a time.';
+    return;
+  }
+  desktopFile.disabled = true;
+  const video = file.type === 'video/mp4';
+  try {
+    if (video) {
+      if (file.size < 32 || file.size > 2 * 1024 ** 3 || !await fastStart(file)) {
+        desktopStatus.textContent = 'Choose a fast-start MP4 up to 2 GiB with the index at the beginning.';
+        return;
+      }
+    } else if (!['image/jpeg', 'image/png'].includes(file.type) || !file.size || file.size > 20 * 1024 ** 2) {
+      desktopStatus.textContent = 'Choose a JPEG or PNG up to 20 MiB, or a fast-start MP4 up to 2 GiB.';
+      return;
+    }
+    if (owner !== token || document.querySelector('dialog[open]') || transfer || stopping) return;
+    desktopStatus.textContent = desktopHint;
+    openSharing(video);
+    reviewedFile = file;
+    photoStatus.textContent = file.name + ' · ' + (file.size / 1048576).toFixed(2) + ' MiB. ' + photoStatus.textContent;
+    selectPhoto.textContent = video ? 'Send video' : 'Send photo';
+    closePhoto.focus();
+  } catch {
+    desktopStatus.textContent = 'Could not read the file. Choose a local file and try again.';
+  } finally {
+    desktopFile.disabled = false;
+  }
+}
+desktopFile.onclick = () => picker.click();
+picker.onchange = () => {
+  if (picker.files.length) review(picker.files);
+  picker.value = '';
+};
+for (const name of ['dragover', 'drop']) {
+  window.addEventListener(name, event => {
+    if (!event.dataTransfer.types.includes('Files')) return;
+    event.preventDefault(); // Dropping elsewhere must not navigate away from an active transfer.
+    if (name === 'drop' && desktopFile.contains(event.target) && desktopFile.offsetWidth)
+      review(event.dataTransfer.files);
+  });
+}
 function openSharing(video) {
+  reviewedFile = null;
   sharing.dataset.kind = video ? 'video' : 'photo';
   $('#photo-title').textContent = video ? 'Send a video' : 'Send a photo';
   $('#share-instructions').textContent = video
@@ -121,14 +190,26 @@ sharing.oncancel = event => {
 };
 sharing.onclose = () => {
   if (sharing.open) return;
+  reviewedFile = null;
+  photoStatus.textContent = '';
   // Pairing can be revoked while the dialog is open.
   transfer?.controller?.abort();
   transfer = stopping = null;
 };
-selectPhoto.onclick = () => stopping ? stopSharing() : fileInput.click();
-fileInput.onchange = async () => {
+selectPhoto.onclick = () => {
+  if (stopping) return stopSharing();
+  if (!reviewedFile) return fileInput.click();
+  const file = reviewedFile;
+  reviewedFile = null;
+  selectPhoto.textContent = sharing.dataset.kind === 'video' ? 'Choose video' : 'Choose photo';
+  sendFile(file);
+};
+fileInput.onchange = () => {
   const file = fileInput.files[0];
   fileInput.value = '';
+  sendFile(file);
+};
+async function sendFile(file) {
   if (!file || !sharing.open || !token || transfer || stopping) return;
   const video = sharing.dataset.kind === 'video';
   const job = transfer = { token, video };
@@ -195,4 +276,4 @@ fileInput.onchange = async () => {
     if (transfer !== job) return;
     await stopSharing(error.name === 'Error' ? error.message : 'Connection interrupted. Try again.');
   }
-};
+}

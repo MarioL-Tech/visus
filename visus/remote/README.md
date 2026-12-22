@@ -29,6 +29,23 @@ and idle. Hold arrows or volume steps to repeat. Menu opens the TV sidebar;
 Back dismisses it. Power requests require F12 at the TV. No microphone,
 third-party scripts or remote relay are required.
 
+## Send from a computer
+
+Open the TV's private HTTPS address in a trusted desktop browser. Verify
+the TV certificate first; do not click through warnings. Pair the PC
+separately: use the G20S steps above, then copy the new QR link with a
+trusted offline reader without opening it. Paste it into the pairing
+field within 90 seconds. Never use a public QR decoding site. Pairing
+grants full remote control, not just file transfer.
+
+At browser widths of 860 pixels or more, **Send to Visus** accepts one
+local file by drop or picker. Check the name and size, open **Receive
+photo** or **Receive video** on the TV, then click **Send** and approve
+on the TV. The name stays on the PC. The browser checks the MP4 index
+position locally before making an offer, not codec compatibility. Keep
+the tab open. Narrow windows still have **Apps → Send photo / Send video**.
+This sends a selected file, not a folder or live screen.
+
 ## Send one photo (prototype)
 
 1. On Visus, open **Apps → Receive photo**. This opens a 90-second window.

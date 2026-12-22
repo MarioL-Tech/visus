@@ -160,6 +160,7 @@ async function run() {
   await click('[data-panel=apps]');
   win.setContentSize(320, 568);
   await waitFor('innerWidth === 320');
+  assert(await js('!$("#desktop-file")?.offsetWidth'));
   await click('#send-photo');
   assert.deepEqual(await js(`(async () => {
     const canvas = document.createElement('canvas');
@@ -223,6 +224,52 @@ async function run() {
   assert.equal(videoBytes, 98314);
   await click('#photo-close');
   await waitFor('!sharing.open');
+  assert.deepEqual(calls.splice(0), [
+    ['/api/v1/video/offer', 'Bearer test-token', {bytes: 98314}],
+    ['/api/v1/video/status', 'Bearer test-token', {id: 'test-video'}],
+    ['/api/v1/video/cancel', 'Bearer test-token', {id: 'test-video'}]
+  ]);
+  win.setContentSize(1100, 850);
+  await waitFor('innerWidth === 1100 && $("#desktop-file")?.offsetWidth > 0');
+  assert(await js('$("#desktop").getBoundingClientRect().left > $("nav").getBoundingClientRect().right && document.documentElement.scrollWidth <= innerWidth'));
+  await js(`{
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(20)], 'local.png', {type:'image/png'}));
+    picker.files = data.files;
+    picker.dispatchEvent(new Event('change'));
+  }`);
+  await waitFor('sharing.open && selectPhoto.textContent === "Send photo" && document.activeElement === closePhoto');
+  await click('#photo-close');
+  await waitFor('!sharing.open && !reviewedFile');
+  const drop = (count, fast) => js(`{
+    const data = new DataTransfer();
+    const bytes = new Uint8Array(98314);
+    bytes.set([0,0,0,16,102,116,121,112]);
+    bytes.set([0,0,0,16,...(${fast} ? [109,111,111,118] : [109,100,97,116])],16);
+    for (let i=0; i<${count}; i++) data.items.add(new File([bytes], '<b>private</b>.mp4', {type:'video/mp4'}));
+    $('#desktop-file').dispatchEvent(new DragEvent('drop', {dataTransfer:data, bubbles:true, cancelable:true}));
+  }`);
+  await drop(2, true);
+  await waitFor('$("#desktop-status").textContent.includes("one file")');
+  await drop(1, false);
+  await waitFor('$("#desktop-status").textContent.includes("fast-start")');
+  assert(!await js('sharing.open'));
+  await drop(1, true);
+  await waitFor('sharing.open && selectPhoto.textContent === "Send video"');
+  assert(await js('photoStatus.textContent.includes("<b>private</b>") && !photoStatus.querySelector("b")'));
+  await click('#photo-close');
+  await waitFor('!sharing.open && !reviewedFile');
+  assert.deepEqual(calls.splice(0), []);
+  videoBytes = 0;
+  await drop(1, true);
+  await waitFor('sharing.open');
+  await click('#photo-select');
+  await waitFor('photoStatus.textContent.includes("Waiting for TV approval")');
+  assert.equal(videoBytes, 0);
+  await waitFor("closePhoto.textContent === 'Stop video'");
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  assert.equal(videoBytes, 98314);
   assert.deepEqual(calls.splice(0), [
     ['/api/v1/video/offer', 'Bearer test-token', {bytes: 98314}],
     ['/api/v1/video/status', 'Bearer test-token', {id: 'test-video'}],

@@ -1159,6 +1159,14 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Desktop file sending · local check.** The paired browser now has a
+wide-screen drop zone and picker with a local review step. Electron
+tests covered cancellation, wrong index placement, multiple files,
+waiting for approval, ordered MP4 slices and Stop. A separate generated
+H.264 clip (635,449 bytes) arrived byte-for-byte at the intercepted
+endpoint; the same clip with a trailing index was refused locally.
+Real PC pairing and PC-to-NUC playback remain unverified.
+
 **Phone → NUC · live check.** The owner confirmed the HTTPS connection
 check and G20S pairing on the home network. Core reported one paired
 device. The owner then confirmed that a selected photo displayed and

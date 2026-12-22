@@ -28,9 +28,9 @@
   <p role="status" id="status">Checking pairing…</p>
   <noscript>Enable JavaScript to control Visus.</noscript>
   <section id="pair" hidden>
-    <h2>Pair this phone</h2>
+    <h2>Pair this device</h2>
     <p>On Visus, open <strong>Settings → Phone remote → Pair phone</strong>. Press OK and scan the HTTPS check. Stop at any certificate warning. Tap OK again, wait for the TV prompt, hold G20S OK for two seconds and release. Scan the new pairing code.</p>
-    <p>Already installed? Paste a fresh pairing link within 90 seconds.</p>
+    <p>On a computer or installed app, paste a fresh pairing link from a trusted QR reader within 90 seconds. Keep it private.</p>
     <form id="pairing" autocomplete="off">
       <input id="code" type="password" aria-label="Pairing link" placeholder="Pairing link" required maxlength="2048">
       <button class="accent">Pair</button>
@@ -38,6 +38,12 @@
     <p>Pair only on a trusted device. This browser remembers your access until you forget or revoke it.</p>
   </section>
   <main hidden>
+    <section id="desktop" aria-label="Share from this computer">
+      <h2>Send to Visus</h2>
+      <button id="desktop-file">Drop a file here or click to browse</button>
+      <input id="desktop-picker" type="file" accept="image/jpeg,image/png,video/mp4" hidden>
+      <p id="desktop-status" role="status">JPEG, PNG or fast-start MP4 · Review before sending</p>
+    </section>
     <nav aria-label="Controls">
       <button data-panel="remote" aria-pressed="true">Remote</button>
       <button data-panel="touch" aria-pressed="false">Touch &amp; type</button>
