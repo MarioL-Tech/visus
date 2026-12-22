@@ -748,8 +748,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   Verify widget Stop cannot dismiss photo approval and dashboard media
   waits for phone power confirmation to clear. These are synthetic
   requests with no real sender, player, approval or power action.
-  Next: check how a delayed widget toggle behaves when the same player
-  changes playback state before the client sends the command.
+  When another controller pauses first, a delayed toggle can become a
+  Play command. Withdraw a pending toggle on a player state change.
+  The private MPRIS fixture covers both directions, a same-state title
+  change, explicit Stop and fresh input on Home and Now Playing. This
+  only covers commands that have not yet reached Core.
+  Next: check a toggle already waiting inside Core and compare explicit
+  play/pause intent with the existing targeted player command.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

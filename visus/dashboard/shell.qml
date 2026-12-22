@@ -205,7 +205,11 @@ ShellRoot {
         target: root.music
         function onTrackChanged() { root.sampleMusic() }
         function onPositionChanged() { root.sampleMusic() }
-        function onPlaybackStateChanged() { root.sampleMusic() }
+        function onPlaybackStateChanged() {
+            // A pending Pause becomes Play if another controller pauses first.
+            if (root.pendingMedia?.widgetCommand === "playpause") root.withdrawMedia()
+            root.sampleMusic()
+        }
     }
     onCanToggleMusicChanged: {
         if (!canToggleMusic && pendingMedia?.widgetCommand === "playpause") withdrawMedia()

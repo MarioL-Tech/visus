@@ -202,6 +202,17 @@ async def music(tv):
     print("Widget progress, restricted controls, fallback art, player changes, saver privacy/wake and reconnect passed")
 
 
+async def widget_key(tv, key, index):
+    await tv.keys(key)
+    x = 1228 + (28, 425, 519)[index]
+
+    def selected():
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", f"{x},201 4x4", "-"], env=tv.env)
+        return ppm[-3:] == bytes.fromhex("83f7d1")
+
+    await tv.wait_for(selected)
+
+
 async def delayed_widget(tv):
     root = tv.calls.parent
     bus, controls = await player(tv.env["DBUS_SESSION_BUS_ADDRESS"], 4242)
@@ -216,13 +227,21 @@ async def delayed_widget(tv):
             controls(True, "Track")
             await tv.event("navigate", page="home")
             skip = cause in ("ad", "back", "open")
+            await widget_key(tv, "Up", 0)
             if skip:
-                await tv.keys("Up", "Return", "Right")
+                await tv.keys("Return", "Right")
+                # The third Now Playing control really is focused before OK.
+                await tv.wait_for(lambda: subprocess.check_output(
+                    ["grim", "-t", "ppm", "-g", "1190,780 4x4", "-"], env=tv.env
+                )[-3:] == bytes.fromhex("83f7d1"))
             else:
-                await tv.keys("Up", "Right")
+                await widget_key(tv, "Right", 1)
             delay.touch()
             await tv.keys("Return")
-            await tv.wait_for(waiting.exists)
+            try:
+                await tv.wait_for(waiting.exists)
+            except AssertionError as error:
+                raise AssertionError(f"Dispatch-{layout}-{cause}") from error
             assert waiting.read_text().splitlines() == ["next" if skip else "playpause"]
             if cause == "repeat":
                 await tv.keys("Return", "Return")
@@ -275,11 +294,57 @@ async def delayed_widget(tv):
             if cause not in ("stop", "repeat"):
                 assert not tv.calls.read_text(), "Obsolete widget command dispatched"
                 await tv.event("navigate", page="home")
-                await tv.keys("Up", "Right", "Return")
+                await widget_key(tv, "Up", 0)
+                await widget_key(tv, "Right", 1)
+                await tv.keys("Return")
             command = "stop" if cause == "stop" else "playpause"
             await tv.expect("spotify.control", {"pid": 4242, "command": command})
             waiting.unlink()
     print("Widget duplicate OK, folder, sharing, replacement, reconnect, Stop priority and recovery passed")
+
+
+async def changed_playback(tv):
+    root = tv.calls.parent
+    bus, controls = await player(tv.env["DBUS_SESSION_BUS_ADDRESS"], 4242)
+    tv.stack.callback(bus.disconnect)
+    tv.start("wtype", "-s", "30000")
+    prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0)
+    await tv.event("snapshot", active="", spotifyPid=4242, preferences=prefs)
+    await tv.event("navigate", page="home")
+    delay, waiting, withdrawn = (root / name for name in ("delay", "waiting", "withdrawn"))
+
+    def positioned():
+        rail = subprocess.check_output(["grim", "-t", "ppm", "-g", "1333,262 282x4", "-"], env=tv.env)
+        return rail.count(bytes.fromhex("83f7d1")) > 240
+
+    await tv.wait_for(positioned)
+    await widget_key(tv, "Up", 0)
+    await widget_key(tv, "Right", 1)
+    for mode in ("pause", "metadata", "play", "stop"):
+        if mode == "play":
+            await tv.keys("Left", "Return")  # Now Playing
+        elif mode == "stop":
+            await tv.keys("Escape", "Right", "Right")
+        command = "stop" if mode == "stop" else "playpause"
+        delay.touch()
+        await tv.keys("Return")
+        await tv.wait_for(waiting.exists)
+        assert waiting.read_text().strip() == command
+        controls(True, f"Track {mode}", status="Playing" if mode == "play" else "Paused")
+        if mode in ("pause", "play"):
+            await tv.wait_for(withdrawn.exists)
+            withdrawn.unlink()
+            assert not tv.calls.read_text(), "Obsolete toggle dispatched"
+            delay.unlink()
+            await tv.keys("Return")
+        else:
+            # Let the same-status metadata change or the pause before Stop
+            # reach the dashboard while the old client is still pending.
+            await tv.event("heartbeat")
+            delay.unlink()
+        await tv.expect("spotify.control", {"pid": 4242, "command": command})
+        waiting.unlink()
+    print("Interrupted toggle, explicit Stop and unchanged status passed")
 
 
 DELAY = """
@@ -302,3 +367,4 @@ args = parser.parse_args()
 run(music)
 if not args.idle:
     run(delayed_widget, replies=DELAY)
+    run(changed_playback, replies=DELAY)
