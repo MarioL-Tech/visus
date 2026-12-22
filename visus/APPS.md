@@ -32,8 +32,8 @@ illustrations in `dashboard/scenes/` are packaged locally, not fetched
 from streaming providers. Film art is numbered in shelf order, starting
 at zero. Keep it aligned with the titles in `dashboard/AskAI.qml`.
 
-Only while the [local broker trial](OVERLAYS.md#actuarius-companion-trial)
-is listening, **Down → Ask Actuarius → OK** requests the selected mood.
+Only while the [one-use broker](OVERLAYS.md#actuarius-companion-trial)
+is connected, **Down → Ask Actuarius → OK** requests the selected mood.
 OK on the mood itself still opens offline films. Back withdraws a pending
 request and restores the mood. The owner has to allow the turn privately
 and then review any suggestions before sharing. Neither action can be

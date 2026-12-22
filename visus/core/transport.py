@@ -36,7 +36,7 @@ def device_id(key):
 
 
 class AssistantInvite:
-    """A single outstanding presentation request, never a paired remote."""
+    """One outstanding link OR presentation grant, never a paired remote."""
 
     def __init__(self, pairing):
         self.pairing = pairing
@@ -46,23 +46,27 @@ class AssistantInvite:
         self.key = ""
         self.deadline = 0
         self.target = None
+        self.link = False
 
-    def issue(self):
+    def issue(self, *, link=False):
         token = secrets.token_urlsafe(32)
+        self.link = link
         self.key = digest(token)
         self.deadline = time.monotonic() + 90
         self.target = (self.pairing.origin, self.pairing.generation)
+        if link:
+            return {"link": token, "expiresIn": 90, "origin": self.pairing.origin}
         return {"token": token, "expiresIn": 90, "origin": self.pairing.origin,
                 "audience": sorted(device_id(key) for key in self.pairing.devices)}
 
-    def check(self, key):
-        if (time.monotonic() >= self.deadline or not hmac.compare_digest(self.key, key)
+    def check(self, key, *, link=False):
+        if (link != self.link or time.monotonic() >= self.deadline or not hmac.compare_digest(self.key, key)
                 or self.target != (self.pairing.origin, self.pairing.generation)):
             raise web.HTTPUnauthorized()
 
 
 class FilmSession:
-    """One trusted Unix connection, one TV choice and at most one invitation."""
+    """One owner-local or invited connection, one mood and at most one row."""
 
     def __init__(self, core):
         self.core = core
@@ -96,12 +100,19 @@ class FilmSession:
         self.limit(210)  # owner decision, inference and review
         await self.ws.send_json({"mood": data["mood"]})
 
-    async def serve(self, request):
+    async def serve(self, request, *, linked=False):
         core = self.core
-        if (core.films or not core.pairing.origin
-                or core.assistant.deadline > time.monotonic()):
+        if core.films or not core.pairing.origin:
             raise web.HTTPConflict()
-        core.assistant.cancel()  # Discard an expired legacy invitation.
+        if linked:
+            core.assistant.check(request["key"], link=True)
+            if not self.ws.can_prepare(request).ok:
+                raise web.HTTPBadRequest()
+        elif core.assistant.deadline > time.monotonic():
+            raise web.HTTPConflict()
+        # Consume and reserve before the first await. A failed upgrade after
+        # this point requires a fresh link, never a replay.
+        core.assistant.cancel()
         core.films = self
         try:
             await self.ws.prepare(request)
@@ -231,7 +242,11 @@ def application(core, assets, local=False):
                 key = digest(auth[7:])
                 if not auth.startswith("Bearer "):
                     raise web.HTTPUnauthorized()
-                if request.match_info.handler is assistant_picks:
+                if request.match_info.handler is film_link:
+                    if not request.secure or "Origin" in request.headers or request.query_string:
+                        raise web.HTTPForbidden()
+                    core.assistant.check(key, link=True)
+                elif request.match_info.handler is assistant_picks:
                     core.assistant.check(key)
                 elif key not in pairing.devices:
                     raise web.HTTPUnauthorized()
@@ -263,6 +278,9 @@ def application(core, assets, local=False):
     async def film_broker(request):
         return await FilmSession(core).serve(request)
 
+    async def film_link(request):
+        return await FilmSession(core).serve(request, linked=True)
+
     async def assistant_picks(request):
         data = await body(request)
         # A grant can expire, be replaced or be used while reading the body.
@@ -272,6 +290,8 @@ def application(core, assets, local=False):
 
     async def pair(request):
         token = pairing.redeem((await body(request))["code"])
+        if core.films:
+            core.films.finish()
         return web.json_response({"token": token})
 
     async def share(request):
@@ -376,6 +396,7 @@ def application(core, assets, local=False):
         app.router.add_get("/connection-check", connection_check)
         app.router.add_post("/api/v1/pair", pair)
         app.router.add_post("/api/v1/assistant/picks", assistant_picks)
+        app.router.add_get("/api/v1/assistant/link", film_link, allow_head=False)
         app.router.add_post("/api/v1/{kind:photo|video|screen}/{operation:offer|status|cancel|chunk}", share)
         for asset in assets.iterdir():
             if asset.suffix not in {".js", ".css", ".html", ".png", ".svg", ".webmanifest", ".ico"}:

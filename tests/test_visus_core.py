@@ -299,6 +299,173 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await http("assistant.ask", {"id": expired, "mood": 0})).status, 409)
                 self.assertTrue(phone.empty())
 
+    async def test_film_link(self):
+        path = "/api/v1/assistant/link"
+        row = {"cards": [{"title": "Snow Moon", "reason": "A gentle mystery."}]}
+        with self.assertRaises(ValueError):
+            await self.core.handle("assistant.link", {}, True)
+        async with await self.tls_client() as client:
+            async def issue():
+                link = await self.core.handle("assistant.link", {}, True)
+                self.assertEqual(set(link), {"link", "origin", "expiresIn"})
+                self.assertEqual(link["origin"], self.pair.origin)
+                self.assertEqual(link["expiresIn"], 90)
+                return {"Authorization": "Bearer " + link["link"]}
+
+            self.pair.issue()
+            remote = {"Authorization": "Bearer " + self.pair.redeem(self.pair.code)}
+            action = {"action": "assistant.link"}
+            self.assertEqual((await client.post("/api/v1/action", headers=remote, json=action)).status, 403)
+            self.assertEqual((await client.get(path, headers=remote)).status, 401)
+            grant = await self.core.handle("assistant.invite", {}, True)
+            display = {"Authorization": "Bearer " + grant["token"]}
+            self.assertEqual((await client.get(path, headers=display)).status, 401)
+            stale = await issue()
+            headers = await issue()
+            self.assertEqual((await client.get(path, headers=stale)).status, 401)
+            self.assertEqual((await client.get("/api/v1/events", headers=headers)).status, 401)
+            self.assertEqual((await client.post("/api/v1/action", headers=headers,
+                                               json={"action": "remote.state"})).status, 401)
+            self.assertEqual((await client.post("/api/v1/assistant/picks", headers=headers, json=row)).status, 401)
+            self.assertEqual((await client.get(path, headers={**headers, "Origin": self.pair.origin})).status, 403)
+            self.assertEqual((await client.get(path + "?test=1", headers=headers)).status, 403)
+            self.assertEqual((await client.get(path, headers=headers)).status, 400)  # Not an upgrade
+            self.core.assistant.deadline = 0
+            self.assertEqual((await client.get(path, headers=headers)).status, 401)
+            headers = await issue()
+            await self.core.handle("assistant.cancel", {}, True)
+            self.assertEqual((await client.get(path, headers=headers)).status, 401)
+            headers = await issue()
+            self.pair.issue()
+            self.pair.redeem(self.pair.code)
+            self.assertEqual((await client.get(path, headers=headers)).status, 401)
+            headers = await issue()
+            queue = asyncio.Queue()
+            self.core.subscribers[queue] = True
+
+            async def connect():
+                try:
+                    return await client.ws_connect(path, headers=headers)
+                except aiohttp.WSServerHandshakeError as error:
+                    self.assertEqual(error.status, 401)
+                    return None
+
+            sockets = await asyncio.gather(connect(), connect())
+            broker, = [ws for ws in sockets if ws is not None]
+            self.addAsyncCleanup(broker.close)
+            offer = (await asyncio.wait_for(queue.get(), 2))["filmOffer"]
+            await self.core.handle("assistant.ask", {"id": offer, "mood": 0}, True)
+            self.assertEqual(await broker.receive_json(timeout=2), {"mood": 0})
+            await broker.send_str("invite")
+            grant = await broker.receive_json(timeout=2)
+            self.assertNotEqual(display["Authorization"], "Bearer " + grant["token"])
+            await self.core.handle("remote.revokeOne", {"id": grant["audience"][0]}, True)
+            self.assertIsNone(self.core.films)
+            self.assertFalse(self.core.assistant.key)
+            self.assertEqual((await client.get(path, headers=headers)).status, 401)
+
+    async def test_private_film_pipe(self):
+        runtime = self.root / "visus"
+        runtime.mkdir()
+        await web.UnixSite(await self.runner(True), str(runtime / "core.sock")).start()
+        client = [sys.executable, "-B", VISUS / "core/client.py", "assistant.link"]
+        check = [sys.executable, "-B", VISUS / "companion/check_link.py"]
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(self.root))
+        async with await self.tls_client():
+            with (self.root / "not-a-pipe").open("wb") as file:
+                proc = await asyncio.create_subprocess_exec(*client, stdout=file, stderr=-1, env=env)
+                await proc.communicate()
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(file.tell(), 0)
+                self.assertFalse(self.core.assistant.key)
+            queue = asyncio.Queue()
+            self.core.subscribers[queue] = True
+            read, write = os.pipe()
+            try:
+                sender = await asyncio.create_subprocess_exec(*client, stdout=write, stderr=-1, env=env)
+                receiver = await asyncio.create_subprocess_exec(*check, self.pair.origin, self.root / "cert",
+                    stdin=read, stdout=-1, stderr=-1, env=env)
+            finally:
+                os.close(write)
+                os.close(read)
+            try:
+                self.assertEqual(await asyncio.wait_for(sender.wait(), 3), 0)
+                offer = await asyncio.wait_for(queue.get(), 4)
+                await self.core.handle("assistant.ask", {"id": offer["filmOffer"], "mood": 3}, True)
+                output, error = await asyncio.wait_for(receiver.communicate(), 4)
+                self.assertEqual(receiver.returncode, 0, error)
+                self.assertIn(b"Connection verified", output)
+                self.assertNotIn(b"Take me away", output + error)
+                self.assertFalse(self.core.assistant.key or self.core.films or self.core.overlays.current)
+            finally:
+                for proc in (sender, receiver):
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
+
+    async def test_film_link_trust(self):
+        async with await self.tls_client():
+            cert = self.root / "cert"
+            tls = ssl.create_default_context(cafile=str(cert))
+            link = await self.core.handle("assistant.link", {}, True)
+            callback = AsyncMock()
+
+            async def attempt(origin, trust, ticket=link):
+                return await actuarius.listen_once(link=ticket, origin=origin, tls=trust,
+                    authorize=callback, turn=callback, review=callback)
+
+            public = "https://203.0.113.1:8789"
+            with self.assertRaises(ValueError):
+                actuarius.link_headers({**link, "origin": public}, public)
+            for origin in ("http://127.0.0.1:8789", "https://127.0.0.1:1"):
+                with self.assertRaises(ValueError):
+                    await attempt(origin, tls)
+            with self.assertRaises(ValueError):
+                await attempt(self.pair.origin, False)
+            with self.assertRaises(ValueError):
+                await attempt(self.pair.origin, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
+                              {**link, "link": "invalid"})
+            # The expected failed TLS negotiation also resets the server
+            # transport. Suppress only that asyncio debug diagnostic.
+            loop = asyncio.get_running_loop()
+            previous = loop.get_exception_handler()
+
+            def handshake_error(loop, context):
+                if (context.get("message") == "Error on transport creation for incoming connection"
+                        and isinstance(context.get("exception"), ConnectionResetError)):
+                    return
+                if previous:
+                    previous(loop, context)
+                else:
+                    loop.default_exception_handler(context)
+
+            loop.set_exception_handler(handshake_error)
+            self.addCleanup(loop.set_exception_handler, previous)
+            with self.assertRaises(ConnectionError):
+                await attempt(self.pair.origin, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+            self.assertTrue(self.core.assistant.key)
+            self.assertIsNone(self.core.films)
+
+            paths = []
+
+            async def redirect(request):
+                paths.append(request.path)
+                raise web.HTTPFound("/elsewhere")
+
+            app = web.Application()
+            app.router.add_get("/{path:.*}", redirect)
+            runner = web.AppRunner(app, access_log=None)
+            await runner.setup()
+            self.addAsyncCleanup(runner.cleanup)
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, self.root / "key")
+            await web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context).start()
+            origin = "https://127.0.0.1:" + str(runner.addresses[0][1])
+            with self.assertRaisesRegex(ValueError, "redirects"):
+                await attempt(origin, tls, {"origin": origin, "expiresIn": 90, "link": "X" * 43})
+            self.assertEqual(paths, ["/api/v1/assistant/link"])
+            callback.assert_not_awaited()
+
     async def test_film_request(self):
         sock = str(self.root / "core.sock")
         await web.UnixSite(await self.runner(True), sock).start()

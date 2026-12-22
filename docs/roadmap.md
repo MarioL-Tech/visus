@@ -1392,9 +1392,18 @@ provider → TLS → second card details → Back passed using simulated owner
 decisions. A separate Xvfb run exercised both private dialogs and refusal.
 No permanent service, LAN broker, live model, or NUC request test.
 
-- [ ] Bind both decisions to an authenticated Actuarius owner session and
-  design a dedicated authenticated connection between the NUC and trusted
-  computer. Do not forward the general Core socket, share Relay credentials
+**One-use private WSS link.** The TV can now issue a scoped broker ticket
+via its Unix socket. The optional computer-side check consumes the ticket
+from a private pipe without contacting a model or sharing a row. Packaged
+Core and a separate checker process passed on an isolated private IPv4
+address using both the generated LAN root and trusted server certificate.
+Packaged Ask AI → WSS → disposable Relay/Pi with simulated replies →
+review fixture → HTTPS → details and Back passed. Separate Xvfb checks
+covered the two owner dialogs. No live NUC connection or account used.
+
+- [ ] Bind both decisions to an authenticated Actuarius owner session.
+  Verify the private ticket handoff on the NUC and Omnis. Do not forward
+  the general Core socket, share Relay credentials
   with the TV or give the AI a phone token. Separate
   recommendation requests, presentation, user selection and launch permission.
 - [ ] Start catalog lookup with the external Jellyfin server, read-only and

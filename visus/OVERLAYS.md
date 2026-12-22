@@ -148,10 +148,28 @@ Apps → Ask AI still works offline. A separate **Ask Actuarius** action
 appears only for a connected one-shot broker. The dashboard never holds
 a Relay credential or calls a provider.
 
-The local trial runs a disposable TV and trusted computer together.
-`listen_once` connects to `/api/v1/assistant/films` on Core's same-user
-Unix socket, **not** its HTTPS listener. Only one broker or legacy invitation
-can be active. A private dashboard event advertises a fresh offer ID for
+The owner-local `visusctl assistant.link` issues a one-use ticket valid
+for 90 seconds. It requires the existing private HTTPS listener and a pipe
+for stdout. Deliver the entire JSON line directly to the trusted computer
+over an independently authenticated, confidential channel. Never paste
+it into chat, pass it in arguments, display it, log it or save it to disk.
+The bearer can receive one selected mood and then request a display grant
+including the audience labels. **Only give it to the trusted owner broker.**
+Core enforces scope but cannot verify that a person reviewed the text.
+
+On the computer, pass the ticket as `link=` to `listen_once`. Configure the
+private IPv4 HTTPS origin and certificate trust separately. The client
+uses `wss://<host>:8789/api/v1/assistant/link` and an Authorization bearer
+header. No redirects, browser origins, URL credentials or automatic reconnect.
+A link cannot submit cards or access phone APIs. Neither a presentation
+token nor a phone token can open this connection. The first valid upgrade
+consumes the link before I/O. Starting another pairing or removing a
+browser can invalidate a request. `visusctl assistant.cancel` revokes the
+outstanding ticket or closes the active broker. No link survives restart.
+
+The same-machine fixture can instead use `/api/v1/assistant/films` on the
+Unix socket. Only one broker, ticket or legacy invitation can be active.
+A private dashboard event advertises a fresh offer ID for
 90 seconds. The local `assistant.ask` action requires the ID and a mood
 index (0–3). Only the index goes to the broker; no room, history, account
 or arbitrary prompt comes from the TV. Even a paired remote can navigate
@@ -164,7 +182,24 @@ sends the literal `invite` once on the same connection to begin the
 the request and invalidates any unused grant. This cannot recall data
 already sent to a provider or retract displayed cards. Do not retry.
 Never forward the general Core socket or the Relay owner session between
-machines. A dedicated authenticated cross-machine link is not implemented.
+machines. Keep provider credentials and the decision UI on the private host.
+
+**Connection-only check.** With Python 3.11+ and aiohttp, the receiving
+end of the private pipe on the computer is:
+
+```sh
+python3 -B companion/check_link.py "$VISUS_ORIGIN" "$TRUSTED_PEM"
+```
+
+Run from the Visus module directory. The trusted sender must supply the
+ticket on stdin, not a file or terminal. Use an independently verified
+public TV certificate or dedicated LAN root in PEM format, never the TV
+private key. The check does not use or change browser trust. Select a mood
+and press Down → Ask Actuarius → OK. The checker declines immediately
+without printing the mood, making a model request or sending a card.
+The button disappears. A successful check is not an authenticated Relay
+login. There is no permanent TV-to-computer pairing or automated ticket
+delivery.
 
 The private owner host must supply three operations to `recommend`:
 

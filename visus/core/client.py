@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import socket
+import stat
 import sys
 
 
@@ -16,6 +17,9 @@ class Local(http.client.HTTPConnection):
 def main():
     client = Local("localhost")
     action = sys.argv[1]
+    if action == "assistant.link" and not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
+        sys.stderr.write("Pipe the one-use link directly to the trusted companion.\n")
+        return 1
     if action == "watch":
         client.request("GET", "/api/v1/watch")
         response = client.getresponse()

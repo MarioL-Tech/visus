@@ -316,7 +316,7 @@ class Core:
             else:
                 raise ValueError()
             return {}
-        if local and name in ("assistant.invite", "assistant.cancel"):
+        if local and name in ("assistant.invite", "assistant.link", "assistant.cancel"):
             if data:
                 raise ValueError("No parameters expected")
             if name == "assistant.cancel":
@@ -329,7 +329,7 @@ class Core:
                 raise web.HTTPConflict()
             if not self.pairing.origin:
                 raise ValueError("Requires the private HTTPS listener")
-            return self.assistant.issue()
+            return self.assistant.issue(link=name == "assistant.link")
         if not local and name == "app.launch" and ("original" in data or data.get("id") == "browser"):
             raise web.HTTPForbidden()
         if local and self.media.apps.signing_in and name in ("app.home", "handset.press", "handset.browser", "input.key"):
@@ -384,6 +384,8 @@ class Core:
             if action in ("pair", "revoke"):
                 self.photos.close()
             result = await self.pairing.local(action)
+            if self.films and name in ("remote.revokeOne", "remote.revoke"):
+                self.films.finish()
             return {**result, "configured": self.remote_enabled, "issue": self.remote_issue}
         if name == "status":
             return {"active": self.media.active, "homeAssistant": self.ha.connected,

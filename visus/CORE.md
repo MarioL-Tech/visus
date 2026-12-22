@@ -228,6 +228,7 @@ an action. Do not give an AI the TV account or a phone token. A trusted
 local integration can invite a single [assistant suggestion row](OVERLAYS.md#one-time-assistant-invitation)
 over the existing private HTTPS listener. There is no model, library access
 or automatic recommendation request. The optional
-[film request broker](OVERLAYS.md#actuarius-companion-trial) uses only
-the same-user Unix socket for mood selection and invitation issuance.
-It is not a phone API. No broker is configured by default.
+[film request broker](OVERLAYS.md#actuarius-companion-trial) can use a
+single-use WSS link over the same private listener. Only the same-user
+Unix socket can issue that link or submit the TV's mood selection.
+Phone pairing cannot open a broker. No broker starts by default.

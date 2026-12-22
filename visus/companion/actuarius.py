@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+import ipaddress
 import json
 import re
 import secrets
@@ -75,11 +76,16 @@ async def ask(mood, preference, turn):
     return suggestions(result["reply"])
 
 
+def check_target(origin, tls):
+    if (not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?", origin)
+            or not isinstance(tls, ssl.SSLContext) or not tls.check_hostname
+            or tls.verify_mode != ssl.CERT_REQUIRED):
+        raise ValueError("A verified, preconfigured Visus origin is required")
+
+
 async def recommend(mood, preference, *, turn, origin, tls, invitation, review):
     """One attempt. The authenticated owner reviews privately, never on the TV."""
-    if (not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?", origin)
-            or not tls.check_hostname or tls.verify_mode != ssl.CERT_REQUIRED):
-        raise ValueError("A verified, preconfigured Visus origin is required")
+    check_target(origin, tls)
     cards = await ask(mood, preference, turn)
     # The broker owns grant acquisition and scoped cleanup. The model never
     # sees the target, the invitation, the paired browser IDs or the decision.
@@ -106,19 +112,58 @@ async def recommend(mood, preference, *, turn, origin, tls, invitation, review):
         return "unknown"
 
 
-async def listen_once(socket, *, authorize, turn, origin, tls, review):
-    """Local trial only. Never forward the TV's general Unix socket to a PC.
+def link_headers(link, origin):
+    # Never use the supplied ticket to choose the destination or TLS trust.
+    address = ipaddress.IPv4Address(origin.removeprefix("https://").split(":")[0])
+    networks = ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "100.64.0.0/10")
+    if str(address) != "127.0.0.1" and not any(address in ipaddress.ip_network(net) for net in networks):
+        raise ValueError("Expected a private Visus address")
+    if (not isinstance(link, dict) or set(link) != {"link", "origin", "expiresIn"}
+            or link["origin"] != origin or link["expiresIn"] != 90
+            or not isinstance(link["link"], str) or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", link["link"])):
+        raise ValueError("Invalid Visus link or destination")
+    return {"Authorization": "Bearer " + link["link"]}
+
+
+async def refuse_redirect(*_):
+    # aiohttp ws_connect follows HTTP redirects unless stopped by a trace.
+    raise ValueError("Visus redirects are not allowed")
+
+
+async def listen_once(socket=None, *, link=None, authorize, turn, origin, tls, review):
+    """Use a private WSS link or a same-machine Unix fixture, never both.
 
     The private host must authorize the actual mood before any provider turn.
     TV selection alone is not consent: it could come from a paired remote.
     """
-    async with aiohttp.ClientSession(connector=aiohttp.UnixConnector(path=str(socket))) as client:
-        async with client.ws_connect("http://localhost/api/v1/assistant/films",
-                                     max_msg_size=16384) as ws:
+    check_target(origin, tls)
+    if (socket is None) == (link is None):
+        raise ValueError("Select exactly one broker transport")
+    trace = aiohttp.TraceConfig()
+    trace.on_request_redirect.append(refuse_redirect)
+    if socket is None:
+        url = "wss://" + origin.removeprefix("https://") + "/api/v1/assistant/link"
+        options = {"headers": link_headers(link, origin), "ssl": tls}
+        connector = None
+    else:
+        url = "http://localhost/api/v1/assistant/films"
+        options = {}
+        connector = aiohttp.UnixConnector(path=str(socket))
+    async with aiohttp.ClientSession(connector=connector, trace_configs=[trace]) as client:
+        try:
+            async with asyncio.timeout(5):
+                ws = await client.ws_connect(url, max_msg_size=16384, heartbeat=10, **options)
+        except (aiohttp.ClientError, TimeoutError):
+            # A handshake exception may retain Authorization in request_info.
+            raise ConnectionError("Visus connection failed; check trust and obtain a fresh link") from None
+        async with ws:
             first = await ws.receive()
             if first.type != aiohttp.WSMsgType.TEXT:
                 return "withdrawn"
-            index = first.json()["mood"]
+            selection = first.json(loads=lambda text: json.loads(text, object_pairs_hook=unique))
+            if not isinstance(selection, dict) or set(selection) != {"mood"}:
+                raise ValueError("Invalid TV selection")
+            index = selection["mood"]
             if type(index) is not int or index not in range(len(MOODS)):
                 raise ValueError("Invalid TV mood")
             mood = MOODS[index]

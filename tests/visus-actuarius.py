@@ -72,12 +72,13 @@ class Trial(tv.CoreTest):
                     return await owner_review(preview)
                 return True  # Simulated private owner only in this isolated test.
 
-            socket_path = str(self.root / "core.sock")
-            await tv.web.UnixSite(await self.runner(True), socket_path).start()
+            # Only the TV-side fixture touches Core's local control API.
+            # The companion receives a one-shot link, not a Unix socket.
+            link = await core.handle("assistant.link", {}, True)
             events = asyncio.Queue()
             core.subscribers[events] = True
             async with asyncio.TaskGroup() as group:
-                task = group.create_task(tv.actuarius.listen_once(socket_path, authorize=authorize,
+                task = group.create_task(tv.actuarius.listen_once(link=link, authorize=authorize,
                     turn=turn, origin=core.pairing.origin, tls=tls, review=review))
                 offer = await asyncio.wait_for(events.get(), 3)
                 await core.handle("assistant.ask", {"id": offer["filmOffer"], "mood": 1}, True)
@@ -97,6 +98,7 @@ class Trial(tv.CoreTest):
             if not desktop:
                 self.assertIn("gentle comedy", prompt)
             self.assertFalse(token in prompt or core.pairing.origin in prompt)
+            self.assertNotIn(link["link"], prompt)
             if desktop:
                 print("Accepted by the disposable receiver. No real TV contacted.")
 
