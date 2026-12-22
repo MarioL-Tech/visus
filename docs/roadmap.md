@@ -1409,6 +1409,11 @@ the checker declined, the offer cleared and Back twice returned Home.
 No provider, Relay account, cards or playback. This was a manual handoff,
 not an unattended pairing or a test of live recommendations.
 
+**Relay boundary · offline draft.** [Synthetic messages](../visus/companion/films.md)
+separate mood, readiness, audience binding, approved release and receipt.
+Only the cards object passes the TV API. Core caps a late review grant at
+the original selection deadline. This does not enroll a TV in Relay.
+
 - [ ] Bind both decisions to an authenticated Actuarius owner session.
   Do not forward the general Core socket, share Relay credentials
   with the TV or give the AI a phone token. Separate

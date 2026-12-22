@@ -288,8 +288,14 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     third = await offer()
                     await http("assistant.ask", {"id": third, "mood": 3})
                     self.assertEqual(await broker.receive_json(timeout=2), {"mood": 3})
+                    # Simulate a slow turn with only 20 seconds left.
+                    self.core.films.limit(20)
+                    cutoff = self.core.films.timer.when()
                     await broker.send_str("invite")
-                    await broker.receive_json(timeout=2)
+                    late = await broker.receive_json(timeout=2)
+                    self.assertTrue(0 < late["expiresIn"] <= 20)
+                    self.assertLessEqual(self.core.films.timer.when(), cutoff)
+                    self.assertLessEqual(self.core.assistant.deadline, cutoff)
                 self.assertEqual(await offer(), "")
                 self.assertFalse(self.core.assistant.key)
                 async with owner.ws_connect(path):
@@ -465,6 +471,51 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 await attempt(origin, tls, {"origin": origin, "expiresIn": 90, "link": "X" * 43})
             self.assertEqual(paths, ["/api/v1/assistant/link"])
             callback.assert_not_awaited()
+
+    async def test_film_examples(self):
+        # Check the proposed handoff against the real, narrower TV API.
+        # This is not a Relay implementation or an approval simulator.
+        path = VISUS / "companion/films.example.json"
+        frames = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=actuarius.unique)
+        request, ready, audience, release, receipt, cancel = frames
+        self.assertEqual([frame["type"] for frame in frames], [
+            "film.request", "film.ready", "film.audience", "film.release", "film.receipt", "film.cancel"])
+        self.assertEqual(actuarius.MOODS[request["mood"]], "Unwind")
+        for frame in frames:
+            self.assertEqual(frame["v"], "atrium.films.draft1")
+            for key in ("request_id", "target_id", "pairing_id"):
+                self.assertEqual(frame[key], request[key])
+        self.assertEqual(actuarius.browser_labels(audience["browsers"]), tuple(audience["browsers"]))
+        labels = [f"0000-0000-{i:04X}" for i in range(33)]
+        self.assertEqual(len(actuarius.browser_labels(labels[:32])), 32)
+        for bad in (labels, labels[:2][::-1], labels[:1] * 2, ["abcd-1234-0000"], [1], "0000-0000-0000"):
+            with self.assertRaises(ValueError):
+                actuarius.browser_labels(bad)
+        self.assertEqual(audience["audience_id"], release["audience_id"])
+        self.assertEqual(receipt["audience_id"], release["audience_id"])
+        self.assertEqual(receipt["delivery_id"], release["delivery_id"])
+        self.assertEqual(receipt["status"], "accepted")
+        row = {"cards": release["cards"]}
+        expected = actuarius.suggestions(json.dumps(row))
+        with self.assertRaises(ValueError):
+            actuarius.suggestions(json.dumps(release))
+
+        async with await self.tls_client() as client:
+            grant = await self.core.handle("assistant.invite", {}, True)
+            headers = {"Authorization": "Bearer " + grant["token"]}
+
+            async def submit(body):
+                async with client.post("/api/v1/assistant/picks", headers=headers, json=body) as reply:
+                    return reply.status
+
+            self.assertEqual(await submit(release), 400)
+            self.assertIsNone(self.core.overlays.current)
+            self.assertEqual(await submit(row), 204)
+            visible = self.core.overlays.current
+            self.assertEqual(tuple((c["text"], c["reason"]) for c in visible["components"]), expected)
+            for key in ("request_id", "target_id", "pairing_id", "audience_id", "delivery_id"):
+                self.assertNotIn(release[key], json.dumps(visible))
+            self.assertEqual(await submit(row), 401)
 
     async def test_film_request(self):
         sock = str(self.root / "core.sock")

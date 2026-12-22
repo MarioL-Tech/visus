@@ -1,0 +1,66 @@
+[
+  {
+    "v": "atrium.films.draft1",
+    "request_id": "films-00112233445566778899aabbccddeeff",
+    "target_id": "11223344556677889900aabbccddeeff",
+    "pairing_id": "aabbccddeeff00112233445566778899",
+    "type": "film.request",
+    "mood": 1
+  },
+  {
+    "v": "atrium.films.draft1",
+    "request_id": "films-00112233445566778899aabbccddeeff",
+    "target_id": "11223344556677889900aabbccddeeff",
+    "pairing_id": "aabbccddeeff00112233445566778899",
+    "type": "film.ready"
+  },
+  {
+    "v": "atrium.films.draft1",
+    "request_id": "films-00112233445566778899aabbccddeeff",
+    "target_id": "11223344556677889900aabbccddeeff",
+    "pairing_id": "aabbccddeeff00112233445566778899",
+    "type": "film.audience",
+    "audience_id": "abcdef0123456789abcdef0123456789",
+    "browsers": [
+      "00AA-11BB-22CC",
+      "AA00-BB11-CC22"
+    ]
+  },
+  {
+    "v": "atrium.films.draft1",
+    "request_id": "films-00112233445566778899aabbccddeeff",
+    "target_id": "11223344556677889900aabbccddeeff",
+    "pairing_id": "aabbccddeeff00112233445566778899",
+    "type": "film.release",
+    "audience_id": "abcdef0123456789abcdef0123456789",
+    "delivery_id": "abcdef1234567890",
+    "expires_at_ms": 1900000010000,
+    "cards": [
+      {
+        "title": "Snow Moon",
+        "reason": "A quiet comedy about a snowed-in observatory."
+      },
+      {
+        "title": "Café Orbit",
+        "reason": "Two old friends reopen a café on the Moon."
+      }
+    ]
+  },
+  {
+    "v": "atrium.films.draft1",
+    "request_id": "films-00112233445566778899aabbccddeeff",
+    "target_id": "11223344556677889900aabbccddeeff",
+    "pairing_id": "aabbccddeeff00112233445566778899",
+    "type": "film.receipt",
+    "audience_id": "abcdef0123456789abcdef0123456789",
+    "delivery_id": "abcdef1234567890",
+    "status": "accepted"
+  },
+  {
+    "v": "atrium.films.draft1",
+    "request_id": "films-00112233445566778899aabbccddeeff",
+    "target_id": "11223344556677889900aabbccddeeff",
+    "pairing_id": "aabbccddeeff00112233445566778899",
+    "type": "film.cancel"
+  }
+]

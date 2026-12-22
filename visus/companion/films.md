@@ -1,0 +1,58 @@
+# Film suggestions · proposed private adapter boundary
+
+[Examples](films.example.json) are fictional, one object per message.
+The first five form a success trace; the last is an alternative termination
+before release. Not an endpoint, a batch, an extension to display.card or
+a change to the TV wire format. No live provider or account is required.
+
+A = trusted Visus adapter on the private computer. R = Relay.
+Both must authenticate each other separately. Relay looks up the enrolled
+TV and current pairing from the authenticated connection, **not** from
+these IDs. The adapter binds that enrollment to independently verified
+TV TLS identity and one live WSS link. Enrollment is not implemented.
+Never send a phone token, WSS ticket, display bearer, owner session,
+approval, preference or chat text in these messages.
+
+| Direction | Type | Meaning |
+| --- | --- | --- |
+| A → R | film.request | One TV choice: 0 Make me laugh, 1 Unwind, 2 Keep me guessing, 3 Take me away. Not consent. |
+| R → A | film.ready | After private Ask once and one successful isolated turn. No result text yet. |
+| A → R | film.audience | After obtaining one fresh TV grant, snapshot the paired browser labels. Keep the bearer on A. |
+| R → A | film.release | Only after private Show once for the exact ordered cards, destination, audience and up to 30 seconds of shared display. |
+| A → R | film.receipt | One result for this delivery: accepted (Core 204), refused (400/401/409), unknown (possibly delivered). Never resend. |
+| Either | film.cancel | Stop before release. No reason, model status or owner decision disclosed. |
+
+Use the exact keys shown, strict UTF-8 JSON, no duplicate keys or unknown
+versions. Limit each object to 16 KiB. IDs are independent random lowercase
+hex values of the illustrated lengths (request has a films- prefix), never
+credentials. Match the entire request, target and pairing tuple throughout.
+Rotate pairing_id on re-enrollment; it is **not** the TV's in-memory browser
+counter. A creates a fresh audience_id per grant, bound to that grant and
+connection. Core invalidates the grant on audience change or restart.
+One request permits one audience snapshot, never a second attempt.
+Allow 0–32 sorted, unique uppercase hexadecimal labels (XXXX-XXXX-XXXX).
+Refuse ambiguous or oversized audiences, never truncate. The private
+preview must explain that bystanders and paired browsers may see the
+cards and that focus moves to them for up to 30 seconds. Even zero
+browsers means a shared TV.
+
+Relay owns both private decisions and an isolated turn without tools,
+memory or chat context. Keep all binding metadata out of the model.
+Validate 1–4 cards using the Visus title/reason constraints (120/200
+printable code points, nonempty, no surrounding whitespace). Relay freezes
+the exact values before preview; A validates again and sends only the
+cards object to Core. Nothing else crosses to the TV. No launch or URLs
+as actions. Use the existing Visus picks UI, not a passive display card.
+
+The synthetic release clock is 1900000000000 UTC ms. expires_at_ms is
+a **dispatch** cutoff, not the TV display lifetime. Require trusted time,
+integer milliseconds and 1–10000 ms remaining, capped by the active
+grant. Check again immediately before dispatch. No queue, recovery or
+retry. Core still enforces its own monotonic deadlines (210 s from
+selection, 90 s from grant). Allow at most 75 s for private review.
+Reject unexpected directions, out-of-order, duplicate or stale messages.
+On logout, revocation, disconnect, withdrawal or timeout invalidate
+pending work on both sides. If cancellation crosses release, discard
+the release before POST; if already posted, report the actual receipt
+or unknown. A lost receipt is unknown. Cancellation cannot recall a
+submitted turn, in-flight POST or displayed cards.

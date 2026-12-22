@@ -48,19 +48,24 @@ class AssistantInvite:
         self.target = None
         self.link = False
 
-    def issue(self, *, link=False):
+    def issue(self, *, link=False, until=None):
+        now = asyncio.get_running_loop().time()
+        seconds = 90 if until is None else min(90, int(until - now))
+        if seconds < 1:
+            return None
         token = secrets.token_urlsafe(32)
         self.link = link
         self.key = digest(token)
-        self.deadline = time.monotonic() + 90
+        self.deadline = now + seconds
         self.target = (self.pairing.origin, self.pairing.generation)
         if link:
             return {"link": token, "expiresIn": 90, "origin": self.pairing.origin}
-        return {"token": token, "expiresIn": 90, "origin": self.pairing.origin,
+        return {"token": token, "expiresIn": seconds, "origin": self.pairing.origin,
                 "audience": sorted(device_id(key) for key in self.pairing.devices)}
 
     def check(self, key, *, link=False):
-        if (link != self.link or time.monotonic() >= self.deadline or not hmac.compare_digest(self.key, key)
+        if (link != self.link or asyncio.get_running_loop().time() >= self.deadline
+                or not hmac.compare_digest(self.key, key)
                 or self.target != (self.pairing.origin, self.pairing.generation)):
             raise web.HTTPUnauthorized()
 
@@ -108,7 +113,7 @@ class FilmSession:
             core.assistant.check(request["key"], link=True)
             if not self.ws.can_prepare(request).ok:
                 raise web.HTTPBadRequest()
-        elif core.assistant.deadline > time.monotonic():
+        elif core.assistant.deadline > asyncio.get_running_loop().time():
             raise web.HTTPConflict()
         # Consume and reserve before the first await. A failed upgrade after
         # this point requires a fresh link, never a replay.
@@ -126,8 +131,13 @@ class FilmSession:
                 if (core.films is not self or not self.chosen or message.data != "invite"
                         or core.assistant.key or core.film_busy()):
                     break
-                self.limit(90)
-                await self.ws.send_json(core.assistant.issue())
+                # Never extend the selection deadline for a late invitation.
+                grant = core.assistant.issue(until=self.timer.when())
+                if not grant:
+                    break
+                self.timer.cancel()
+                self.timer = asyncio.get_running_loop().call_at(core.assistant.deadline, self.finish)
+                await self.ws.send_json(grant)
         finally:
             self.finish()
         return self.ws

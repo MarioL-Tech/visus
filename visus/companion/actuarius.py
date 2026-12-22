@@ -83,22 +83,39 @@ def check_target(origin, tls):
         raise ValueError("A verified, preconfigured Visus origin is required")
 
 
+def browser_labels(labels):
+    if (not isinstance(labels, list) or len(labels) > 32
+            or not all(isinstance(s, str) and re.fullmatch(r"[A-F0-9]{4}(?:-[A-F0-9]{4}){2}", s)
+                       for s in labels)
+            or labels != sorted(set(labels))):
+        raise ValueError("Invalid or ambiguous TV audience")
+    return tuple(labels)
+
+
 async def recommend(mood, preference, *, turn, origin, tls, invitation, review):
     """One attempt. The authenticated owner reviews privately, never on the TV."""
     check_target(origin, tls)
     cards = await ask(mood, preference, turn)
     # The broker owns grant acquisition and scoped cleanup. The model never
     # sees the target, the invitation, the paired browser IDs or the decision.
+    loop = asyncio.get_running_loop()
+    started = loop.time()
     async with invitation() as grant:
-        if grant["origin"] != origin or grant["expiresIn"] != 90:
+        seconds = grant["expiresIn"]
+        if grant["origin"] != origin or type(seconds) is not int or not 1 <= seconds <= 90:
             raise ValueError("Unexpected TV invitation")
-        preview = Preview(origin, tuple(grant["audience"]), cards)
-        async with asyncio.timeout(75):
+        preview = Preview(origin, browser_labels(grant["audience"]), cards)
+        deadline = started + seconds
+        if loop.time() >= deadline:
+            return "refused"
+        async with asyncio.timeout_at(min(deadline, loop.time() + 75)):
             if await review(preview) is not True:
                 return "declined"
         payload = {"cards": [{"title": title, "reason": reason} for title, reason in cards]}
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as client:
+                if loop.time() >= deadline:
+                    return "refused"
                 async with client.post(origin + "/api/v1/assistant/picks", ssl=tls, json=payload,
                                        headers={"Authorization": "Bearer " + grant["token"]},
                                        allow_redirects=False) as response:

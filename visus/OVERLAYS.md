@@ -142,6 +142,10 @@ details locally; selection is not sent back to the assistant.
 
 ### Actuarius companion trial
 
+The [proposed Relay handoff](companion/films.md) includes synthetic
+messages, not a live Relay endpoint. The adapter rejects ambiguous or
+oversized audiences (more than 32 labels) rather than hiding viewers.
+
 [`companion/actuarius.py`](companion/actuarius.py) runs on the trusted
 computer, not the TV. It is an integration library, not a deployed service.
 Apps → Ask AI still works offline. A separate **Ask Actuarius** action
@@ -177,7 +181,8 @@ to the button. The owner must separately authorize the mood before a turn.
 
 The broker has 210 seconds for the request. After a successful turn it
 sends the literal `invite` once on the same connection to begin the
-90-second review grant. Delivery still requires verified HTTPS. Back
+review grant (at most 90 seconds, capped by the remaining request time).
+Delivery still requires verified HTTPS. Back
 (`assistant.withdraw` with that ID), Home, timeout or disconnect ends
 the request and invalidates any unused grant. This cannot recall data
 already sent to a provider or retract displayed cards. Do not retry.
