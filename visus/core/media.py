@@ -343,7 +343,7 @@ class Media:
             raise
         self.title = file.name
 
-    async def control(self, command):
+    async def control(self, command, *, keys_blocked):
         if command == "stop":
             await self.home()
             return
@@ -367,10 +367,14 @@ class Media:
             # Never send synthetic keys to the dashboard or another player.
             await run("playerctl", "-p", f"chromium.instance{self.apps.process.pid}", *mpris)
         elif self.active:
+            target = self.control_target
             try:
                 exclude = ["--ignore-player", f"chromium.instance{self.held.process.pid}"] if self.held else []
                 await run("playerctl", *exclude, *mpris)
             except RuntimeError:
+                # The client may have exited while playerctl was running.
+                if target != self.control_target or keys_blocked():
+                    raise
                 await run("wtype", "-s", "65", "-k", fallback, "-s", "20")
         else:
             raise ValueError("No current player")

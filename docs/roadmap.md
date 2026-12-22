@@ -692,8 +692,14 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   and role under the media lock. Synthetic tests distinguish foreground
   Stop from Close Spotify and replace one movie with another while menu,
   remote and handset commands wait. No command should cross that switch.
-  Next: check the fallback key path when a foreground client exits while
-  its media command is still outstanding.
+  When MPRIS failed after a client exit or menu opening, Core still sent
+  a fallback key. It now rechecks the player and focused UI first. A mock
+  command probe in both copies allowed five transport keys on the original
+  client with or without a passive notice, and refused them after an exit,
+  replacement, menu, pairing prompt or power prompt. This does not establish
+  actual compositor focus or retract a key once dispatched.
+  Next: test whether Search keyboard from an old app menu can target a
+  replacement browser. Use only simulated clients.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

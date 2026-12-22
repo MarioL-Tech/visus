@@ -76,7 +76,11 @@ itself or remove the requirement for local approval.
   remembers which process and player role its transport controls describe.
   If that changes, a stale choice only dismisses the menu. A direct control
   waiting in Core during a switch fails instead of controlling the replacement.
-  This does not cover commands still in transit to Core. Local media.play
+  This does not cover commands still in transit to Core. If MPRIS fails,
+  Core checks the player again and skips the fallback key if a focused
+  overlay or pairing/power prompt intervened. This check is before key
+  dispatch; it cannot recall input or guarantee compositor focus.
+  Local media.play
   requires folder Videos or Music and a single supported filename, not a URL.
   For local videos only, mpv saves the start position under the private
   `$XDG_RUNTIME_DIR/visus/resume` directory. This is session state, not

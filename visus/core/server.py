@@ -91,6 +91,10 @@ class Core:
         now = time.monotonic()
         return self.power_deadline > now or (bool(self.pairing.code) and self.pairing.expiry > now)
 
+    def player_keys_blocked(self):
+        overlay = self.overlay("status", {})["overlay"]
+        return self.prompt_active() or bool(overlay and overlay["focus"])
+
     def film_busy(self):
         return (self.photos.phase or self.prompt_active() or self.browser_starting
                 or self.media.apps.full_browser or (self.films and self.media.active)
@@ -288,7 +292,7 @@ class Core:
                     hint = "YouTube: Pause · ↑ timeline · ← / → · OK"
                     self.notify("media", hint)
                     return {"active": "youtube", "seekHint": hint}
-                await self.media.control(data["command"])
+                await self.media.control(data["command"], keys_blocked=self.player_keys_blocked)
             elif action == "media.status":
                 return {"active": self.media.active, "title": self.media.title if self.media.active == "mpv" else ""}
             elif action.startswith("app."):

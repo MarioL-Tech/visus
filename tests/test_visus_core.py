@@ -1733,6 +1733,48 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.launch", {"id": "spotify"}, True)
             self.assertIsNotNone(self.core.media.apps.navigation)
 
+    async def test_only_live_player_gets_key_fallback(self):
+        media = self.core.media
+        for change in ("exit", "replacement", "unchanged"):
+            client = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+            media.apps.current = "jellyfin"
+            calls = []
+
+            async def missing_mpris(*args):
+                calls.append(args)
+                if args[0] == "playerctl":
+                    if change == "exit":
+                        client.returncode = 0
+                    elif change == "replacement":
+                        media.apps.process = Mock(pid=4243, returncode=None, wait=AsyncMock())
+                    raise RuntimeError("No media session")
+
+            with self.subTest(change=change), patch("media.run", side_effect=missing_mpris):
+                expected = [("playerctl", "play-pause")]
+                if change == "unchanged":
+                    await media.control("playpause", keys_blocked=self.core.player_keys_blocked)
+                    expected.append(("wtype", "-s", "65", "-k", "space", "-s", "20"))
+                else:
+                    with self.assertRaises(RuntimeError):
+                        await media.control("playpause", keys_blocked=self.core.player_keys_blocked)
+                self.assertEqual(calls, expected)
+
+    async def test_menu_opened_during_media_fallback(self):
+        media = self.core.media
+        media.apps.current = "jellyfin"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+
+        async def missing_mpris(*args):
+            if args[0] == "playerctl":
+                self.core.handset.menu()
+                raise RuntimeError("No media session")
+
+        with patch("media.run", side_effect=missing_mpris) as command:
+            with self.assertRaises(RuntimeError):
+                await self.core.handle("media.control", {"command": "forward"}, False)
+            command.assert_awaited_once_with("playerctl", "position", "10+")
+            self.assertTrue(self.core.overlay("status", {})["overlay"]["focus"])
+
     async def test_youtube_seek_uses_native_timeline(self):
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("media.run", new_callable=AsyncMock) as run:
