@@ -13,12 +13,12 @@ entity state but not the configured URL, including on the event stream.
 1. On the existing Home Assistant server, create a dedicated **non-admin** user. Review which devices, scripts and scenes that user can access. Scripts and scenes can trigger more consequential operations than their names suggest. Treat people with TV or paired remote access as trusted users of those controls.
 2. In that account’s profile, under **Security → Long-lived access tokens**, create a token for Visus. Keep it private. Do not paste it into a command line, issue, Git file, Nix expression or screenshot.
 3. On the TV, open **Smart Home → Home Assistant settings**. Enter the HTTPS origin (for example `https://ha.example.org:8123`) and the token. Select a field with Up/Down, then press OK for its TV keyboard. The token keyboard shows the character count. Each selected key is visible to anyone watching, so enter the token in private. Done returns to the form. Back discards address edits or clears the token. Physical typing is still available directly in the fields. Move down to **Save and connect** and confirm separately. Phone control requires the existing local approval for saving and forgetting. Check the hostname before saving. Saving replaces the previous configuration, even if the server is offline. The token must be entered again on every save.
-4. If the dashboard loses contact with Core, it discards the unsaved token and cancels any pending **Forget server** confirmation. Wait for reconnection and review the address before entering the token again.
+4. If the panel loses focus or the dashboard loses contact with Core, it discards the unsaved token and cancels any pending **Forget server** confirmation. When you return, review the address before entering the token again.
 5. Check for **Connected**. Left/Right changes rooms, including Favorites; Up/Down selects a device. Enter opens actions, including adding or removing a favorite. Enter applies the chosen action. Back closes the list; Home returns to the dashboard.
 
 HTTPS with a trusted certificate matching the hostname is required. Plain HTTP, redirects, URL credentials, paths and query strings are unsupported. A reverse proxy must pass `/api/websocket` upgrades and `/api/services/` requests. Do not disable certificate validation to work around an untrusted CA. A private endpoint is sufficient; this integration needs no inbound firewall opening.
 
-If Core disconnects, open device actions close. Wait for a fresh device
+If another app covers the panel or Core disconnects, open device actions close. Wait for a fresh device
 list, then select the action again. A refreshed list can reorder devices
 without changing the selection. A different server address, device name,
 room, availability or action list closes the menu instead. This checks

@@ -15,22 +15,30 @@ FocusScope {
     property bool rosterReady: false
     onCoreOnlineChanged: {
         if (!coreOnline) {
-            selectedId = ""
             rosterReady = false
             client.discard = true
         }
-        if (!coreOnline && editing && (token.length || keyboardField === 1)) {
+    }
+    // A phone can attach a virtual keyboard for just one arrow or OK.
+    // Close device menus when Home is hidden, not between those keys.
+    readonly property bool canShowActions: coreOnline && Window.visibility !== Window.Hidden
+    onCanShowActionsChanged: if (!canShowActions) selectedId = ""
+    property bool forgetting: false
+    readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
+    onInControlChanged: {
+        if (inControl) return
+        forgetting = false
+        if (editing && (token.length || keyboardField === 1)) {
             token.clear()
             if (keyboardField === 1) {
                 keyboardField = -1
-                focusField(1)
+                // Restore the field within this scope without taking
+                // keyboard focus away from the covering application.
+                token.focus = true
             }
-            notice = "Connection lost. Enter the token again."
+            notice = "Setup interrupted. Enter the token again."
         }
     }
-    property bool forgetting: false
-    readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
-    onInControlChanged: if (!inControl) forgetting = false
     property int field: 0
     property int room: 0
     property bool initialFocus: true

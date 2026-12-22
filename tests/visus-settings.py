@@ -86,6 +86,17 @@ async def settings(tv):
     await tv.keys("F12")
     assert not tv.calls.read_text(), "Token crossed a Core watch interruption"
     await tv.keys("Up")
+    # Leaving the TV surface interrupts both an active keyboard and a
+    # draft waiting for Save. Neither token may be reused on return.
+    for done in (False, True):
+        await tv.keys("Return", "Return")
+        if done:
+            await tv.keys("Down", "Down", "Down", "Right", "Right", "Right", "Return")
+        await tv.event("active", active="mpv")
+        await tv.event("active", active="")
+        await tv.keys("Down", "F12")
+        assert not tv.calls.read_text(), "Covered token was saved"
+        await tv.keys("Up")
     await tv.keys("Return", "Down", "Down", "Down", "Return")  # Shift
     await tv.keys("Up", "Up", "Up", *(["Return"] * 7))  # Distinct dummy for log checks.
     await reject_picks("masked-token")
@@ -182,6 +193,8 @@ async def settings(tv):
 
 async def rooms(tv):
     """Use only the private command stub, never an actual home automation server."""
+    # Each press attaches and detaches its own virtual keyboard, like
+    # phone input. This alone must not dismiss the device menu.
     root = tv.calls.parent
     lamp = dict(name="Lamp", entity_id="light.fixture", room="Office", favorite=True,
                 available=True, state="off", actions=["Toggle"])
@@ -213,6 +226,10 @@ async def rooms(tv):
     await publish([lamp], "replacement")
     await tv.keys("Return")
     assert not tv.calls.read_text(), "Replacement server inherited a device action"
+    await tv.event("active", active="mpv")
+    await tv.event("active", active="")
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Covered action was still armed"
     await tv.keys("Escape")  # Back to the same device row, not another action.
     await tv.keys("Return")
     await publish([plug, lamp], "replacement")  # Reordering alone preserves the target.
