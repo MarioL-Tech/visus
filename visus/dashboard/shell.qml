@@ -381,7 +381,11 @@ ShellRoot {
             }
         }
     }
-    Timer { id: wakeGuard; interval: 450 }
+    Timer {
+        id: wakeGuard
+        interval: 450
+        onTriggered: if (wireless.item) wireless.item.forceActiveFocus()
+    }
     IdleMonitor {
         enabled: Appearance.timeout > 0 && !root.activeApp
         timeout: Math.max(1, Appearance.timeout * 60)
@@ -934,7 +938,7 @@ ShellRoot {
             // actual click arrives. Shield the focused controls during wake.
             MouseArea {
                 anchors.fill: parent; z: 11
-                visible: wakeGuard.running && root.canSave
+                visible: wakeGuard.running
                 acceptedButtons: Qt.AllButtons
                 onPressed: root.wakeSaver()
                 onWheel: wheel => { wheel.accepted = true }
@@ -948,8 +952,11 @@ ShellRoot {
             Loader {
                 id: wireless
                 anchors.fill: parent
+                // A Smart Home shortcut can open this during wake.
+                // Keep burst keys on the guarded canvas until quiet.
+                enabled: !wakeGuard.running
                 onItemChanged: if (!item) root.withdrawFilm()
-                onLoaded: item.forceActiveFocus()
+                onLoaded: if (enabled) item.forceActiveFocus()
                 onStatusChanged: if (status === Loader.Error) root.message = "Cannot open this section"
                 Connections {
                     target: wireless.item

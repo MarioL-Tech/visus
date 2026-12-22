@@ -29,6 +29,35 @@ async def saver(tv):
         await tv.keys("Return")
         await tv.expect("app.launch", {"id": "youtube"})
 
+    # A local Smart Home shortcut can wake the TV while native keys
+    # from the same burst are still arriving. The settings loader owns
+    # focus before the canvas gets a chance to filter those keys.
+    async def wake_into_settings():
+        await start()
+        marker = tv.calls.parent / "smart-loaded"
+        marker.unlink(missing_ok=True)
+        opening = asyncio.create_task(tv.event("smart-home"))
+        await tv.wait_for(marker.exists)
+        burst = await asyncio.create_subprocess_exec(
+            "wtype", "-s", "60", *(["-k", "Escape", "-s", "95"] * 7), env=tv.env)
+        assert await burst.wait() == 0
+        await opening
+        await tv.wait_for(lambda: not clock())
+        await asyncio.sleep(.55)
+        assert not tv.calls.read_text(), "Wake burst sent a command"
+        await tv.keys("Return")  # Enter setup; not the Home tile underneath.
+        assert not tv.calls.read_text(), "Wake dismissed Smart Home"
+        ref = dict(id="setup", revision=1)
+        await tv.event("overlay", layers={"overlay": dict(ref, type="picks", position="center",
+                       focus=True, remainingMs=5000, components=[dict(kind="recommendation",
+                       id="card", text="Fixture")])})
+        await tv.expect("overlay.dismiss", ref)
+        await tv.event("overlay", layers={})
+        await tv.keys("Escape", "Escape", "Return")
+        await tv.expect("app.launch", {"id": "youtube"})
+
+    await wake_into_settings()
+
     await start()
     proc = await asyncio.create_subprocess_exec(
         "wtype", "-s", "90", *(["-k", "Return", "-s", "110"] * 8), env=tv.env)
@@ -138,8 +167,15 @@ async def saver(tv):
             await start()
             await command(*helper, "back")
             await awake()
+            await wake_into_settings()
     print("Non-default shortcut survived repeated OK and Back in Classic and Dock, motion off and on")
     assert "Binding loop" not in (tv.calls.parent / "log").read_text()
 
 
-run(saver)
+run(saver, """
+if [ "$1" = ha.status ]; then
+    echo '{"url":"","entities":[]}'
+    touch smart-loaded
+    exit 0
+fi
+""")

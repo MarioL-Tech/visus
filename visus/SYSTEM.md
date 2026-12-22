@@ -59,7 +59,9 @@ Core. This works independently of window focus. The IPC call only dismisses
 the saver or extends its guard. It grants no confirmation or other action.
 If the dashboard fails to answer, OK is dropped to prevent a delayed launch.
 Native key events, air mouse clicks, motion and idle resume share the guard.
-Allow 450 ms of quiet before using a fresh button.
+Allow 450 ms of quiet before using a fresh button. If a Smart Home shortcut
+opens setup during wake, its controls wait for the same quiet interval.
+Back then returns to the selected Home shortcut in Classic or Dock.
 
 A moving clock proves the dashboard is drawing. It does not prove that the
 receiver or compositor delivered input. On older builds the clock could
