@@ -14,8 +14,10 @@ FocusScope {
     property string notice: ""
     property string action: ""
     property int choice: 0
-    readonly property bool chromePrompt: coreOnline && localKeyRequired && visible && activeFocus &&
-        Window.active && dialog === "app" && canSignIn && choices[choice] === "signin" &&
+    readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
+    onInControlChanged: if (!inControl && dialog === "reset") choice = 0
+    readonly property bool chromePrompt: inControl && localKeyRequired &&
+        dialog === "app" && canSignIn && choices[choice] === "signin" &&
         !!selected?.installed && !request.running
     readonly property bool canSignIn: spotify || ["prime", "disney", "joyn"].includes(selected?.id)
     readonly property string signInTarget: chromePrompt ? selected.id : ""
@@ -97,7 +99,7 @@ FocusScope {
         } else notice = "Choose Videos or Music in Apps to browse local files."
     }
     function accept(localKey = false) {
-        if (!coreOnline) return
+        if (!coreOnline || (dialog === "reset" && !inControl)) return
         if (request.running) return
         if (chromePrompt && !localKey) {
             if (!approval.pending) {
@@ -196,6 +198,7 @@ FocusScope {
             const next = event.key === Qt.Key_Down || event.key === Qt.Key_Right
             const prev = event.key === Qt.Key_Up || event.key === Qt.Key_Left
             if (dialog && (prev || next)) {
+                if (dialog === "reset" && !inControl) return
                 if (approval.armed) stopApproval()
                 notice = ""
                 choice = Math.max(0, Math.min(choices.length - 1, choice + (next ? 1 : -1)))

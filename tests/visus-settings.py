@@ -1,5 +1,7 @@
 """Private dashboard and command stubs. Only dummy text enters these forms."""
 import asyncio
+import json
+import subprocess
 
 from visus_wayland import run
 
@@ -41,6 +43,16 @@ case "$1" in
         exit 0 ;;
 esac
 """
+
+
+async def wait_for_rooms(tv):
+    # Wait for the configured room selector, not merely the loader or
+    # the subprocess writing a status reply.
+    def focused():
+        border = subprocess.check_output(
+            ["grim", "-t", "ppm", "-g", "110,376 1650x8", "-"], env=tv.env)
+        return border.count(bytes.fromhex("83f7d1")) > 1000
+    await tv.wait_for(focused)
 
 
 async def settings(tv):
@@ -94,6 +106,7 @@ async def settings(tv):
     await tv.keys("Right")
     await tv.event("smart-home")
     # Configured: one Down from the room selector opens the first device.
+    await wait_for_rooms(tv)
     await tv.keys("Down", "Return")
     await asyncio.sleep(1.7)  # status refresh must not execute or reset actions
     assert not tv.calls.read_text()
@@ -104,6 +117,7 @@ async def settings(tv):
 
     await tv.event("snapshot", remoteEnabled=False, active="")
     await tv.event("smart-home")
+    await wait_for_rooms(tv)
     await tv.keys("Up", "Return", "Down", "Down", "Down")
     await tv.reconnect()
     await tv.keys("Return", "Return")
@@ -156,4 +170,82 @@ async def settings(tv):
     print("Configured Smart Home, Dock return, Settings memory, Power reset and HDMI Back passed")
 
 
+async def rooms(tv):
+    """Use only the private command stub, never an actual home automation server."""
+    root = tv.calls.parent
+    lamp = dict(name="Lamp", entity_id="light.fixture", room="Office", favorite=True,
+                available=True, state="off", actions=["Toggle"])
+    plug = dict(lamp, name="Plug", room="Hall", entity_id="switch.fixture", favorite=False)
+
+    async def publish(items, origin="rooms"):
+        snapshot = dict(url=f"https://{origin}.invalid", connected=True,
+                        message="Fixture", entities=items)
+        draft = root / "next"
+        draft.write_text(json.dumps(snapshot) + "\n")
+        draft.replace(root / "rooms")
+        await tv.wait_for(lambda: (root / "seen").exists() and
+                          (root / "seen").read_text() == (root / "rooms").read_text())
+        await asyncio.sleep(.2)
+
+    await tv.event("snapshot", preferences=dict(animations=False, wallpaper="solid", saver=0),
+                   active="", remoteEnabled=True)
+    initial = asyncio.create_task(publish([lamp]))
+    await tv.event("smart-home")
+    await initial
+    await wait_for_rooms(tv)
+    await tv.keys("Down", "Return")
+    await tv.reconnect()
+    (root / "seen").unlink()
+    await tv.event("snapshot", active="", remoteEnabled=True)
+    await publish([lamp])
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Core reconnect reused a device action"
+    await publish([lamp], "replacement")
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Replacement server inherited a device action"
+    await tv.keys("Escape")  # Back to the same device row, not another action.
+    await tv.keys("Return")
+    await publish([plug, lamp], "replacement")  # Reordering alone preserves the target.
+    await tv.keys("Return")
+    await tv.expect("ha.control", {"entity_id": lamp["entity_id"], "command": "Toggle"})
+
+    # Filter by Favorites. A room/name change with the same ID and
+    # identical verbs must not change what an outstanding OK means.
+    await tv.keys("Right", "Down", "Return")
+    moved = dict(lamp, name="New lamp", room="Studio")
+    await publish([plug, moved], "replacement")
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Room change left the old action armed"
+    await tv.keys("Escape")
+    await tv.keys("Return")
+    await publish([plug, dict(moved, available=False, actions=[])], "replacement")
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Unavailable device received an action"
+    await tv.keys("Escape")
+    await publish([plug, moved], "replacement")
+    await tv.keys("Return", "Down", "Return")
+    await tv.expect("ha.favorite", {"entity_id": lamp["entity_id"]})
+    print("Room guard, reorder, Favorites, unavailable entity and fresh selection passed")
+
+
+ROOM_REPLIES = """
+case "$1" in
+    ha.status)
+        if [ -f rooms ]; then
+            cp rooms seen
+            cat seen
+        else
+            echo '{"error":"Not ready"}'
+        fi
+        exit 0 ;;
+    ha.control|ha.favorite)
+        IFS= read -r line
+        echo "$1 $line" >> calls
+        cat rooms
+        exit 0 ;;
+esac
+"""
+
+
 run(settings, REPLIES)
+run(rooms, ROOM_REPLIES)

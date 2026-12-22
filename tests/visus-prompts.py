@@ -255,3 +255,39 @@ sys.exit(0 if visus_g20s.request() else 1)
 
 
 run(prompts, REPLIES)
+
+
+async def archive(tv):
+    # The disposable seat must retain focus between individual key presses.
+    tv.start("wtype", "-s", "60000")
+    await tv.event("snapshot", preferences=dict(animations=False, wallpaper="solid", saver=0),
+                   remoteEnabled=True, active="")
+    await tv.event("navigate", page="settings")
+    await tv.keys("Down", "Right", "Return")
+    await tv.wait_for(lambda: (tv.calls.parent / "loaded").exists())
+    await tv.keys("Down")
+    for watch in (True, False):
+        await tv.keys("Return", "Right", "Return", "Right")
+        if watch:
+            await tv.reconnect()
+            await tv.keys("Right")
+            await tv.event("snapshot", remoteEnabled=True, active="")
+        else:
+            await tv.event("active", active="mpv")
+            await tv.event("active", active="")
+        await tv.keys("F12")  # Cancel, not Archive.
+        assert not tv.calls.read_text(), "Archive choice survived interruption"
+    await tv.keys("Return", "Right", "Return", "Right", "Return")
+    assert not tv.calls.read_text(), "Remote OK archived a profile"
+    await tv.keys("F12")
+    await tv.expect("app.reset", {"id": "jellyfin", "confirm": True})
+    print("Interrupted profile reset, safe default and fresh local approval passed")
+
+
+run(archive, """
+if [ "$1" = app.status ]; then
+    echo '{"apps":[{"name":"Jellyfin","id":"jellyfin","installed":true,"profile":true}]}'
+    touch loaded
+    exit 0
+fi
+""")

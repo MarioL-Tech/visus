@@ -18,6 +18,12 @@ entity state but not the configured URL, including on the event stream.
 
 HTTPS with a trusted certificate matching the hostname is required. Plain HTTP, redirects, URL credentials, paths and query strings are unsupported. A reverse proxy must pass `/api/websocket` upgrades and `/api/services/` requests. Do not disable certificate validation to work around an untrusted CA. A private endpoint is sufficient; this integration needs no inbound firewall opening.
 
+If Core disconnects, open device actions close. Wait for a fresh device
+list, then select the action again. A refreshed list can reorder devices
+without changing the selection. A different server address, device name,
+room, availability or action list closes the menu instead. This checks
+what the TV last displayed, not the physical identity of a device.
+
 ## Security and API
 
 The TV form passes settings to `visusctl ha.configure` over stdin. Core must authorize configuration **only on its same-user Unix socket**, never over the paired remote API. The token lives in the `tv` user's `~/.config/visus/homeassistant.json` (atomic replacement, mode `0600`). It is not encrypted at rest; protect the TV account and backups. **Forget server** removes the local file and favorites; separately revoke the token on the server. Changing origins clears favorites.

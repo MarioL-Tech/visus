@@ -476,6 +476,10 @@ on the TV or point the fixture at a personal profile.
 - Each streaming website opens in Google Chrome kiosk/app mode with a separate persistent directory in `$XDG_DATA_HOME/visus/chrome/<id>`. This isolates cookies between clients, **not** the OS user. Everyone with the TV or its paired controls may access signed-in accounts. The Chrome sandbox stays enabled. Kiosk mode hides browser controls but is not a security boundary or URL filter; provider links and login pop-ups can open other content.
 - For a real logout, use the service's account menu or revoke the device at the provider. To start over locally, close the app with Home, choose its name in Applications, then **Fresh profile → Archive and reset**. This moves the previous profile into `visus-archives` beside its old directory. Jellyfin retains its server address and other profiles. Nothing is automatically purged; archives may contain active sessions and use disk space. Never export them or commit them. An administrator can restore a profile with Visus stopped by moving the current directory aside and renaming the matching archive to the original directory name. Do not start a second unmanaged instance against the same profile.
 
+If the TV loses focus or its connection to Core while **Archive and reset**
+is highlighted, the selection returns to **Cancel**. This does not undo
+a request already submitted.
+
 ## Remote navigation in web players
 
 Jellyfin Desktop uses Jellyfin Web's own TV navigation in the signed-in library. The Visus build checks the first `/web/` or `/web/index.html` load (including subpaths), sets the local layout preference to TV, and reloads at most once if needed to restore the native client integration or apply the layout. It disables Qt's compiled QML disk cache for this client only, not profile storage. `core/jellyfin-focus.js` highlights the selected card without intercepting keys. Only the bundled server picker uses the generic arrow handler; enter an address before moving down to Connect.

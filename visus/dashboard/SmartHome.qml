@@ -12,7 +12,13 @@ FocusScope {
     property int keyboardField: -1
     property bool localKeyRequired: false
     required property bool coreOnline
+    property bool rosterReady: false
     onCoreOnlineChanged: {
+        if (!coreOnline) {
+            selectedId = ""
+            rosterReady = false
+            client.discard = true
+        }
         if (!coreOnline && editing && (token.length || keyboardField === 1)) {
             token.clear()
             if (keyboardField === 1) {
@@ -37,6 +43,7 @@ FocusScope {
     function request(action, payload) {
         if (!coreOnline) return
         if (client.running) return
+        client.discard = false
         client.action = action
         client.payload = payload ?? null
         client.stdinEnabled = !!client.payload
@@ -44,6 +51,7 @@ FocusScope {
         client.running = true
     }
     function receive(line) {
+        if (client.discard || !coreOnline) return
         let reply
         try { reply = JSON.parse(line) } catch (_) { notice = "Invalid Core response"; return }
         if (reply.error || !Array.isArray(reply.entities)) {
@@ -52,8 +60,11 @@ FocusScope {
         }
         const previous = entries[list.currentIndex - 2]?.entity_id
         const oldRoom = rooms[room]
+        const oldDevice = device
+        const oldUrl = snapshot.url
         const oldActions = JSON.stringify(actions)
         snapshot = reply
+        rosterReady = true
         // Configured TVs start on room selection rather than credentials.
         // Later polls must not steal focus or open an action.
         if (initialFocus && reply.url && !editing) list.currentIndex = 1
@@ -63,12 +74,15 @@ FocusScope {
             const index = entries.findIndex(e => e.entity_id === previous)
             list.currentIndex = index < 0 ? 1 : index + 2
         }
-        if (selectedId && oldActions !== JSON.stringify(actions)) selectedId = ""
+        if (selectedId && (!device || oldUrl !== reply.url || oldDevice?.name !== device.name ||
+                oldDevice?.room !== device.room || oldDevice?.available !== device.available ||
+                oldActions !== JSON.stringify(actions))) selectedId = ""
         if (client.action === "configure") finishEditing()
         notice = client.action === "control" ? "Command accepted" : ""
     }
     Process {
         id: client
+        property bool discard: false
         property string action
         property var payload
         onStarted: {
@@ -85,7 +99,7 @@ FocusScope {
         }
     }
     Timer {
-        interval: 1500; running: !view.editing; repeat: true; triggeredOnStart: true
+        interval: 1500; running: view.coreOnline && !view.editing; repeat: true; triggeredOnStart: true
         onTriggered: view.request("status")
     }
     function focusField(index) {
@@ -107,6 +121,7 @@ FocusScope {
         list.currentIndex = 1
     }
     function choose(index) {
+        if (index >= 2 && !rosterReady) return
         initialFocus = false
         if (client.running && client.action !== "status") return
         notice = ""
