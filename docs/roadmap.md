@@ -710,8 +710,15 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   during reconnect reset the selection to the first row in both layouts.
   Track deliberate selections by file URL in the open folder. After a
   removal, require a fresh selection if other files remain. This is not
-  file identity verification. Next: check the empty-to-populated case
-  and selection after a rescan of a long, scrolled folder.
+  file identity verification. In private Classic and Dock sessions the
+  library fixture cycles three files through an empty folder, then moves
+  19 pages into 102 items. It compares the full highlighted title against
+  the isolated file rendering, checks the counter changes with a rescan
+  and verifies the exact OK request before and after the change. A one-page
+  short negative control failed the title comparison as expected.
+  Next: check similarly named files across rescans and selection recovery
+  after removal while a player covers the folder. Use disposable files
+  and simulated players only.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

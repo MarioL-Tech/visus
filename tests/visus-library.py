@@ -71,6 +71,77 @@ async def library(tv):
     print("Local library filters, live arrivals, page jumps and selection passed")
 
 
+def highlighted_title(tv):
+    # Both straight borders of one fully visible 98px row. Compare its
+    # actual rendered text with a single-file reference, not a tile color.
+    ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "180,410 800x538", "-"], env=tv.env)
+    pixels = ppm.split(b"\n", 3)[-1]
+    stride = 800 * 3
+    border = bytes.fromhex("83f7d1") * 800
+    edges = [i for i in range(538) if pixels[i * stride:(i + 1) * stride] == border]
+    if len(edges) != 6 or edges[-1] - edges[0] != 97:
+        return None
+    top = edges[0]
+    return pixels[(top + 12) * stride:(top + 86) * stride]
+
+
+async def deep_focus(tv):
+    folder = tv.calls.parent / "Videos"
+    folder.mkdir()
+
+    def counter():
+        return subprocess.check_output(["grim", "-t", "ppm", "-g", "1560,336 272x50", "-"], env=tv.env)
+
+    target = "095.mp4"
+    for layout in ("classic", "dock"):
+        await tv.event("snapshot", active="", spotifyPid=0, preferences=dict(
+            homeLayout=layout, animations=False, wallpaper="solid", saver=0, timeout=0))
+        await tv.event("navigate", page="home")
+        if layout == "dock":
+            await wait_for_dock(tv)
+            await tv.keys("Down")
+        await tv.keys("Return")
+        references = []
+        for name in ("000.mp4", "096.mp4", target):
+            await tv.keys("Return")
+            assert not tv.calls.read_text(), "Empty folder dispatched a file"
+            path = folder / name
+            path.touch()
+            await tv.wait_for(lambda: highlighted_title(tv) is not None)
+            references.append(highlighted_title(tv))
+            await tv.keys("Return")
+            await tv.expect("media.play", {"folder": "Videos", "file": name})
+            path.unlink()
+            await tv.wait_for(lambda: highlighted_title(tv) is None)
+        assert None not in references and len(set(references)) == 3, "The title probe cannot distinguish files"
+        for i in range(102):
+            (folder / f"{i:03}.mp4").touch()
+        await tv.wait_for(lambda: highlighted_title(tv) == references[0])
+        subprocess.run(["wtype", "-s", "140", *(["-k", "Right", "-s", "50"] * 19)],
+                       env=tv.env, check=True)
+        await tv.wait_for(lambda: highlighted_title(tv) == references[2])
+        await tv.keys("Return")
+        await tv.expect("media.play", {"folder": "Videos", "file": target})
+        incoming = folder / "001-extra.mp4"
+        before = counter()
+        incoming.touch()
+        await tv.wait_for(lambda: counter() != before and highlighted_title(tv) == references[2])
+        await tv.keys("Down")
+        await tv.wait_for(lambda: highlighted_title(tv) == references[1])
+        await tv.keys("Up")
+        await tv.wait_for(lambda: highlighted_title(tv) == references[2])
+        await tv.keys("Return")
+        await tv.expect("media.play", {"folder": "Videos", "file": target})
+        incoming.unlink()
+        await tv.wait_for(lambda: counter() == before and highlighted_title(tv) == references[2])
+        await tv.keys("Return")
+        await tv.expect("media.play", {"folder": "Videos", "file": target})
+        await tv.event("navigate", page="home")
+        for i in range(102):
+            (folder / f"{i:03}.mp4").unlink()
+    print("Classic and Dock repeated arrivals, rendered deep focus and exact OK passed")
+
+
 def selected_row(tv, index):
     # More than one Home tile: only a full-width three-pixel file border.
     ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
@@ -316,3 +387,4 @@ if sys.argv[1:] == ["--continuity"]:
 else:
     run(library)
     run(reconnect)
+    run(deep_focus)
