@@ -162,6 +162,13 @@ known. Left from the first poster enters a visible left navigation menu
 when Visus recognizes its links. Up/Down stays in that menu and Right
 returns to the poster. OK activates the site's focused link.
 
+If scrolling hides a D-pad-selected link, its outline disappears.
+OK first tries to reveal it without opening it. Release OK and press
+again to follow the visible link. A newly opened modal blocks activation
+of the old link behind it. If the site leaves focus on the poster,
+the next arrow enters the dialog without activating a choice. Hiding
+the dialog restores the opener unless the site moved focus elsewhere.
+
 **Netflix:** On a recognized profile picker, Left/Right moves between
 profiles rather than edit buttons. On supported sliding rows, move to
 the side arrow and press OK once to change pages. Visus highlights the

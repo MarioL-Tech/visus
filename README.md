@@ -16,6 +16,42 @@ See the [roadmap](docs/roadmap.md) for open tasks and device test criteria.
 - `visus/graphics.nix`: optional Intel acceleration packages.
 - `visus/phone.nix`: optional LAN-only phone access and runtime TLS setup.
 
+## Standalone tools (Linux)
+
+The existing flake packages two user commands for x86_64 Linux. Neither
+starts a service, creates a TV user, configures trust or opens a listener.
+The default package is the local client, **not** the NixOS TV seat.
+
+```sh
+nix build --no-link --print-out-paths .#visusctl .#visus-check-link
+nix run .#visusctl -- --help
+nix run .#visus-check-link -- --help
+nix flake check
+nix develop
+```
+
+The development shell includes Python, aiohttp and OpenSSL for the Core
+and link checks. Browser and compositor tests require additional tools.
+The flake check exercises both packaged commands together on a disposable
+Unix socket and loopback TLS receiver, not a physical TV.
+
+**Without Nix** the same source commands need no build step. Use Python
+3.11+; the client uses only the standard library. The checker also needs
+aiohttp (tested with 3.13.5) from your distribution or virtual environment.
+
+```sh
+python3 -B visus/core/client.py --help
+python3 -B visus/companion/check_link.py --help
+# Optional smoke test, also requires the openssl command:
+PYTHONPATH=tests python3 -B -m unittest test_visus_core.CoreTest.test_private_film_pipe
+```
+
+Run [visusctl](visus/CORE.md) as the user of an existing local Core
+session. The [connection checker](visus/OVERLAYS.md#actuarius-companion-trial)
+uses a one-use ticket from a private pipe and independently trusted TV
+certificate. Never put the ticket in a command line or file.
+These tools do not make the entire TV seat portable to other distributions.
+
 ## NixOS
 
 Use a **dedicated TV machine**. This configuration takes over greetd, logs

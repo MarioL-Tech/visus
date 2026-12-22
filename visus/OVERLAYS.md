@@ -93,7 +93,9 @@ requests another page, and Back returns to the row or dismisses the overlay.
 
 `type: "picks"` accepts one to four `recommendation` components and optionally
 one final `button`. Each recommendation may include a plain-text `reason`
-(200 characters) for the details view. Use `focus: true`, center position,
+(200 characters) for the details view. Card captions may be shortened;
+open details for the wrapped plain-text title, metadata and reason.
+Use `focus: true`, center position,
 and no meter. Selection emits the component ID; it never launches media.
 Replace the components via a revision-checked update to show another page.
 

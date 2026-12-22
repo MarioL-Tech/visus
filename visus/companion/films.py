@@ -35,6 +35,8 @@ async def run_once(channel, *, link, origin, tls, target_id, pairing_id, now_ms)
                 target_id=target_id, pairing_id=pairing_id)
     loop = asyncio.get_running_loop()
     sending = False
+    pending = None
+    finishing = False
 
     def active():
         return not closed.done() and channel.current(target_id, pairing_id, origin) is True
@@ -42,24 +44,47 @@ async def run_once(channel, *, link, origin, tls, target_id, pairing_id, now_ms)
     def encode(kind, **fields):
         return json.dumps({**base, "type": kind, **fields}).encode()
 
+    class Withdrawn(Exception):
+        pass
+
+    async def exchange(message, validate):
+        nonlocal pending
+        pending = validate
+        try:
+            raw = await channel.exchange(message)
+        except EOFError as error:
+            # Only a clean boundary EOF on the Relay channel is withdrawal.
+            # IncompleteReadError is also an EOFError, but is not clean.
+            if type(error) is EOFError and channel.current(target_id, pairing_id, origin) is False:
+                raise Withdrawn from None
+            raise
+        finally:
+            pending = None
+        return validate(raw)
+
+    def ready(raw):
+        return frame(raw, base, "film.ready", set())
+
     async def finish(kind, **fields):
         # Best effort only. Never replay a delivery to recover a lost receipt.
         if active():
             try:
                 async with asyncio.timeout(1):
                     await channel.send(encode(kind, **fields))
-            except OSError:
+            except (OSError, EOFError, ValueError):
+                # A terminal notification cannot undo delivery or replace
+                # the original failure that triggered cancellation.
                 pass
 
     async def request(index, invitation, dispatch):
-        nonlocal sending
+        nonlocal sending, finishing
         cancel = True
         try:
             if not active():
                 return "withdrawn"
             async with asyncio.timeout(125):
-                raw = await channel.exchange(encode("film.request", mood=index))
-            if frame(raw, base, "film.ready", set()) is None:
+                response = await exchange(encode("film.request", mood=index), ready)
+            if response is None:
                 cancel = False
                 return "declined"
             if not active():
@@ -74,20 +99,29 @@ async def run_once(channel, *, link, origin, tls, target_id, pairing_id, now_ms)
                 audience = secrets.token_hex(16)
                 deadline = start + min(seconds, 75)
                 review.reschedule(deadline)
-                raw = await channel.exchange(encode("film.audience", audience_id=audience, browsers=labels))
-                release = frame(raw, base, "film.release", {"audience_id", "delivery_id", "expires_at_ms", "cards"})
-                if release is None:
+
+                def release(raw):
+                    fields = {"audience_id", "delivery_id", "expires_at_ms", "cards"}
+                    row = frame(raw, base, "film.release", fields)
+                    if row is None:
+                        return None
+                    expiry = row["expires_at_ms"]
+                    now = now_ms()
+                    if (row["audience_id"] != audience or not identifier(row["delivery_id"], 16)
+                            or type(expiry) is not int or type(now) is not int
+                            or not 1 <= expiry - now <= 10000):
+                        raise ValueError("Invalid film release")
+                    cutoff = min(deadline, loop.time() + (expiry - now) / 1000)
+                    cards = actuarius.suggestions(json.dumps({"cards": row["cards"]}, ensure_ascii=False))
+                    return row["delivery_id"], cards, now, expiry, cutoff
+
+                response = await exchange(encode("film.audience", audience_id=audience, browsers=labels), release)
+                if response is None:
                     cancel = False
                     return "declined"
-                delivery = release["delivery_id"]
-                expiry = release["expires_at_ms"]
-                now = now_ms()
-                if (release["audience_id"] != audience or not identifier(delivery, 16)
-                        or type(expiry) is not int or type(now) is not int
-                        or not 1 <= expiry - now <= 10000):
-                    raise ValueError("Invalid film release")
-                cutoff = min(deadline, loop.time() + (expiry - now) / 1000)
-                cards = actuarius.suggestions(json.dumps({"cards": release["cards"]}, ensure_ascii=False))
+                if not active() and channel.closed_reply() is not None:
+                    return "withdrawn"
+                delivery, cards, now, expiry, cutoff = response
 
                 def can_dispatch():
                     nonlocal sending
@@ -103,22 +137,42 @@ async def run_once(channel, *, link, origin, tls, target_id, pairing_id, now_ms)
                 status = await actuarius._post_cards(origin, tls, grant, cards, can_dispatch)
                 await finish("film.receipt", audience_id=audience, delivery_id=delivery, status=status)
                 return status
+        except Withdrawn:
+            cancel = False
+            return "withdrawn"
         finally:
+            finishing = True
             if cancel:
                 await finish("film.cancel")
 
-    closed = asyncio.create_task(channel.wait_closed())
-    broker = None
-    try:
+    async def connect():
         if not active():
             return "withdrawn"
-        broker = asyncio.create_task(actuarius._broker(None, link, origin, tls, request))
+        return await actuarius._broker(None, link, origin, tls, request)
+
+    closed = asyncio.create_task(channel.wait_closed())
+    broker = asyncio.create_task(connect())
+    try:
         await asyncio.wait((closed, broker), return_when=asyncio.FIRST_COMPLETED)
-        if broker.done() or sending:
+        if sending:
+            # The POST is committed. A lost receipt cannot change its result.
             return await broker
+        if closed.done():
+            # A protocol or transport failure is not a clean withdrawal,
+            # even if both tasks finished before the loop resumed.
+            closed.result()
+        if broker.done() or finishing:
+            # The request is settled; the TV socket may still be closing.
+            return await broker
+        if pending is not None:
+            # Clean EOF can beat exchange() even after a complete frame.
+            # Validate it synchronously, but never proceed to another stage.
+            raw = channel.closed_reply()
+            if raw is not None and pending(raw) is None:
+                return "declined"
         return "withdrawn"
     finally:
-        tasks = [closed] if broker is None else [closed, broker]
+        tasks = [closed, broker]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

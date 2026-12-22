@@ -1173,6 +1173,15 @@ previews; OK resumed at the new position (38.014 s, then 39.023 s).
 The phone's media.control request returned the hint when invoked through
 the local API. This did not test a paired phone or physical receiver.
 
+**Clipped links.** The offline Electron fixture reproduced OK activating a
+hidden selection after a horizontal scroll. For Netflix, Prime, Disney+
+and Joyn it now checks that the ring disappears, OK reveals without opening,
+held OK stays inert, the next press opens once, and a new modal blocks
+background activation. The first arrow enters the modal without ranking
+buttons against the background link. Hiding it restores the opener even
+when Chromium keeps focus on its hidden child for one layout pass.
+Both copies passed with synthetic provider pages.
+
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
   focus after the on-screen keyboard. Add offline fixtures for regressions.
@@ -1365,6 +1374,13 @@ the third card, then the fourth mood. Exiting restored Ask AI in Apps
 and Settings on the Dock. No playback or external assistant was involved.
 Frame pacing, power use and sofa readability remain unmeasured.
 
+**External Picks text.** The 120-character test title was clipped even
+in details. The external detail panel now grows to fit wrapped plain
+text. [The isolated rendering test](../tests/visus-picks-text.py)
+checks 120/100/200-character title, metadata and reason fields, including
+literal markup, at 100%, 90% and 80%. The offline illustrated layout
+remains separate. These checks cover the fixture font, not every script.
+
 - [ ] Connect opaque artwork IDs to a trusted poster source, never model-supplied
   paths or URLs. Test the illustrated fallback, long text and empty results.
   Verify focus return over real players on the NUC.
@@ -1418,8 +1434,18 @@ the original selection deadline. This does not enroll a TV in Relay.
 one request through the real WSS broker and HTTPS receiver. Packaged
 Dock → Unwind → synthetic release → second card → Back passed in an
 isolated compositor. Fixtures cover refusal, lost receipt, stale audience,
-logout, TV withdrawal and expiry. There is no Relay-side enrollment or
-authenticated film transport yet. Do not substitute demo credentials.
+logout, TV withdrawal and expiry. Do not substitute demo credentials.
+
+**FC1 · joint offline fixture.** [The joint test](../tests/visus-films.py)
+uses Relay's disposable socketpair enrollment and private test session
+with Core's loopback WSS and HTTPS endpoints. Logout, revocation or TV
+Back at either approval sent no cards. Back also invalidated late owner
+decisions. Both approvals delivered the exact fictional row once and
+Relay received the matching receipt. A separate 66-case socketpair
+check exercised both stages and all three completion orders: clean EOF,
+truncation, invalid lengths, duplicate replies, cancel, bad JSON, wrong
+target, valid reply followed by EOF and transport failure. Zero POSTs.
+This tests neither a production enrollment nor a live provider.
 
 - [ ] Bind both decisions to an authenticated Actuarius owner session.
   Do not forward the general Core socket, share Relay credentials
@@ -1455,6 +1481,15 @@ disconnect released focus. No live assistant or hardware was involved.
 
 ## 6. Hardware, integration and release checks
 
+**Standalone Linux tools.** The [existing flake](../flake.nix) keeps
+the three NixOS module outputs and opt-in LAN factory. From a clean
+allowlisted source copy, offline x86_64-linux package builds, flake check
+and the default development shell passed with cached nixpkgs 8f0500b.
+The packaged client and checker completed a disposable local ticket
+handoff and refused file output. The same Python source test passed
+without a Nix invocation; no separate non-Nix distribution was tested.
+This is not a full NUC system build.
+
 - [ ] Verify [phone pairing](../visus/CORE.md) over home Wi-Fi on Android
   and iPhone, including certificate trust, installed PWA storage, expiry,
   revocation and reconnection. Keep host-specific TLS and firewall rules
@@ -1470,6 +1505,11 @@ disconnect released focus. No live assistant or hardware was involved.
   selected pairing loses access, its event stream disconnects and
   other transfers survive. Access is still full remote control while
   paired, not a configurable set of per-device permissions.
+- [x] [Browser regression](../visus/remote/test.cjs): an interrupted
+  touchpad tap used to click on release. In both copies, isolated Chromium
+  discarded releases after offline and blur events and taps begun offline,
+  then sent one fresh click. HTTPS and connectivity were simulated. This
+  cannot retract input already sent to Core.
 - [ ] Run [Remote test](../visus/SYSTEM.md#using-the-settings) with the
   G20S Pro on the NUC. Basic navigation works per Mario. Verify that
   motion no longer moves focus in D-pad mode, then test OK, repeat, Back

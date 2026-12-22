@@ -39,6 +39,10 @@ async def check(origin, certificate):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print("Usage: visus-check-link HTTPS_ORIGIN TRUSTED_CERTIFICATE_PEM < private-pipe\n"
+              "Read a one-use ticket from a pipe. Check one TV mood without sending cards.")
+        sys.exit(0)
     if len(sys.argv) != 3:
         sys.exit("Usage: check_link.py HTTPS_ORIGIN TRUSTED_CERTIFICATE_PEM < private-pipe")
     try:

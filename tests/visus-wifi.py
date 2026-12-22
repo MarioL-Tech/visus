@@ -6,7 +6,9 @@ from visus_wayland import DASHBOARD, run
 
 
 async def wifi(tv):
-    for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml"):
+    (tv.root / "light").mkdir()
+    for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml",
+                 "SettingsBackdrop.qml", "light/network.jpg"):
         shutil.copyfile(DASHBOARD / name, tv.root / name)
     # Keep the actual editor, its key handlers and join logic. No live
     # adapter, system bus or NetworkManager command is available to it.

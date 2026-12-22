@@ -94,6 +94,8 @@ async function run() {
   await expect('remote.state');
   await win.loadURL(origin + '/');
   await expect('remote.state');
+  // Loopback-only Chromium reports offline even though HTTPS is intercepted.
+  await js("Object.defineProperty(navigator, 'onLine', {value: true, configurable: true}); true");
   await waitFor('$("#active").textContent === "Joyn" && $("#level").value === 63');
   assert(await js('!$("#device-id").hidden && $("#device-id").textContent.endsWith("AF12-BC34-5678")'));
   if (process.env.VISUS_PREVIEW) {
@@ -148,6 +150,26 @@ async function run() {
   mouse('mouseDown'); mouse('mouseMove', 10); mouse('mouseUp', 10);
   await waitFor('!drag && !busy');
   await expect('input.pointer', { dx: 30, dy: 0 });
+  mouse('mouseDown'); mouse('mouseUp');
+  await expect('input.pointer', { click: true });
+  await js("window.padUps = 0; pad.addEventListener('pointerup', () => padUps++)");
+  for (const interruption of ['offline', 'blur']) {
+    const before = await js('padUps');
+    mouse('mouseDown');
+    await waitFor('Boolean(drag)');
+    await js(`window.dispatchEvent(new Event('${interruption}'))`);
+    mouse('mouseUp');
+    await waitFor('padUps > ' + before + ' && !drag && !busy');
+    assert.deepEqual(calls, [], interruption + ' left a stale touchpad click');
+  }
+  await js("Object.defineProperty(navigator, 'onLine', {value: false}); true");
+  await js("pad.addEventListener('pointerdown', () => window.offlineDown = true, {once:true})");
+  mouse('mouseDown');
+  await waitFor('window.offlineDown');
+  await js("Object.defineProperty(navigator, 'onLine', {value: true}); true");
+  mouse('mouseUp');
+  await waitFor('padUps === 3 && !drag && !busy');
+  assert.deepEqual(calls, [], 'An offline gesture survived reconnect');
   mouse('mouseDown'); mouse('mouseUp');
   await expect('input.pointer', { click: true });
   await click('#power'); await click('#cancel');

@@ -15,6 +15,14 @@ class Local(http.client.HTTPConnection):
 
 
 def main():
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        print("Usage: visusctl ACTION [JSON] | visusctl watch\n"
+              "Uses the current user's local Visus Core socket. See CORE.md.",
+              file=sys.stdout if len(sys.argv) > 1 else sys.stderr)
+        return 0 if len(sys.argv) > 1 else 2
+    if not os.path.isabs(os.environ.get("XDG_RUNTIME_DIR", "")):
+        sys.stderr.write("Run visusctl in the Visus session with an absolute XDG_RUNTIME_DIR.\n")
+        return 1
     client = Local("localhost")
     action = sys.argv[1]
     if action == "assistant.link" and not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):

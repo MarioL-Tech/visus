@@ -7,6 +7,7 @@ let pairing = false;
 let revision = 0;
 let checking = false;
 let hold;
+let drag;
 
 function message(text, error = false) {
   $('#status').textContent = text;
@@ -28,7 +29,7 @@ function showControls() {
 
 function forget() {
   token = null;
-  stopHold();
+  cancelGestures();
   pending.length = 0;
   showControls();
   try { localStorage.removeItem(storageKey); }
@@ -175,7 +176,7 @@ async function sendActions() {
     const reply = await post('action', { action, data }, bearer);
     if (token !== bearer) continue;
     if (!reply) {
-      stopHold();
+      cancelGestures();
       pending.length = 0;
       break;
     }
@@ -189,7 +190,7 @@ async function sendActions() {
 }
 
 function panel(id) {
-  stopHold();
+  cancelGestures();
   for (const button of document.querySelectorAll('[data-panel]')) {
     const selected = id === button.dataset.panel;
     button.setAttribute('aria-pressed', String(selected));
@@ -253,24 +254,26 @@ for (const button of document.querySelectorAll('#remote button:not(.accent), [da
   button.onclick = event => { if (event.detail) event.stopPropagation(); };
   button.oncontextmenu = event => event.preventDefault();
 }
-window.addEventListener('blur', stopHold);
+function cancelGestures() {
+  stopHold();
+  drag = null;
+}
+window.addEventListener('blur', cancelGestures);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    stopHold();
+    cancelGestures();
     pending.length = 0;
-    drag = null;
   } else refresh();
 });
 window.addEventListener('online', refresh);
 window.addEventListener('offline', () => {
-  stopHold();
+  cancelGestures();
   pending.length = 0;
   if (token) message('Offline · controls need a connection', true);
 });
 const pad = $('#pad');
-let drag;
 pad.onpointerdown = event => {
-  if (!event.isPrimary || event.button !== 0) return;
+  if (!token || pairing || !navigator.onLine || !event.isPrimary || event.button !== 0) return;
   pad.setPointerCapture(event.pointerId);
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
 };
@@ -288,7 +291,9 @@ pad.onpointerup = event => {
   if (!drag.moved) action('input.pointer', { click: true });
   drag = null;
 };
-pad.onlostpointercapture = event => { if (event.pointerId === drag?.id) drag = null; };
+pad.onpointercancel = pad.onlostpointercapture = event => {
+  if (event.pointerId === drag?.id) drag = null;
+};
 pad.onclick = event => { if (!event.detail) action('input.pointer', { click: true }); };
 
 function start() {

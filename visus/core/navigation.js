@@ -32,6 +32,12 @@
             return;
         }
         const poster = streaming && target.matches(posterSelector) ? tile(target) : target;
+        // The fixed ring is not clipped by the provider's scrollport.
+        // Hide it, but keep the selection so OK can reveal it safely.
+        if (streaming && target.matches("a[href]") && (!available(target) || !hit(target, bounds(target)))) {
+            ring.remove();
+            return;
+        }
         // Unentitled can mean sign-in, trial or a separate payment.
         // Never infer that an unmarked title is included.
         if (prime) ring.style.outlineColor = poster.matches('[data-card-entitlement="Unentitled"]')
@@ -61,7 +67,12 @@
             if (dialog.isConnected && dialog.matches(dialogs) && available(dialog)) return;
             observer.disconnect();
             requestAnimationFrame(() => {
-                if (document.activeElement !== document.body || !opener.isConnected || !available(opener)) return;
+                // Chromium can keep focus on a newly hidden child until
+                // the next layout. A visible replacement always wins.
+                const active = document.activeElement;
+                if (active !== document.body && !(dialog.contains(active) && !available(active))) return;
+                const modal = modalOpen();
+                if ((modal && !modal.contains(opener)) || !opener.isConnected || !available(opener)) return;
                 opener.focus({preventScroll: true});
                 if (document.activeElement === opener) {
                     target = opener;
@@ -447,6 +458,20 @@
         // Leave its native focus trap in charge, not the catalog below.
         if (joyn && current?.matches("cmp-banner")) return;
         if (streaming) {
+            // After a wheel scroll or layout change, Enter would follow the
+            // hidden link. Reveal it first and require a fresh press.
+            if (key === "Enter" && current === target && current?.matches("a[href]") &&
+                    !document.fullscreenElement && !playerActive()) {
+                const modal = modalOpen();
+                if (!modal?.contains(current) &&
+                        (modal || event.repeat || !available(current) || !hit(current, bounds(current)))) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    if (!modal && !event.repeat && available(current))
+                        selectCard(current, current === selected ? column : undefined);
+                    return;
+                }
+            }
             // A held Back can repeat while the provider rebuilds the shelf.
             if (restoreTimer && key === "Escape" && event.repeat && current === document.body &&
                     !modalOpen() && !document.fullscreenElement && !playerActive()) {
@@ -507,6 +532,9 @@
         const candidates = [];
         const modal = current.closest(dialogs) || modalOpen();
         const root = modal || document.fullscreenElement || document;
+        // Some providers show a modal without moving keyboard focus.
+        // Don't rank its buttons relative to the old background poster.
+        if (streaming && modal && !modal.contains(current)) origin = null;
         // The isolated Spotify adapter owns its rows and sidebar. The
         // geometric fallback remains available for consent and forms.
         if (!modal && !document.fullscreenElement && window.visusMusicMove?.(current, key, tvStep)) {

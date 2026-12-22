@@ -72,9 +72,22 @@ The test channel implements:
 - `wait_closed()`: wake on disconnect, revocation, session loss or
   cancellation, including while waiting for TV input. Invalidate
   `current` first. The adapter closes the TV broker on early termination.
+  Return normally on clean EOF. Preserve the first failure on both
+  `wait_closed` and `exchange`, regardless of which completes first.
 - `exchange(bytes)`: submit once and await exactly one response as bytes.
   The channel must reject unsolicited, duplicate and oversized frames
   before buffering, never reconnect, and propagate cancellation.
+  FC1: signal clean frame-boundary loss with plain `EOFError` only after
+  invalidating the binding. Truncated, invalid or unsolicited frames
+  are `ValueError`; preserve unrelated I/O errors and timeouts. Once
+  dispatch starts, losing Relay cannot replace the HTTPS outcome.
+- `closed_reply()`: synchronous snapshot for validation only. On clean
+  peer EOF return the one complete reply for the outstanding exchange,
+  or `None` if incomplete or absent. Clear it before starting the next
+  exchange, including before its open check. No snapshot for local
+  cancellation or protocol errors. A buffered cancel means declined;
+  malformed data still fails. Neither ready nor release grants any
+  authority after EOF. This is a local convention, not a wire event.
 - `send(bytes)`: best-effort terminal cancellation or receipt. Failure
   is not permission to resend. The caller owns channel teardown.
 
@@ -88,9 +101,27 @@ From the repository root with Python 3.11+, aiohttp and OpenSSL:
 
 ```sh
 PYTHONPATH=tests python3 -B -m unittest \
+  test_visus_core.CoreTest.test_film_channel_closure \
   test_visus_core.CoreTest.test_film_adapter \
   test_visus_core.CoreTest.test_film_examples
 ```
 
 These use a synthetic channel, disposable pairings and loopback TLS.
 They exercise the real Core receiver, not an authenticated Relay login.
+
+For joint testing, use a trusted Relay checkout with its debug binary
+built for `--films-fixture`. Run as a non-root user on Linux:
+
+```sh
+export VISUS_TEST_PARENT_NET=$(readlink /proc/self/ns/net)
+unshare --map-current-user --net --keep-caps bash -ec '
+  ip link set lo up
+  exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+    python3 -B tests/visus-films.py "$HOME/repos/atrium-relay"'
+```
+
+This uses Relay's disposable socketpair, synthetic owner session and
+fictional turn plus Core's loopback WSS and HTTPS endpoints. It checks
+logout, revocation and TV Back at both approvals, rejects late
+decisions after Back and compares the single accepted row with
+the private preview. No production enrollment, model or TV is involved.

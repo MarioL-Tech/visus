@@ -5,9 +5,16 @@ from visus_wayland import run
 
 REPLIES = """
 case "$1" in
-    system.display|system.setDisplay)
+    system.setDisplay)
         echo "$1 $2" >> calls
-        echo '{"output":"TV","resolution":"1920x1080","refreshRate":60,"scale":1,"saver":3,"saverMusic":true,"animations":false,"wallpaper":"solid"}'
+        case "$2" in
+            *auto*) echo '{"preview":"fake-mode","seconds":15,"resolution":"1920x1080","refreshRate":60,"scale":1}' ;;
+            *) echo '{"resolution":"1920x1080","refreshRate":60,"scale":1,"saverMusic":false}' ;;
+        esac
+        exit 0 ;;
+    system.display|system.cancelDisplay|system.confirmDisplay)
+        echo "$1 $2" >> calls
+        echo '{"output":"TV","canAuto":true,"resolution":"1920x1080","refreshRate":60,"scale":1,"saver":3,"saverMusic":true,"animations":false,"wallpaper":"solid"}'
         exit 0 ;;
     ha.status)
         if [ -f configured ]; then
@@ -32,16 +39,26 @@ esac
 
 
 async def settings(tv):
+    async def reject_picks(name):
+        ref = dict(id=name, revision=1)
+        layer = dict(ref, type="picks", position="center", focus=True, remainingMs=10000,
+                     components=[dict(kind="recommendation", id="film", text="Fixture")])
+        await tv.event("overlay", layers={"overlay": layer})
+        await tv.expect("overlay.dismiss", ref)
+        await tv.event("overlay", layers={})
+
     prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0, textSize=100)
     await tv.event("snapshot", preferences=prefs, remoteEnabled=True, active="")
     await tv.keys("Up", "Right", "Right", "Right", "Right", "Return")
     await asyncio.sleep(.5)
     await tv.keys("Return", "Return")  # Settings, then URL keyboard
+    await reject_picks("address")
     await tv.keys("Return", "Return")  # Keep a single https:// prefix.
     await tv.keys("Down", "Down", "Return", "Down", "Down", *(["Right"] * 9), "Return")
     await tv.keys("Down", "Return", "Return", "Escape")  # Back clears dummy token
     await tv.keys("Return", "Down", "Down", "Down", "Return")  # Shift
     await tv.keys("Up", "Up", "Up", "Return")  # Uppercase dummy
+    await reject_picks("masked-token")
     await tv.keys("F12", "Down", "Down", "Down", "Right", "Right", "Right", "Return")
     await tv.keys("Down", "Return", "Return")
     assert not tv.calls.read_text(), "A key reached a protected action before approval"
@@ -74,6 +91,13 @@ async def settings(tv):
     await tv.event("navigate", page="settings")
     await tv.keys("Return")
     await tv.expect("system.display", {})
+    for key, action in [("Escape", "cancelDisplay"), ("Return", "confirmDisplay")]:
+        await tv.keys("Return")
+        await tv.expect("system.setDisplay", {"mode": "auto"})
+        await reject_picks(action)
+        await tv.keys(key)
+        await tv.expect("system." + action, {"preview": "fake-mode"})
+    print("Picks rejected during setup keyboards and both display preview decisions")
     await tv.keys(*(["Down"] * 10), "Return")
     await tv.expect("system.setDisplay", {"saverMusic": False})
     await tv.keys("Escape")

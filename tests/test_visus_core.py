@@ -376,6 +376,9 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await web.UnixSite(await self.runner(True), str(runtime / "core.sock")).start()
         client = [sys.executable, "-B", VISUS / "core/client.py", "assistant.link"]
         check = [sys.executable, "-B", VISUS / "companion/check_link.py"]
+        if os.environ.get("VISUS_TEST_PACKAGED_TOOLS") == "1":
+            client = ["visusctl", "assistant.link"]
+            check = ["visus-check-link"]
         env = dict(os.environ, XDG_RUNTIME_DIR=str(self.root))
         async with await self.tls_client():
             with (self.root / "not-a-pipe").open("wb") as file:
@@ -472,6 +475,87 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(paths, ["/api/v1/assistant/link"])
             callback.assert_not_awaited()
 
+    async def test_film_channel_closure(self):
+        import films
+
+        binding = dict(target_id="1" * 32, pairing_id="2" * 32, origin="fixture")
+
+        @asynccontextmanager
+        async def invitation():
+            yield dict(origin="fixture", expiresIn=90, audience=[])
+
+        async def broker(socket, link, origin, tls, request):
+            return await request(1, invitation, lambda: True)
+
+        async def trial(stage, order, error, reply=None):
+            closed = asyncio.Event()
+            channel = Mock()
+            channel.current.side_effect = lambda *args: not closed.is_set()
+            channel.closed_reply.return_value = None
+            channel.send = AsyncMock()
+
+            async def wait_closed():
+                await closed.wait()
+                if order == "exchange":
+                    await asyncio.Future()
+                if error is not None:
+                    raise error
+
+            async def exchange(raw):
+                message = json.loads(raw)
+                if stage == "show" and message["type"] == "film.request":
+                    del message["mood"]
+                    if reply == "between":
+                        closed.set()
+                    return json.dumps(dict(message, type="film.ready")).encode()
+                if reply == "between":
+                    self.fail("Advanced past EOF after ready")
+                if reply:
+                    message.pop("mood", None)
+                    message.pop("browsers", None)
+                    message.pop("audience_id", None)
+                    message["type"] = "film.cancel"
+                    if reply == "wrong":
+                        message["target_id"] = "0" * 32
+                    if reply == "valid":
+                        message["type"] = "film.ready"
+                        if stage == "show":
+                            message.update(type="film.release", delivery_id="a" * 16,
+                                           audience_id=json.loads(raw)["audience_id"], expires_at_ms=9000,
+                                           cards=[dict(title="Snow Moon", reason="A comedy.")])
+                    channel.closed_reply.return_value = b"{" if reply == "bad" else json.dumps(message).encode()
+                closed.set()
+                if order == "closed":
+                    await asyncio.Future()
+                if order == "both":
+                    await asyncio.sleep(0)
+                if reply:
+                    return channel.closed_reply()
+                raise error or EOFError()
+
+            channel.wait_closed = wait_closed
+            channel.exchange = exchange
+            async with asyncio.timeout(2):
+                return await films.run_once(channel, link=None, tls=None, now_ms=lambda: 0, **binding)
+
+        with patch.object(actuarius, "_broker", broker), patch.object(actuarius, "_post_cards") as post:
+            for stage in ("ask", "show"):
+                for order in ("exchange", "closed", "both"):
+                    with self.subTest(stage=stage, order=order):
+                        self.assertEqual(await trial(stage, order, None), "withdrawn")
+                        self.assertEqual(await trial(stage, order, None, "cancel"), "declined")
+                        self.assertEqual(await trial(stage, order, None, "valid"), "withdrawn")
+                        if stage == "show":
+                            self.assertEqual(await trial(stage, order, None, "between"), "withdrawn")
+                        for reply in ("bad", "wrong"):
+                            with self.assertRaises(ValueError):
+                                await trial(stage, order, None, reply)
+                        for error in (ValueError(), OSError(), TimeoutError(), asyncio.IncompleteReadError(b"x", 4)):
+                            with self.assertRaises(type(error)) as caught:
+                                await trial(stage, order, error)
+                            self.assertIs(caught.exception, error)
+            post.assert_not_awaited()
+
     async def test_film_adapter(self):
         import films
 
@@ -495,6 +579,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     channel = Mock()
                     channel.wait_closed = closed.wait
                     channel.current.return_value = case != "unenrolled"
+                    channel.closed_reply.return_value = None
                     channel.send = AsyncMock()
                     if case == "accepted":
                         channel.send.side_effect = ConnectionError("Lost receipt")

@@ -799,6 +799,40 @@ app.whenReady().then(async () => {
         assert(await js('document.querySelector("#lane").scrollLeft > 0'));
         await key("ArrowRight", "three");
         await key("ArrowRight", "three");
+        // A wheel scroll can leave the keyboard focus outside the lane.
+        await js(`window.opens = 0;
+            document.querySelector("#three").onclick = e => { e.preventDefault(); window.opens++; };
+            document.querySelector("#lane").scrollLeft = 0`);
+        const hasRing = () => js('!!document.documentElement.querySelector(":scope > div[aria-hidden=true]")');
+        await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        assert(!await hasRing(), "Clipped selection drew over unrelated content");
+        page.focus();
+        page.debugger.attach();
+        await browserKey("Enter", 13, "three");
+        assert.equal(await js("window.opens"), 0, "OK activated a clipped link on " + host);
+        assert(await js("document.querySelector('#lane').scrollLeft > 0"), "OK must reveal the card");
+        assert(await hasRing(), "The recovered card needs visible focus");
+        assert(await js(`(() => {
+            const repeat = new KeyboardEvent("keydown", {key:"Enter", repeat:true, bubbles:true, cancelable:true});
+            document.activeElement.dispatchEvent(repeat);
+            return repeat.defaultPrevented;
+        })()`), "Held OK opened a recovered card");
+        await browserKey("Enter", 13, "three");
+        assert.equal(await js("window.opens"), 1);
+        await js('document.querySelector("#details").hidden = false');
+        await browserKey("Enter", 13, "three");
+        assert.equal(await js("window.opens"), 1, "OK escaped a newly opened modal");
+        // The provider did not move focus into the dialog. The first arrow
+        // should enter it, regardless of the previous link's coordinates.
+        await js(`document.querySelector("#details").insertAdjacentHTML("afterbegin",
+            '<button disabled>Disabled</button><button hidden>Hidden</button>');
+            document.querySelector("#close").onclick = () => window.opens++; true`);
+        await browserKey("ArrowRight", 39, "close");
+        assert.equal(await js("window.opens"), 1);
+        page.debugger.detach();
+        await js('document.querySelector("#details").hidden = true');
+        await js('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
+        assert.equal(await js("document.activeElement.id"), "three");
         await key("ArrowLeft", "two");
         await js('document.querySelector("#details").hidden = false; document.querySelector("#close").focus()');
         await key("ArrowRight", "more");

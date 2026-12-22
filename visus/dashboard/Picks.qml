@@ -236,7 +236,10 @@ Rectangle {
         anchors.fill: parent; color: "#ce030814"
         MouseArea { anchors.fill: parent; onClicked: view.details = false }
         Rectangle {
-            anchors.centerIn: parent; width: view.cinematic ? 1390 : 1130; height: 542; radius: 34
+            anchors.centerIn: parent
+            width: view.cinematic ? 1390 : 1420
+            height: view.cinematic ? 542 : Math.max(542, description.implicitHeight + 184)
+            radius: 34
             scale: .32 + .68 * parent.reveal
             anchors.horizontalCenterOffset: (1 - parent.reveal) * (view.index - 1.5) * 378
             color: "#112139"; border.color: "#689cd4f0"
@@ -245,22 +248,29 @@ Rectangle {
                 visible: view.cinematic; source: view.illustration(view.index)
             }
             Column {
+                id: description
                 x: view.cinematic ? 448 : 64; y: 56; width: parent.width - x - 64; spacing: 20
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.text ?? ""
-                    font.pixelSize: Appearance.px(46); font.weight: Font.DemiBold
+                    height: Math.min(implicitHeight, 245)
+                    wrapMode: view.cinematic ? Text.NoWrap : Text.Wrap
+                    font.pixelSize: Appearance.px(view.cinematic ? 46 : 40); font.weight: Font.DemiBold
                 }
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.detail ?? "Availability unknown"
+                    height: Math.min(implicitHeight, 145)
+                    wrapMode: view.cinematic ? Text.NoWrap : Text.Wrap
                     color: "#9dddf7"
                 }
                 Copy {
-                    width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 5
+                    width: parent.width; wrapMode: Text.Wrap
+                    height: Math.min(implicitHeight, 350)
+                    maximumLineCount: view.cinematic ? 5 : 8
                     font.pixelSize: Appearance.px(34)
                     text: view.cards[view.index]?.reason ?? "No further details available."
                 }
             }
-            Copy { visible: !view.cinematic; x: 64; y: 443; text: "OK or Back to return"; color: "#a7c7df" }
+            Copy { visible: !view.cinematic; x: 64; y: parent.height - 99; text: "OK or Back to return"; color: "#a7c7df" }
         }
     }
 }

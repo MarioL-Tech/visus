@@ -6,6 +6,8 @@ Scan the TV's QR code with the phone's camera. The page consumes the one-time pa
 
 For the touchpad, first use **Home → Menu → Toggle pointer** on Visus.
 Repeat to return to D-pad mode; typing and arrow keys work in either mode.
+If the browser loses focus or reports a lost connection during a touchpad
+gesture, lift your finger and start a new gesture after returning.
 
 Tap **Touch & type** to move the pointer, tap to click, or send text to a focused TV field. The text field is visible; do not use it for secrets. Apps determine which input and playback controls they support. Only the public UI shell is cached. A network connection is required; the remote never replays requests after reconnecting.
 
