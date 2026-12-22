@@ -1176,7 +1176,12 @@ tests covered cancellation, wrong index placement, multiple files,
 waiting for approval, ordered MP4 slices and Stop. A separate generated
 H.264 clip (635,449 bytes) arrived byte-for-byte at the intercepted
 endpoint; the same clip with a trailing index was refused locally.
-Real PC pairing and PC-to-NUC playback remain unverified.
+
+**Desktop video → NUC · live check.** The owner paired Helium on a
+Linux PC over private HTTPS. Core reported two paired devices. The
+owner confirmed playback of a generated 25-second 1280 × 720 H.264
+fast-start MP4 sent from the PC with G20S approval. The test clip was
+silent. This verifies selected video, not live screen capture.
 
 **Phone → NUC · live check.** The owner confirmed the HTTPS connection
 check and G20S pairing on the home network. Core reported one paired
