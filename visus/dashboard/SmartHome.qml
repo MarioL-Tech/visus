@@ -164,7 +164,7 @@ FocusScope {
         }
     }
     Item { id: keys; focus: true; Keys.onPressed: event => view.key(event) }
-    Rectangle { anchors.fill: parent; color: Appearance.night }
+    SettingsBackdrop { category: "network" }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"; font.pixelSize: Appearance.px(32)
@@ -272,6 +272,6 @@ FocusScope {
         visible: view.keyboardField < 0
         text: view.notice || (view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
               view.device ? "↑ ↓   Action      OK   Apply      Back   Devices" :
-              "↑ ↓   Navigate      ← →   Rooms      OK   Select      Back   Return      Home   Dashboard")
+              view.rooms.length > 1 ? "← →   Rooms" : "")
     }
 }

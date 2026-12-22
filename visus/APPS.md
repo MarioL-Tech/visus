@@ -53,12 +53,12 @@ Classic uses the same Apps grid. **Quick launch** is below the media row.
 The six saved pins and their order are unchanged. Receiving still requires
 a configured remote and TV approval; stop Spotify before receiving video.
 
-Run `python3 -B tests/visus-dock.py` with the private Sway test dependencies
-in SYSTEM.md. It uses empty fixture files and a stub Core, not real playback
+Run `python3 -B tests/visus-dock.py` with grim and the private Sway test
+dependencies in SYSTEM.md. It uses empty fixture files and a stub Core, not real playback
 or transfers.
 
-Run `python3 -B tests/visus-library.py` with the same dependencies plus
-grim. It checks empty folders, late arrivals, unsupported extensions,
+Run `python3 -B tests/visus-library.py` with the same dependencies.
+It checks empty folders, late arrivals, unsupported extensions,
 rapid movement, visible selection and exact playback requests in two
 102-file libraries. It does not test mpv or saved playback positions.
 

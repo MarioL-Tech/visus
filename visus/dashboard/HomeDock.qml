@@ -30,23 +30,23 @@ Item {
     }
 
     Rectangle {
-        x: 112; y: 534
+        x: 88; y: 759; width: 1744; height: 214; radius: 61
+        color: "#9b0a111f"; border.color: "#37d6eaff"
+        Rectangle {
+            x: 49 + Math.max(0, dock.current) * 182 + (dock.current >= 6 ? 32 : 0)
+            y: 191; width: 158; height: 4; radius: 2; color: Appearance.accent
+            visible: dock.current >= 0
+            Behavior on x { enabled: Appearance.animations; NumberAnimation { duration: 290; easing.type: Easing.OutCubic } }
+        }
+    }
+    Item {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 974; width: 220; height: 93
         visible: dock.current >= 0
-        width: hint.width + 54; height: 58; radius: 29
-        color: "#df101820"
         Row {
-            id: hint
-            anchors.centerIn: parent
-            spacing: 16
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "↓"; font.pixelSize: 34; color: Appearance.accent
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Local files & phone sharing"
-                font.pixelSize: Appearance.px(26); color: "#eff8ff"
-            }
+            anchors.centerIn: parent; spacing: 15
+            Text { text: "⌄"; color: Appearance.accent; font.pixelSize: Appearance.px(26) }
+            Text { text: "Media"; color: "#dfedff"; font.pixelSize: Appearance.px(26) }
         }
         MouseArea { anchors.fill: parent; onClicked: dock.mediaRequested() }
     }
@@ -61,22 +61,23 @@ Item {
                 required property int index
                 required property var modelData
                 readonly property bool chosen: dock.current === index
-                width: 160; height: 194
+                readonly property color ink: modelData.accent ?? "#8dc6ff"
+                width: 160; height: 166
                 transform: Translate { x: tile.index >= 6 ? 32 : 0 }
                 Rectangle {
                     visible: tile.index === 6
                     x: -27; y: 25; width: 1; height: 88; color: "#75cce6ff"
                 }
                 Rectangle {
-                    width: parent.width; height: 138; radius: 32
+                    width: parent.width; height: 138; radius: tile.index < 6 ? 38 : 69
                     y: tile.chosen ? -14 : 0
                     Behavior on y {
                         enabled: Appearance.animations
                         NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic }
                     }
                     gradient: Gradient {
-                        GradientStop { position: 0; color: tile.chosen ? "#193c34" : "#1b1d25" }
-                        GradientStop { position: 1; color: tile.chosen ? "#102924" : "#101116" }
+                        GradientStop { position: 0; color: Qt.tint("#141a2b", Qt.alpha(tile.ink, tile.chosen ? .51 : .23)) }
+                        GradientStop { position: 1; color: "#bf0b1020" }
                     }
                     border.width: tile.chosen ? 4 : 1
                     border.color: tile.chosen ? Appearance.accent : "#40d4e6ff"
@@ -85,16 +86,19 @@ Item {
                         width: tile.index < 6 ? 74 : 56
                         name: tile.modelData.icon ?? tile.modelData.action
                         tint: tile.modelData.accent ?? "#e5f4ff"
+                        scale: tile.chosen ? 1.16 : .93
+                        Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
                     }
                 }
                 Text {
-                    width: parent.width + 20; x: -10; y: 148
+                    width: parent.width + 60; x: -30; y: -76
                     horizontalAlignment: Text.AlignHCenter; color: "#eff8ff"
-                    opacity: tile.chosen ? 1 : .65
+                    opacity: tile.chosen ? 1 : 0
+                    Behavior on opacity { enabled: Appearance.animations; NumberAnimation { duration: 140 } }
                     text: tile.modelData.title; font.pixelSize: Appearance.px(25)
                     font.weight: Font.DemiBold; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20
                 }
-                MouseArea { anchors.fill: parent; onClicked: dock.choose(tile.index) }
+                MouseArea { anchors.fill: parent; anchors.topMargin: -16; onClicked: dock.choose(tile.index) }
             }
         }
     }

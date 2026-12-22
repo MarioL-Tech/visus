@@ -260,7 +260,7 @@ Rectangle {
                     text: view.cards[view.index]?.reason ?? "No further details available."
                 }
             }
-            Copy { x: view.cinematic ? 448 : 64; y: 443; text: "OK or Back to return"; color: "#a7c7df" }
+            Copy { visible: !view.cinematic; x: 64; y: 443; text: "OK or Back to return"; color: "#a7c7df" }
         }
     }
 }

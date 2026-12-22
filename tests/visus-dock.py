@@ -1,5 +1,5 @@
 """Dock routes with the real dashboard, disposable files and a stub Core."""
-from visus_wayland import run
+from visus_wayland import run, wait_for_dock
 
 
 async def dock(tv):
@@ -14,6 +14,7 @@ async def dock(tv):
                  textSize=100, saver=0, timeout=0)
     await tv.event("snapshot", preferences=prefs, shortcuts=pinned, active="",
                    spotifyPid=0, remoteEnabled=True)
+    await wait_for_dock(tv)
     await keys("Right", "Down")
     assert not tv.calls.read_text(), "Down alone must not start playback or sharing"
     await keys("Return")

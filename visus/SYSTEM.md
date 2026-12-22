@@ -31,9 +31,13 @@ pass one or more fields to `system.setDisplay` to persist them.
 | saverMusic | true | true (show playing track), false (clock only) |
 | timeout | 0 | 0 (never), 5, 10, 15, 30, 60 minutes |
 
-The Current wallpaper uses the existing `aurora` preference. Solid black uses
-`solid`. Turning off interface animations stops the moving lines, focus
-transitions and menu slides. The saver clock still changes position each minute.
+The mountain panorama uses the existing `aurora` preference in both Home
+layouts. Solid black (`solid`) hides the panorama and page backgrounds;
+the illustrated Settings tiles remain recognizable. Turning off animations
+stops the moving lines, focus transitions and menu slides. The saver clock
+still changes position each minute. Display shows a miniature of the saved
+Home layout and wallpaper, not a live screenshot. Resolution, refresh
+and scale still use a separate timed preview with rollback.
 
 The screensaver runs on Home, not over a foreground player or active
 dialog. Start it manually from Menu on Home. Screen timeout powers down the

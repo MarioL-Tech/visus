@@ -135,7 +135,7 @@ FocusScope {
             if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) selected = Math.min(3,selected+1)
         }
     }
-    Rectangle { anchors.fill: parent; color: Appearance.night }
+    SettingsBackdrop { category: "remote" }
     MouseArea { anchors.fill: parent }
     Text { x: 100; y: 80; text: "Visus Remote"; font.pixelSize: Appearance.px(64); font.bold: true; color: "white" }
     Text {
@@ -187,7 +187,7 @@ FocusScope {
                   "Scan to check HTTPS · Stop at warnings · OK to start pairing · F12 to pair") :
               view.qr && view.checking ? "Connection check only · Back to close" :
               view.qr ? "Pairing code   ·   Scan now  ·  Expires in " + view.status.remaining + " s" :
-              view.notice || "Back   Settings"
+              view.notice
     }
     DeviceAccess {
         id: access

@@ -33,7 +33,9 @@ Item {
                 required property var modelData
                 required property int index
                 width: (shelf.width - 48) / 4; height: 128
-                resting: "#181a21"
+                resting: "#bb131d36"
+                border.width: chosen ? 0 : 1
+                border.color: "#3dcde5ff"
                 chosen: shelf.row === 1 && shelf.selected === index
                 Row {
                     anchors.centerIn: parent; spacing: 22
@@ -52,9 +54,12 @@ Item {
         }
     }
 
-    Caption { x: 8; y: 192; text: "Quick launch"; font.weight: Font.DemiBold; color: Appearance.muted }
+    Rectangle {
+        x: -18; y: 202; width: 1216; height: 218
+        radius: 42; color: "#9b0a111f"; border.color: "#37d6eaff"
+    }
     Row {
-        y: 248; spacing: 16
+        y: 232; spacing: 16
         Repeater {
             model: shelf.shortcuts
             Rectangle {
@@ -63,19 +68,21 @@ Item {
                 required property var modelData
                 readonly property bool chosen: shelf.row === 2 && shelf.selected === index
                 width: 184; height: 154; radius: 18
-                color: chosen ? "#15332d" : "transparent"
+                color: Qt.alpha(modelData.accent, chosen ? .27 : .07)
                 border.width: chosen ? 3 : 0; border.color: Appearance.accent
                 scale: chosen ? 1.07 : 1
                 Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: Appearance.focusDuration; easing.type: Easing.OutCubic } }
                 AppIcon {
-                    anchors.horizontalCenter: parent.horizontalCenter; y: 15; width: 75
+                    anchors.horizontalCenter: parent.horizontalCenter; y: app.chosen ? 15 : 39; width: 75
+                    Behavior on y { enabled: Appearance.animations; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                     name: app.modelData.icon ?? app.modelData.action
                     tint: app.modelData.accent
                 }
                 Caption {
                     anchors.horizontalCenter: parent.horizontalCenter; y: 106
                     width: 164; horizontalAlignment: Text.AlignHCenter
-                    text: app.modelData.title; color: app.chosen ? "white" : "#ced9e7"
+                    visible: app.chosen
+                    text: app.modelData.title; color: "white"
                     fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20; font.weight: Font.Medium
                 }
                 MouseArea { anchors.fill: parent; onClicked: shelf.chosen(2, app.index, app.modelData.action) }

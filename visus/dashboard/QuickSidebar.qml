@@ -23,7 +23,12 @@ Rectangle {
     })
     width: 546; height: body.height + 48
     x: parent.width - width - 46; y: (parent.height - height) / 2
-    radius: 25; color: "#fa101116"
+    radius: 34
+    gradient: Gradient {
+        GradientStop { position: 0; color: "#fd233452" }
+        GradientStop { position: .42; color: "#fb111927" }
+        GradientStop { position: 1; color: "#fb0d1020" }
+    }
     border.width: 1; border.color: "#38ffffff"
     transform: Translate { id: slide }
     onVisibleChanged: {
@@ -45,7 +50,7 @@ Rectangle {
         id: body
         width: parent.width - 44; x: 22; y: 24
         Item {
-            width: parent.width; height: 110
+            width: parent.width; height: drawer.confirming || drawer.appName ? 110 : 78
             Label {
                 x: 20; y: 2; width: parent.width - 104
                 text: drawer.confirming ? "TV standby?" :
@@ -56,7 +61,7 @@ Rectangle {
             Label {
                 x: 20; y: 60; width: parent.width - 40
                 font.pixelSize: Appearance.px(24); color: Appearance.accent
-                text: drawer.confirming ? "Visus will stay on" : drawer.appName || "Visus"
+                text: drawer.confirming ? "Visus will stay on" : drawer.appName
             }
             Item {
                 width: 68; height: 68; anchors.right: parent.right

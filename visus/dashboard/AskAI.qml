@@ -150,9 +150,9 @@ FocusScope {
             font.pixelSize: Appearance.px(36); font.weight: Font.Bold
         }
         Rectangle {
-            x: 358; y: 81; width: 284; height: 46; radius: 23
+            x: 358; y: 81; width: 218; height: 46; radius: 23
             color: "#3310182b"; border.color: "#65dedfff"
-            Caption { anchors.verticalCenter: parent.verticalCenter; text: "Offline  ·  Curated picks"; font.pixelSize: Appearance.px(22) }
+            Caption { anchors.verticalCenter: parent.verticalCenter; text: "Offline picks"; font.pixelSize: Appearance.px(24) }
         }
         Repeater {
             model: 4
@@ -183,10 +183,6 @@ FocusScope {
                     font.pixelSize: Appearance.px(34)
                 }
             }
-        }
-        Text {
-            x: 112; y: 601; text: "Choose your mood"; color: "white"
-            font.pixelSize: Appearance.px(32); font.weight: Font.DemiBold
         }
         Row {
             x: 1636; y: 618; spacing: 10
@@ -253,8 +249,6 @@ FocusScope {
                 }
             }
         }
-        Text { x: 112; y: 970; text: "← →   Browse      OK   Show films      Back   Apps"; color: "#e5e8fb"; font.pixelSize: Appearance.px(26) }
-        Text { anchors.right: parent.right; anchors.rightMargin: 112; y: 970; text: "No viewing history used"; color: Appearance.muted; font.pixelSize: Appearance.px(25) }
         MouseArea {
             x: 1730; y: 55; width: 96; height: 96
             onClicked: view.closed(false)
@@ -274,9 +268,9 @@ FocusScope {
         Behavior on opacity { enabled: view.motion; NumberAnimation { duration: 175 } }
         overlay: view.browsing ? ({
             title: view.shelves[view.mood].title,
-            text: "Offline picks  ·  OK for details  ·  Back to moods",
+            text: "Offline picks · Availability unknown",
             components: view.shelves[view.mood].films.map((film, i) => ({
-                id: "film" + i, text: film[0], detail: film[1] + " · Availability unknown", reason: film[2]
+                id: "film" + i, text: film[0], detail: String(film[1]), reason: film[2]
             }))
         }) : null
         onDismissed: view.browsing = false

@@ -195,7 +195,7 @@ FocusScope {
         }
     }
 
-    Rectangle { anchors.fill: parent; color: Appearance.night }
+    SettingsBackdrop { category: view.wifi ? "network" : "bluetooth" }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"
@@ -212,7 +212,7 @@ FocusScope {
     Caption {
         x: 100; y: 190; color: Appearance.muted
         text: !view.adapter ? "No adapter detected" : !view.enabledRadio ? "Radio is off" :
-              view.wifi ? "Select a network to connect or disconnect." : "Enter: pair or connect / disconnect     ·     Right: remove a paired device"
+              !view.wifi && view.entries[list.currentIndex - 1]?.paired ? "→   Remove paired device" : ""
     }
     ListView {
         id: list
@@ -239,7 +239,7 @@ FocusScope {
     }
     Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
-        text: view.notice || "↑ ↓   Navigate      Enter   Select      Back   Settings      Home   Dashboard"
+        text: view.notice
     }
     Rectangle {
         anchors.fill: parent; color: "#cc030915"; visible: !!view.prompt

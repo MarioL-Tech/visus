@@ -41,53 +41,52 @@ ShellRoot {
     }
     readonly property bool connected: network.startsWith("connected")
     readonly property bool muted: volume.indexOf("muted") >= 0
-    readonly property string greeting: now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening"
     readonly property var homeTiles: [
-        { title: "Watch", detail: "Your videos", action: "Videos" },
-        { title: "Listen", detail: "Your music", action: "Music" },
-        { title: "Apps", detail: "Streaming & local files", action: "apps" },
-        { title: "Settings", detail: "Wi-Fi, sound & more", action: "settings" }
+        { title: "Watch", action: "Videos" },
+        { title: "Listen", action: "Music" },
+        { title: "Apps", action: "apps" },
+        { title: "Settings", action: "settings" }
     ]
     readonly property var tabs: [{ title: "Home", action: "home" }].concat(homeTiles, [{title:"Smart Home", action:"smart"}])
     readonly property var catalog: [
-        { title: "Jellyfin", detail: "Your server", accent: "#c594ff", action: "jellyfin" },
-        { title: "YouTube", detail: "TV interface", accent: "#ff616b", action: "youtube" },
-        { title: "Netflix", detail: "Films & series", accent: "#ff4767", action: "netflix" },
-        { title: "Prime Video", detail: "Amazon", accent: "#42bfff", action: "prime" },
-        { title: "Disney+", detail: "Films & series", accent: "#689aff", action: "disney" },
-        { title: "Spotify", detail: "Music", accent: "#45e99a", action: "spotify" },
-        { title: "Joyn", detail: "Live TV & series", accent: "#92deff", action: "joyn" },
-        { title: "Chrome Browser", detail: "Web & search", accent: "#79d7ff", action: "browser" },
-        { title: "Videos", detail: "Local files", icon: "film", accent: "#67cbff", action: "Videos" },
-        { title: "Music", detail: "Local files", icon: "note", accent: "#c59bff", action: "Music" }
+        { title: "Jellyfin", accent: "#c594ff", action: "jellyfin" },
+        { title: "YouTube", accent: "#ff616b", action: "youtube" },
+        { title: "Netflix", accent: "#ff4767", action: "netflix" },
+        { title: "Prime Video", accent: "#42bfff", action: "prime" },
+        { title: "Disney+", accent: "#689aff", action: "disney" },
+        { title: "Spotify", accent: "#45e99a", action: "spotify" },
+        { title: "Joyn", accent: "#92deff", action: "joyn" },
+        { title: "Chrome Browser", accent: "#79d7ff", action: "browser" },
+        { title: "Videos", icon: "film", accent: "#67cbff", action: "Videos" },
+        { title: "Music", icon: "note", accent: "#c59bff", action: "Music" }
     ]
     property var pinned: catalog.slice(0, 6).map(app => app.action)
     readonly property var shortcuts: pinned.map(id => catalog.find(app => app.action === id))
     readonly property var volumeKeys: ["down", "mute", "up"]
     readonly property var quickActions: shortcuts.map(s => s.action).concat(volumeKeys)
     readonly property var appTiles: catalog.concat([
-        {title:"Receive photo", detail:"Paired phone", action:"photo", icon:"remote"},
-        {title:"Receive video", detail:"Paired device · MP4", action:"video", icon:"film"},
-        {title:"Quick launch", detail:"Edit shortcuts", action:"edit", icon:"settings"},
-        {title:"Receive screen", detail:"Paired PC · Silent", action:"screen", icon:"remote"},
+        {title:"Receive photo", action:"photo", icon:"remote"},
+        {title:"Receive video", action:"video", icon:"film"},
+        {title:"Quick launch", action:"edit", icon:"settings"},
+        {title:"Receive screen", action:"screen", icon:"remote"},
         {title:"Ask AI", detail:"Offline film picks", action:"assistant", icon:"spark", accent:"#b7acff"}
     ])
     readonly property var settingsTiles: [
-        { title: "Display", detail: "Mode & appearance", action: "display" },
+        { title: "Display", action: "display" },
         { title: "Audio", detail: volume, action: "audio", icon: "mute" },
-        { title: "Network", detail: "Wi-Fi & Ethernet", action: "network" },
-        { title: "Bluetooth", detail: "Pair & manage devices", action: "bluetooth" },
-        { title: "Applications", detail: "Servers & sign-ins", action: "clients", icon: "apps" },
-        { title: "Phone remote", detail: "Pair & revoke", action: "remote" },
-        { title: "System", detail: "Hardware & usage", action: "system" },
-        { title: "HDMI-CEC", detail: "Television controls", action: "cec" },
-        { title: "Power", detail: "Restart or shut down", action: "power" }
+        { title: "Network", action: "network" },
+        { title: "Bluetooth", action: "bluetooth" },
+        { title: "Applications", action: "clients", icon: "apps" },
+        { title: "Phone remote", action: "remote" },
+        { title: "System", action: "system" },
+        { title: "HDMI-CEC", action: "cec" },
+        { title: "Power", action: "power" }
     ]
     readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && n.audio && !n.isStream)
     readonly property var audioTiles: [
-        { title: "Quieter", detail: volume, action: "down" },
-        { title: "Mute / unmute", detail: volume, action: "mute" },
-        { title: "Louder", detail: volume, action: "up" },
+        { title: "Quieter", action: "down" },
+        { title: muted ? "Unmute" : "Mute", action: "mute" },
+        { title: "Louder", action: "up" },
         { title: "Next output", detail: Pipewire.defaultAudioSink?.description ?? "No audio output", action: "output", icon: "mute" },
         { title: "HDMI", detail: outputLabel("hdmi"), action: "hdmi", icon: "cec" },
         { title: "Bluetooth", detail: outputLabel("bluez"), action: "bluez", icon: "bluetooth" }
@@ -100,9 +99,9 @@ ShellRoot {
         return options.length ? options[0].description : "Not available"
     }
     readonly property var powerTiles: [
-        { title: "Restart", detail: "Ask before restarting", action: "reboot" },
-        { title: "Shut down", detail: "Ask before shutting down", action: "poweroff", icon: "power" },
-        { title: "Back", detail: "Return to " + returnPage, action: "back" }
+        { title: "Restart", action: "reboot" },
+        { title: "Shut down", action: "poweroff", icon: "power" },
+        { title: "Back", action: "back" }
     ]
     readonly property bool browsing: page === "Videos" || page === "Music"
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
@@ -535,7 +534,7 @@ ShellRoot {
         }
         switch (action) {
         case "display": case "network": case "system":
-            wireless.setSource("SystemSettings.qml", { category: action })
+            wireless.setSource("SystemSettings.qml", { category: action, now: Qt.binding(() => root.now) })
             break
         case "bluetooth": wireless.setSource("Wireless.qml", {wifi: false}); break
         case "smart": wireless.setSource("SmartHome.qml", { localKeyRequired }); break
@@ -684,31 +683,29 @@ ShellRoot {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
             }
-            Current {
-                width: parent.width; height: root.dock ? 1000 : 680
-                visible: Appearance.wallpaper === "aurora" && !root.saving && !root.nowPlaying &&
-                         !wireless.item && !root.photo && !root.activeApp
+            Horizon {
+                anchors.fill: parent
+                home: root.home; dock: root.dock
+                awake: !root.saving && !root.nowPlaying && !wireless.item && !root.photo && !root.activeApp
                 step: root.dock ? root.dockIndex : root.selected
-                drift: root.home
-                opacity: root.home ? 1 : .34
-                Behavior on opacity { enabled: Appearance.animations; NumberAnimation { duration: 280 } }
             }
-            Rectangle {
-                width: parent.width; height: root.dock ? 1000 : 680
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Appearance.night }
-                    GradientStop { position: .26; color: "#0008090d" }
-                    GradientStop { position: .72; color: "#0008090d" }
-                    GradientStop { position: 1; color: Appearance.night }
-                }
+            SettingsBackdrop {
+                visible: root.page === "audio" || root.page === "power"
+                category: root.page === "power" ? "power" : "audio"
             }
-            Rectangle {
-                width: 1050; height: root.dock ? 1000 : 680
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: .45; color: Appearance.night }
-                    GradientStop { position: 1; color: "#0008090d" }
+            Row {
+                visible: root.page === "audio"
+                x: 440; y: 243; spacing: 24
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 575; height: 10; radius: 5; color: "#32ffffff"
+                    Rectangle {
+                        width: parent.width * (root.muted ? 0 : Math.min(1, (parseInt(root.volume) || 0) / 100))
+                        height: parent.height; radius: 5; color: Appearance.accent
+                        Behavior on width { enabled: Appearance.animations; NumberAnimation { duration: 130 } }
+                    }
                 }
+                Label { text: root.volume; font.pixelSize: Appearance.px(32) }
             }
             Row {
                 x: 92; y: 58; spacing: 18
@@ -760,6 +757,7 @@ ShellRoot {
                 anchors.right: parent.right; anchors.rightMargin: 92; y: 59; spacing: 25
                 Glyph { name: "network"; width: 38; tint: root.connected ? "#e5f4ff" : "#ffbc76" }
                 Label {
+                    visible: !root.home
                     text: Qt.formatTime(root.now, "HH:mm")
                     font.pixelSize: Appearance.px(30); font.weight: Font.Medium
                 }
@@ -767,33 +765,21 @@ ShellRoot {
             Column {
                 id: heading
                 visible: !root.dock
-                x: 94; y: root.home ? 226 : 184
+                x: 94; y: root.home ? 226 : root.page === "edit" || root.page === "pick" ? 184 : 211
                 spacing: 12
-                readonly property var choice: root.row === 2 ? root.shortcuts[root.selected] :
-                    root.row === 1 ? root.homeTiles[root.selected] : null
                 Label {
-                    text: root.home ? Qt.formatDate(root.now, "dddd, d MMMM") : root.browsing ? "Local library" :
-                          root.page === "apps" ? "Streaming & local media" : root.page === "edit" ? "Choose a shortcut to replace" :
-                          root.page === "pick" ? "Select an app for slot " + (root.slot + 1) : "System"
-                    font.pixelSize: Appearance.px(24); font.weight: Font.DemiBold
-                    font.capitalization: Font.AllUppercase; font.letterSpacing: 3; color: Appearance.accent
+                    visible: root.home || root.page === "edit" || root.page === "pick"
+                    text: root.home ? Qt.formatDate(root.now, "dddd, d MMMM") :
+                          root.page === "edit" ? "Replace a shortcut" : "Slot " + (root.slot + 1)
+                    font.pixelSize: Appearance.px(26); font.weight: Font.DemiBold
+                    font.letterSpacing: 1; color: Appearance.accent
                 }
                 Label {
                     x: -4
-                    text: root.home ? root.greeting : root.browsing ? root.page :
+                    text: root.home ? Qt.formatTime(root.now, "HH:mm") : root.browsing ? root.page :
                         ({settings:"Settings",power:"Power",audio:"Audio",edit:"Quick launch",pick:"Choose app"})[root.page] ?? "Apps"
-                    font.pixelSize: Appearance.px(root.home ? 92 : 72)
-                    font.weight: Font.DemiBold; font.letterSpacing: -3
-                }
-                Label {
-                    visible: root.home
-                    text: root.row === 4 ? "Spotify" : root.row === 3 ? "Power" :
-                          root.row === 0 ? root.tabs[root.selected]?.title ?? "" :
-                          heading.choice?.detail ?? root.volume
-                    font.pixelSize: Appearance.px(32); color: Appearance.muted
-                    onTextChanged: if (visible && Appearance.animations) reveal.restart()
-                    transform: Translate { id: offset }
-                    NumberAnimation { id: reveal; target: offset; property: "x"; from: 18; to: 0; duration: 220; easing.type: Easing.OutCubic }
+                    font.pixelSize: Appearance.px(root.home ? 132 : 72)
+                    font.weight: root.home ? Font.Light : Font.DemiBold; font.letterSpacing: -3
                 }
             }
             HomeDock {
@@ -832,36 +818,15 @@ ShellRoot {
                 spacing: root.compact ? 18 : 24
                 Repeater {
                     model: root.tiles
-                    Panel {
+                    MenuTile {
                         required property var modelData
                         required property int index
                         width: (1744 - (root.tileColumns - 1) * parent.spacing) / root.tileColumns
                         height: parent.fourRows ? 148 : root.compact ? 182 : 190
-                        readonly property bool launcher: ["apps", "edit", "pick"].includes(root.page)
-                        surface: launcher ? "#ee1b1d26" : "#00162334"
-                        base: launcher ? "#f2111219" : "#00101926"
-                        border.color: highlighted ? Appearance.accent : launcher ? "#18ffffff" : "transparent"
-                        Rectangle {
-                            visible: !parent.launcher && !parent.highlighted
-                            x: 24; width: parent.width - 48; height: 1
-                            anchors.bottom: parent.bottom; color: "#35cdeaff"
-                        }
-                        highlighted: root.row === 1 && root.selected === index
-                        AppIcon {
-                            x: launcher ? (parent.width - width) / 2 : 72 - width / 2
-                            y: launcher ? (parent.height < 160 ? 39 : 56) - width / 2 : (parent.height - height) / 2
-                            width: branded && parent.height >= 160 ? 72 : 52
-                            name: modelData.icon ?? modelData.action
-                            tint: highlighted ? "white" : modelData.accent ?? Appearance.accent
-                        }
-                        Column {
-                            x: launcher ? 18 : 138; width: parent.width - x - 18
-                            y: launcher ? (parent.height < 160 ? 70 : 100) : (parent.height - height) / 2
-                            spacing: 3
-                            Label { horizontalAlignment: launcher ? Text.AlignHCenter : Text.AlignLeft; width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 24; text: modelData.title; font.pixelSize: Appearance.px(launcher ? 29 : 33); font.weight: Font.DemiBold }
-                            Label { horizontalAlignment: launcher ? Text.AlignHCenter : Text.AlignLeft; width: parent.width; text: modelData.detail; font.pixelSize: Appearance.px(23); color: Appearance.muted }
-                        }
-                        MouseArea { anchors.fill: parent; onClicked: root.choose(1, index, modelData.action) }
+                        entry: modelData
+                        page: root.page
+                        chosen: root.row === 1 && root.selected === index
+                        onActivated: root.choose(1, index, modelData.action)
                     }
                 }
             }
@@ -902,9 +867,8 @@ ShellRoot {
             }
 
             Label {
-                // In Apps the last row starts with Quick launch.
-                x: root.page === "apps" ? 560 : 94
-                y: root.dock ? 691 : root.page === "apps" ? 910 : 969
+                x: 94
+                y: root.dock ? 625 : root.home ? 485 : root.page === "apps" ? 1007 : 969
                 width: Math.min(1400, parent.width - x - 88)
                 text: root.message; color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
             }

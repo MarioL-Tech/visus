@@ -111,6 +111,21 @@ echo "$1 $2" >> calls""",
                                reconnect=reconnect, wait_for=wait_for, start=start, stack=stack))
 
 
+async def wait_for_dock(tv):
+    # Core's watch pipe opens before the first snapshot has rendered.
+    # Don't send keys to the temporary Classic layout on a busy compositor.
+    def first_pin():
+        frame = subprocess.check_output(["grim", "-t", "ppm", "-"], env=tv.env)
+        _, dimensions, _, pixels = frame.split(b"\n", 3)
+        width = int(dimensions.split()[0])
+        scale = width // 1920
+        top = 945 * scale * width * 3
+        rail = pixels[top:top + 16 * scale * width * 3]
+        return rail.count(bytes.fromhex("83f7d1")) > 250 * scale ** 2
+
+    await tv.wait_for(first_pin)
+
+
 def run(test, replies="", *, kwin=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)

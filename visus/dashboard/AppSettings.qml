@@ -190,17 +190,13 @@ FocusScope {
         textFormat: Text.PlainText
         elide: Text.ElideRight
     }
-    Rectangle { anchors.fill: parent; color: Appearance.night }
+    SettingsBackdrop { category: "clients" }
     MouseArea { anchors.fill: parent }
     Glyph { x: 98; y: 80; width: 75; name: "apps"; tint: Appearance.accent }
     Caption { x: 206; y: 74; text: "Applications"; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold }
-    Caption {
-        x: 100; y: 190; color: Appearance.muted
-        text: "Open a client to sign in or out, or start a fresh profile. A saved profile does not guarantee a login."
-    }
     ListView {
         id: list
-        x: 80; y: 265; width: 1760; height: 610; clip: true; spacing: 16
+        x: 80; y: 205; width: 1760; height: 730; clip: true; spacing: 16
         model: view.state.apps.length ? view.state.apps.length + 2 : 0
         delegate: Panel {
             required property int index
@@ -302,6 +298,6 @@ FocusScope {
         text: request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
               "OK   Start G20S confirmation      F12   Open Chrome      Back   Cancel" : view.dialog === "server" ?
               "↓   Keyboard      " + (view.localKeyRequired ? "Local F12" : "OK") + "   Save      Back   Cancel" :
-              "↑ ↓   Navigate      Enter   Select      Back   Return      Home   Dashboard")
+              "")
     }
 }

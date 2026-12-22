@@ -71,7 +71,7 @@ FocusScope {
         }
     }
 
-    Rectangle { anchors.fill: parent; color: Appearance.night }
+    SettingsBackdrop { category: "cec" }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"
@@ -84,7 +84,7 @@ FocusScope {
     Caption {
         x: 100; y: 190; color: Appearance.muted
         text: request.running ? "Contacting HDMI-CEC controller…" : !view.available ? "No accessible CEC adapter" :
-              "CEC adapter ready   ·   TV power: " + view.power + "   ·   Commands depend on TV support."
+              "TV power: " + view.power
     }
     Grid {
         x: 100; y: 275; columns: 2; spacing: 30
@@ -114,6 +114,6 @@ FocusScope {
     Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
         text: view.confirming ? "This turns off the TV, not Visus.   Enter   Confirm      Back   Cancel" :
-              view.notice || "↑ ↓ ← →   Navigate      Enter   Select      Back   Settings      Home   Dashboard"
+              view.notice
     }
 }

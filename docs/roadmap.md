@@ -851,6 +851,21 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
 
 ## 2. Simplify Home and finish the screensaver
 
+**22 December 2026 · Home and Settings.** Dock and Classic use the local
+mountain panorama with a moving sky. Pins show names on focus rather than
+repeating every label. Apps and Settings no longer repeat generic subtitles
+or permanent key guides. Nine original light illustrations distinguish
+Settings categories. Display shows a layout preview, Audio has one volume
+meter. Keep warnings, physical approval instructions and rollback prompts.
+Solid wallpaper and reduced motion are still independent preferences.
+
+Private dashboard tests exercised the media shortcuts, rapid file paging,
+display settings, sharing, paired-browser removal and protected dialogs.
+Packaged virtual 4K checks covered all nine illustrations, Audio, Back,
+static scenery and solid black. The fixture now waits for the Dock focus
+rail before navigating from the initial Classic frame. This does not verify
+real NUC animation performance or sofa readability.
+
 **19 December 2026 · Current.** A near-black dashboard with mint focus,
 a violet and teal wave that follows the selection, and a quieter background
 behind Settings. Classic remains the default. Settings → Display offers

@@ -2,7 +2,7 @@
 import asyncio
 import subprocess
 
-from visus_wayland import run
+from visus_wayland import run, wait_for_dock
 
 
 async def library(tv):
@@ -28,6 +28,7 @@ async def library(tv):
 
     await tv.event("snapshot", preferences=dict(homeLayout="dock", animations=True,
                    wallpaper="aurora", textSize=100, saver=0, timeout=0), active="", spotifyPid=0)
+    await wait_for_dock(tv)
     await keys("Down", "Return", "Right", "Down", "Return")
     assert not tv.calls.read_text(), "Empty or unsupported entries must not launch"
     first = videos / "001.MP4"

@@ -4,6 +4,7 @@ import Quickshell.Io
 FocusScope {
     id: view
     required property string category
+    required property date now
     signal closed(bool goHome)
     readonly property bool promptActive: !!preview
     signal openWifi()
@@ -107,7 +108,7 @@ FocusScope {
             ["Uptime", Math.floor(s.uptime / 3600) + " h  " + Math.floor(s.uptime / 60) % 60 + " min"]
         ]
         return [
-            ["Automatic mode", s.canAuto ? "Prefer 4K60, then Full HD" : unavailable, s.canAuto ? "auto" : ""],
+            ["Automatic mode", s.canAuto ? "4K60 or Full HD" : unavailable, s.canAuto ? "auto" : ""],
             ["Resolution", mode ? mode.split("@")[0] : s.resolution, "resolution"],
             ["Refresh rate", mode ? mode.split("@")[1] : s.refreshRate.toFixed(2) + " Hz", "rate"],
             ["Display scale", Math.round(outputScale * 100) + "%", "scale"],
@@ -115,8 +116,8 @@ FocusScope {
             ["Dashboard text", (s.textSize ?? 90) + "%", "textSize"],
             ["Screensaver", s.saver ? s.saver + " min" : "Off", "saver"],
             ["Screen timeout", s.timeout ? s.timeout + " min" : "Never", "timeout"],
-            ["Wallpaper", s.wallpaper === "solid" ? "Solid black" : "Current", "wallpaper"],
-            ["Interface animations", s.animations ? "On" : "Off", "animations"],
+            ["Wallpaper", s.wallpaper === "solid" ? "Solid black" : "Aurora", "wallpaper"],
+            ["Animations", s.animations ? "On" : "Off", "animations"],
             ["Screensaver music", s.saverMusic === false ? "Clock only" : "Show playing track", "saverMusic"]
         ]
     }
@@ -182,7 +183,7 @@ FocusScope {
         else if (event.key === Qt.Key_Right) choose(list.currentIndex, 1)
     }
 
-    Rectangle { anchors.fill: parent; color: Appearance.night }
+    SettingsBackdrop { category: view.category }
     MouseArea { anchors.fill: parent }
     component Caption: Text {
         color: "#edf5ff"; font.pixelSize: Appearance.px(32); textFormat: Text.PlainText; elide: Text.ElideRight
@@ -194,28 +195,62 @@ FocusScope {
     }
     Caption {
         x: 100; y: 184; width: 1720; color: Appearance.muted
-        text: !view.snapshot ? "Checking…" : view.displayPage ? "Active  ·  " + view.snapshot.output + "  ·  " + view.snapshot.resolution +
-              " at " + view.snapshot.refreshRate.toFixed(2) + " Hz  ·  " + Math.round(view.snapshot.scale * 100) + "%" :
-              view.networkPage ? "Select Wi-Fi to join or leave a network." : "Live readings  ·  Updated every four seconds"
+        text: !view.snapshot && !view.notice ? "Checking…" : ""
+    }
+    // Only the saved layout and wallpaper. Mode changes still use the
+    // separate timed confirmation over the actual display.
+    Item {
+        visible: view.displayPage && !!view.snapshot
+        x: 90; y: 310; width: 588; height: 355
+        Rectangle {
+            anchors.fill: parent; radius: 22; color: "#050812"; border.width: 3; border.color: "#739bafde"
+            Image {
+                anchors.fill: parent; anchors.margins: 12
+                fillMode: Image.PreserveAspectCrop
+                source: view.snapshot?.wallpaper === "aurora" ? "aurora.jpg" : ""
+            }
+            Caption {
+                x: 53; y: 85; text: Qt.formatTime(view.now, "HH:mm")
+                font.pixelSize: Appearance.px(58); font.weight: Font.Light
+            }
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter; y: 252; spacing: 9
+                readonly property bool dock: view.snapshot?.homeLayout === "dock"
+                Repeater {
+                    model: parent.dock ? 9 : 4
+                    Rectangle {
+                        required property int index
+                        width: parent.dock ? 46 : 110; height: 43; radius: 10
+                        color: index ? "#ab34425c" : Appearance.accent
+                        border.color: "#4bffffff"
+                    }
+                }
+            }
+        }
+        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 355; width: 94; height: 24; color: "#495670" }
+        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 377; width: 224; height: 6; radius: 3; color: "#8394ae" }
+        Caption {
+            anchors.horizontalCenter: parent.horizontalCenter; y: 418; width: parent.width
+            horizontalAlignment: Text.AlignHCenter; color: Appearance.muted
+            text: view.snapshot?.output ?? ""
+        }
     }
     ListView {
         id: list
-        x: 80; y: 260; width: 1760; height: 645; clip: true; spacing: 12
+        x: view.displayPage ? 744 : 80; y: 206; width: 1840 - x; height: 732; clip: true; spacing: 12
         model: view.rows.length
         delegate: Panel {
             required property int index
             readonly property var entry: view.rows[index] || []
             width: list.width; height: 81; scale: 1
-            surface: "#15161c"; base: "#15161c"
-            border.color: highlighted ? Appearance.accent : "transparent"
-            radius: 14
+            radius: 21
             highlighted: ListView.isCurrentItem && !view.preview
             Caption {
-                x: 38; width: 530; anchors.verticalCenter: parent.verticalCenter
+                x: 38; width: 495; anchors.verticalCenter: parent.verticalCenter
                 text: entry[0] || ""; font.weight: Font.Medium
             }
             Caption {
-                x: 580; width: 1140; anchors.verticalCenter: parent.verticalCenter
+                x: 550; width: parent.width - x - 40; anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: Text.AlignRight
                 text: entry[1] || ""; color: highlighted ? "white" : Appearance.muted
             }
@@ -224,9 +259,9 @@ FocusScope {
     }
     Caption {
         x: 95; y: 951; width: 1720; color: Appearance.accent; font.pixelSize: Appearance.px(26)
-        text: view.notice || (view.displayPage ? client.running && client.action !== "display" ? "Checking display…" :
-              "↑ ↓   Navigate      ← →   Change      OK   Test mode / select      Back   Settings" :
-              "↑ ↓   Navigate      OK   Select      Back   Settings      Home   Dashboard")
+        text: view.notice || (view.displayPage && client.running && client.action !== "display" ? "Checking display…" :
+              view.displayPage && ["resolution", "rate", "scale"].includes(view.rows[list.currentIndex]?.[2])
+              ? "← →   Adjust      OK   Preview" : "")
     }
     Loader {
         id: tester
