@@ -65,8 +65,9 @@ During local playback, **OK** pauses or resumes. **Left/Right** seeks
 ten seconds rather than jumping to the nearest keyframe. **Back**,
 **Home** and **Stop** close the player. Reopening an unfinished video
 resumes it during the same Core session. Finishing the video clears the
-position. Music starts from the beginning. An unreadable file returns
-to the dashboard with a notice.
+position. Music starts from the beginning. When the player finishes or
+rejects a file, the folder stays on the selected row. Repeated OK presses
+while the player starts do not restart it. Home and Stop still return Home.
 
 Classic uses the same Apps grid. **Quick launch** is below the media row.
 The six saved pins and their order are unchanged. Receiving still requires
@@ -80,6 +81,12 @@ Run `python3 -B tests/visus-library.py` with the same dependencies.
 It checks empty folders, late arrivals, unsupported extensions,
 rapid movement, visible selection and exact playback requests in two
 102-file libraries. It does not test mpv or saved playback positions.
+
+Add `--continuity` with aiohttp and dbus-next to exercise the dashboard
+and local Core together in Classic and Dock. A private MPRIS fixture and
+simulated processes check focus, startup failures and that Spotify stays
+paused after handoff. No audio is played; this cannot establish audible
+continuity or hardware decoding.
 
 For real playback, pass the built system's bindings to
 `python3 -B tests/visus-playback.py "$out/etc/visus/mpv-input.conf"`.

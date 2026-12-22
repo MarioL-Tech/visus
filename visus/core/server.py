@@ -157,7 +157,10 @@ class Core:
                             self.emit("spotify-login-prompt", private=True)
                             active = self.media.active
             if not self.media.lock.locked() and (self.last_active != active or self.last_spotify != self.media.spotify_pid):
-                if self.last_active and not active:
+                # The local file list stays mounted behind mpv. On its
+                # own exit, reveal the selected row instead of navigating
+                # away. Explicit Home and Stop still navigate to Home.
+                if self.last_active and not active and not (player and self.last_active == "mpv"):
                     self.emit("navigate", private=True, page="home")
                 self.publish_active()
             if self.subscribers:
@@ -399,8 +402,10 @@ class Core:
         if group in ("app", "media") or name == "spotify.control":
             try:
                 return await self.playback(name, data)
-            except (OSError, RuntimeError, TimeoutError):
-                if name in ("app.launch", "media.play") and self.media.apps.active == "spotify":
+            except (OSError, RuntimeError, TimeoutError) as error:
+                if name == "media.play" and isinstance(error, OSError) and error.filename == "mpv":
+                    self.notify("system", "Local player unavailable")
+                elif name in ("app.launch", "media.play") and self.media.apps.active == "spotify":
                     self.notify("system", "Could not switch players · Stop Spotify and try again")
                 raise
         if name == "handset.type":

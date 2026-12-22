@@ -119,6 +119,7 @@ ShellRoot {
         { title: "Back", action: "back" }
     ]
     readonly property bool browsing: page === "Videos" || page === "Music"
+    property bool startingFile: false
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
     readonly property int tileColumns: home || page === "apps" ? 4 : 3
     readonly property var tiles: ({
@@ -269,6 +270,12 @@ ShellRoot {
 
     function send(name, data = {}) {
         if (!online) { message = "Waiting for Visus Core"; return }
+        if (name === "media.play") {
+            // Some receivers send distinct OK presses, not auto-repeat.
+            if (startingFile || activeApp) return
+            startingFile = true
+            message = ""
+        }
         const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(data)] })
         call.running = true
     }
@@ -276,6 +283,7 @@ ShellRoot {
         id: request
         Process {
             onExited: (code, status) => {
+                if (command[1] === "media.play") root.startingFile = false
                 if (command[1] === "assistant.ask" && (code || status) &&
                         root.filmRequest === JSON.parse(command[2]).id) root.withdrawFilm()
                 if (command[1] === "assistant.withdraw") { destroy(); return }

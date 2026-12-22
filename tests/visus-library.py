@@ -1,6 +1,7 @@
 """Real local-library navigation, with a stub Core and disposable files."""
 import asyncio
 import subprocess
+import sys
 
 from visus_wayland import run, wait_for_dock
 
@@ -70,4 +71,154 @@ async def library(tv):
     print("Local library filters, live arrivals, page jumps and selection passed")
 
 
-run(library)
+async def continuity(tv, layout):
+    """Real dashboard, local Core and private MPRIS. Never launch a media app."""
+    import os
+    from pathlib import Path
+    import shlex
+    from unittest.mock import AsyncMock, Mock, patch
+
+    from aiohttp import web
+    from visus_wayland import DASHBOARD, player
+
+    runtime = tv.root / "visus"
+    runtime.mkdir()
+    client = shlex.join([sys.executable, "-B", str(DASHBOARD.parent / "core/client.py")])
+    (tv.root / "visusctl").write_text(f'#!/bin/sh\nexec {client} "$@"\n')
+    sys.path.insert(0, str(DASHBOARD.parent / "core"))
+    from server import Core
+    from transport import application
+
+    commands, starts, pauses, moves = [], [], [], []
+    bus, controls = await player(tv.env["DBUS_SESSION_BUS_ADDRESS"], 4242, commands)
+    browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+    paused = False
+    ready = asyncio.Event()
+    spawn = asyncio.create_subprocess_exec
+
+    async def pause(pid):
+        nonlocal paused
+        assert pid == browser.pid
+        pauses.append(pid)
+        paused = True
+        controls(True, status="Paused")
+        return Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+
+    async def move(pid, *, hide):
+        assert pid == browser.pid and paused
+        moves.append(hide)
+
+    async def start(program, *args, **kwargs):
+        if program == "wtype":
+            return await spawn(program, *args, **kwargs)
+        assert program == "mpv" and paused and moves[-1] and media.player is None
+        name = Path(args[-1]).name
+        starts.append(name)
+        if name.startswith("01"):
+            await asyncio.wait_for(ready.wait(), 4)
+        if name.startswith("02"):
+            raise FileNotFoundError(2, "Synthetic launch failure", program)
+        return Mock(returncode=None, wait=AsyncMock())
+
+    def selected(index):
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
+            f"120,{410 + 110 * index} 1650x5", "-"], env=tv.env)
+        return ppm.count(bytes.fromhex("83f7d1")) > 1000
+
+    with patch.dict(os.environ, tv.env, clear=True), patch("systeminfo.CONFIG", tv.root / "config-dir"), \
+            patch("media.pause_spotify", pause), patch("media.move_spotify", move), \
+            patch("media.run", new_callable=AsyncMock) as control, \
+            patch("apps.Apps._status", return_value={}), patch("apps.Apps._launch", new_callable=AsyncMock) as launch, \
+            patch("asyncio.create_subprocess_exec", start):
+        core = Core(runtime, tv.root / "config-dir")
+        core.notify = Mock(wraps=core.notify)
+        media = core.media
+        media.apps.current = "spotify"
+        media.apps.process = browser
+        await core.handle("app.home", {}, True)
+        runner = web.AppRunner(application(core, DASHBOARD.parent / "remote", True),
+                               access_log=None, shutdown_timeout=.2)
+        await runner.setup()
+        await web.UnixSite(runner, str(runtime / "core.sock")).start()
+        poll = asyncio.create_task(core.poll())
+        try:
+            for folder, ext in (("Videos", ".mp4"), ("Music", ".flac")):
+                directory = tv.root / folder
+                directory.mkdir()
+                for name in ("00", "01", "02", "03"):
+                    (directory / (name + ext)).touch()
+                (directory / "unsupported.txt").touch()
+            tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
+            await tv.wait_for(lambda: bool(core.subscribers))
+            core.emit("preferences", preferences=dict(homeLayout=layout, animations=False,
+                                                      wallpaper="solid", saver=0, timeout=0))
+            await asyncio.sleep(.5)
+            if layout == "dock":
+                await wait_for_dock(tv)
+                await tv.keys("Down")
+            await tv.keys("Return")
+            await tv.wait_for(lambda: selected(0))
+            await tv.keys("Escape", "Right", "Return")
+            await tv.wait_for(lambda: selected(0))
+            await tv.keys("Down")
+            await tv.wait_for(lambda: selected(1))
+            try:
+                await core.handle("media.play", {"folder": "Music", "file": "unsupported.txt"}, True)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Unsupported file accepted")
+            assert not starts and not pauses and not moves and not commands
+            assert media.spotify_pid == browser.pid and not browser.terminate.called
+            for index, result in ((1, 2), (2, None), (3, 0)):
+                if index > 1:
+                    await tv.keys("Down")
+                await tv.wait_for(lambda: selected(index))
+                await tv.keys("Return")
+                await tv.wait_for(lambda: len(starts) >= index)
+                if index == 1:
+                    # Several independent OK presses can arrive while
+                    # Core still awaits the foreground player.
+                    await tv.keys("Return", "Return")
+                    ready.set()
+                    await tv.wait_for(lambda: not media.lock.locked())
+                    assert len(starts) == 1, "Repeated OK restarted the player"
+                assert starts[-1] == f"0{index}.flac"
+                if result is not None:
+                    await tv.wait_for(lambda: core.last_active == "mpv")
+                    assert media.held.process is browser and media.spotify_pid == 0
+                    media.player.returncode = result
+                await tv.wait_for(lambda: media.spotify_pid == browser.pid and not media.lock.locked())
+                await tv.wait_for(lambda: selected(index))
+                assert len(starts) == len(pauses) == index and moves == [True, False] * index
+                if result == 2:
+                    core.notify.assert_called_with("system", "Could not play this file")
+                elif result is None:
+                    core.notify.assert_called_with("system", "Local player unavailable")
+                assert media.apps.process is browser and media.guard is None and media.player is None
+                assert not commands and not browser.terminate.called and paused
+                launch.assert_not_awaited()
+                control.assert_not_awaited()
+            # Explicit Home is different from the player exiting. Check
+            # the dashboard and the original paused music session.
+            await core.handle("app.home", {}, True)
+            await tv.wait_for(lambda: not selected(3))
+            if layout == "dock":
+                await wait_for_dock(tv)
+            assert media.apps.process is browser and media.spotify_pid == browser.pid
+            assert not commands and not browser.terminate.called
+            control.assert_not_awaited()
+            print(layout, "folder browsing, failed and normal exits, paused Spotify and file focus passed")
+        finally:
+            poll.cancel()
+            await asyncio.gather(poll, return_exceptions=True)
+            await media.home()
+            await runner.cleanup()
+            bus.disconnect()
+
+
+if sys.argv[1:] == ["--continuity"]:
+    for layout in ("classic", "dock"):
+        run(lambda tv: continuity(tv, layout), replies=None)
+else:
+    run(library)

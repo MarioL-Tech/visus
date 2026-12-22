@@ -671,6 +671,14 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
 - [ ] Verify the same player survives a switch to another app and
   returns paused. A real playback check requires separate permission.
 
+- **Local file return.** The offline `tests/visus-library.py --continuity`
+  fixture exercises Classic and Dock with a temporary Core and fake players.
+  Browsing leaves Spotify alone. Repeated OK during startup used to replace
+  the player, and player exit sent the viewer Home. Keep the file selected
+  after a normal or failed exit and retain the same paused Spotify session.
+  A missing local player should not suggest closing Spotify.
+  Next: interrupt a delayed handoff with Home and check whether any queued
+  request starts a player after returning. Use only disposable players.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
