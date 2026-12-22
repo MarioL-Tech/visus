@@ -1,7 +1,6 @@
 'use strict';
 
 const sharing = $('#sharing');
-const fileInput = $('#photo-file');
 const selectPhoto = $('#photo-select');
 const photoStatus = $('#photo-status');
 const closePhoto = $('#photo-close');
@@ -107,7 +106,6 @@ async function stopSharing(errorMessage = '') {
 const photoInstructions = $('#share-instructions').textContent;
 let reviewedFile = null;
 const desktopFile = $('#desktop-file');
-const picker = $('#desktop-picker');
 const desktopStatus = $('#desktop-status');
 const desktopHint = desktopStatus.textContent;
 
@@ -164,7 +162,7 @@ async function review(files) {
     if (owner !== token || document.querySelector('dialog[open]') || transfer || stopping) return;
     desktopStatus.textContent = desktopHint;
     openSharing(video);
-    reviewedFile = file;
+    reviewedFile = { file, owner };
     photoStatus.textContent = file.name + ' · ' + (file.size / 1048576).toFixed(2) + ' MiB. ' + photoStatus.textContent;
     selectPhoto.textContent = video ? 'Send video' : 'Send photo';
     closePhoto.focus();
@@ -175,11 +173,7 @@ async function review(files) {
     desktopFile.disabled = false;
   }
 }
-desktopFile.onclick = () => picker.click();
-picker.onchange = () => {
-  if (picker.files.length) review(picker.files);
-  picker.value = '';
-};
+desktopFile.onclick = () => chooseFile('#desktop-picker', review);
 for (const name of ['dragover', 'drop']) {
   window.addEventListener(name, event => {
     if (!event.dataTransfer.types.includes('Files')) return;
@@ -195,7 +189,7 @@ function openSharing(video) {
   $('#share-instructions').textContent = video
     ? 'Open Apps → Receive video on TV. Choose a fast-start MP4 up to 2 GiB. Approve on the TV with the G20S or F12.'
     : photoInstructions;
-  fileInput.accept = video ? 'video/mp4' : 'image/jpeg,image/png';
+  $('#photo-file').accept = video ? 'video/mp4' : 'image/jpeg,image/png';
   photoStatus.textContent = video
     ? 'The file includes embedded metadata. Keep this page awake. Limit 2 hours.'
     : 'Only display pixels are sent, not your original file.';
@@ -214,6 +208,7 @@ sharing.oncancel = event => {
 };
 sharing.onclose = () => {
   if (sharing.open) return;
+  if (pendingPicker?.input.id === 'photo-file') pendingPicker = null;
   reviewedFile = null;
   photoStatus.textContent = '';
   // Pairing can be revoked while the dialog is open.
@@ -224,17 +219,33 @@ sharing.onclose = () => {
 selectPhoto.onclick = () => {
   if (stopping) return stopSharing();
   if (sharing.dataset.kind === 'screen') return transfer?.choose?.();
-  if (!reviewedFile) return fileInput.click();
-  const file = reviewedFile;
+  if (!reviewedFile) return chooseFile('#photo-file', files => sendFile(files[0]));
+  const { file, owner } = reviewedFile;
   reviewedFile = null;
+  if (owner !== token) return sharing.close();
   selectPhoto.textContent = sharing.dataset.kind === 'video' ? 'Choose video' : 'Choose photo';
   sendFile(file, true);
 };
-fileInput.onchange = () => {
-  const file = fileInput.files[0];
-  fileInput.value = '';
-  sendFile(file);
-};
+function chooseFile(selector, selected) {
+  // A native picker may finish after the dialog closed or another
+  // selection began. Give each click its own event target.
+  const previous = $(selector), input = previous.cloneNode();
+  previous.replaceWith(input);
+  pendingPicker = { input, owner: token };
+  input.oncancel = event => {
+    event.stopPropagation(); // Cancel the picker, not the surrounding dialog.
+    if (pendingPicker?.input === input) pendingPicker = null;
+  };
+  input.onchange = () => {
+    const files = Array.from(input.files);
+    input.value = '';
+    if (pendingPicker?.input !== input) return;
+    const owner = pendingPicker.owner;
+    pendingPicker = null;
+    if (owner && owner === token && files.length) selected(files);
+  };
+  input.click();
+}
 async function sendFile(file, reviewed = false) {
   if (!file || !sharing.open || !token || transfer || stopping) return;
   const video = sharing.dataset.kind === 'video';

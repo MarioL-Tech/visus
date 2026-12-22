@@ -9,6 +9,7 @@ let checking = false;
 let hold;
 let drag;
 let inputSession = 0;
+let pendingPicker = null;
 
 function message(text, error = false) {
   $('#status').textContent = text;
@@ -260,19 +261,21 @@ for (const button of document.querySelectorAll('#remote button:not(.accent), [da
   button.onclick = event => { if (event.detail) event.stopPropagation(); };
   button.oncontextmenu = event => event.preventDefault();
 }
-function cancelGestures() {
+function cancelGestures(keepPicker = false) {
   // An interrupted desktop file check must not open a dialog afterward.
   inputSession++;
+  if (!keepPicker) pendingPicker = null;
   stopHold();
   drag = null;
 }
-function interruptInput() {
-  cancelGestures();
+function interruptInput(keepPicker = false) {
+  cancelGestures(keepPicker);
   pending.length = 0;
 }
-window.addEventListener('blur', interruptInput);
+// A native file picker can itself hide or blur the browser.
+window.addEventListener('blur', () => interruptInput(true));
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) interruptInput();
+  if (document.hidden) interruptInput(true);
   else refresh();
 });
 window.addEventListener('online', refresh);

@@ -11,6 +11,9 @@ gesture, lift your finger and start a new gesture after returning.
 Opening a power, sharing or Forget pairing dialog ends a held arrow,
 volume repeat or touchpad gesture. If this interrupts a desktop video
 check before review, choose the file again. It isn't sent automatically.
+Each file picker is for one selection only. If you cancel, change panels
+or pair again, choose the file again. A native picker temporarily hiding
+the browser is normal and does not by itself cancel your selection.
 
 Tap **Touch & type** to move the pointer, tap to click, or send text to a focused TV field. The text field is visible; do not use it for secrets. Apps determine which input and playback controls they support. Only the public UI shell is cached. A network connection is required; the remote never replays requests after reconnecting.
 

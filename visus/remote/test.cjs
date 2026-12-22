@@ -264,7 +264,47 @@ async function run() {
     const {width, height, pixels} = await displayPixels(await new Promise(r => canvas.toBlob(r)));
     return [width, height, pixels.length];
   })()`), [540, 1080, 540 * 1080 * 3]);
+  // Intercept the hidden input's click; never open a desktop file picker.
+  await js(`{
+    window.chooser = null;
+    document.addEventListener('click', event => {
+      if (!['photo-file', 'desktop-picker'].includes(event.target.id)) return;
+      event.preventDefault();
+      window.chooser = event.target;
+    }, true);
+    true;
+  }`);
+  await click('#photo-select');
+  assert(await js("chooser?.accept === 'image/jpeg,image/png'"));
+  await js("window.oldInput = chooser; true");
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  await click('#send-photo');
+  await click('#photo-select');
+  await js(`{
+    const files = new DataTransfer();
+    files.items.add(new File([new Uint8Array(8)], 'sample.png', {type:'image/png'}));
+    oldInput.files = files.files;
+    oldInput.dispatchEvent(new Event('change'));
+    delete window.oldInput;
+    true;
+  }`);
+  assert(await js("photoStatus.textContent.includes('Only display pixels') && !transfer && !selectPhoto.disabled"),
+         'Old chooser reached replacement dialog');
+  await js(`{
+    chooser.dispatchEvent(new Event('cancel', {bubbles:true}));
+    const files = new DataTransfer();
+    files.items.add(new File([new Uint8Array(8)], 'sample.png', {type:'image/png'}));
+    chooser.files = files.files;
+    chooser.dispatchEvent(new Event('change'));
+    true;
+  }`);
+  assert(await js("sharing.open && !transfer && !selectPhoto.disabled && photoStatus.textContent.includes('Only display pixels')"),
+         'Picker cancellation did not stay local');
+  assert.deepEqual(calls, []);
   const chooseRedPixel = () => js(`new Promise(resolve => {
+    selectPhoto.click();
+    window.dispatchEvent(new Event('blur'));
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const ctx = canvas.getContext('2d');
@@ -272,8 +312,8 @@ async function run() {
     canvas.toBlob(blob => {
       const data = new DataTransfer();
       data.items.add(new File([blob], 'private.png', {type: blob.type}));
-      $('#photo-file').files = data.files;
-      $('#photo-file').dispatchEvent(new Event('change'));
+      chooser.files = data.files;
+      chooser.dispatchEvent(new Event('change'));
       resolve(true);
     });
   })`);
@@ -309,13 +349,14 @@ async function run() {
   assert.equal(chunks, 1);
   await click('#send-video');
   const chooseMP4 = fast => js(`{
+    selectPhoto.click();
     const files = new DataTransfer();
     const bytes = new Uint8Array(98314);
     bytes.set([0,0,0,16,102,116,121,112]);
     bytes.set([0,0,0,16,...(${fast} ? [109,111,111,118] : [109,100,97,116])],16);
     files.items.add(new File([bytes], 'private.mp4', {type:'video/mp4'}));
-    fileInput.files = files.files;
-    fileInput.dispatchEvent(new Event('change'));
+    chooser.files = files.files;
+    chooser.dispatchEvent(new Event('change'));
   }`);
   await chooseMP4(false);
   await waitFor("photoStatus.textContent.includes('fast-start') || photoStatus.textContent.includes('Waiting for TV approval')");
@@ -362,12 +403,27 @@ async function run() {
   win.setContentSize(1100, 850);
   await waitFor('innerWidth === 1100 && $("#desktop-file")?.offsetWidth > 0');
   assert(await js('$("#desktop").getBoundingClientRect().left > $("nav").getBoundingClientRect().right && document.documentElement.scrollWidth <= innerWidth'));
-  await js(`{
+  const finishPicker = () => js(`{
     const data = new DataTransfer();
     data.items.add(new File([new Uint8Array(20)], 'local.png', {type:'image/png'}));
-    picker.files = data.files;
-    picker.dispatchEvent(new Event('change'));
+    chooser.files = data.files;
+    chooser.dispatchEvent(new Event('change'));
+    true;
   }`);
+  await click('#desktop-file');
+  assert(await js("chooser.id === 'desktop-picker'"));
+  await click('#power');
+  await click('#cancel');
+  await finishPicker();
+  assert(!await js('sharing.open || reviewedFile'), 'Obsolete desktop picker opened review');
+  await click('#desktop-file');
+  await js("window.savedTestOwner = token; token = 'replacement-test-owner'; true");
+  await finishPicker();
+  await js("token = window.savedTestOwner; delete window.savedTestOwner");
+  assert(!await js('sharing.open || reviewedFile'), 'Obsolete review opened after owner change');
+  await click('#desktop-file');
+  await js("window.dispatchEvent(new Event('blur'))");
+  await finishPicker();
   await waitFor('sharing.open && selectPhoto.textContent === "Send photo" && document.activeElement === closePhoto');
   await click('#photo-close');
   await waitFor('!sharing.open && !reviewedFile');
@@ -413,6 +469,13 @@ async function run() {
   await waitFor('!sharing.open && !reviewedFile');
   assert.deepEqual(calls.splice(0), []);
   videoBytes = 0;
+  await drop(1, true);
+  await waitFor('sharing.open && !!reviewedFile');
+  await js("window.savedTestOwner = token; token = 'replacement-test-owner'; selectPhoto.click(); true");
+  assert(!await js('!!transfer'), 'Previous review started a transfer under another pairing');
+  await js("token = window.savedTestOwner; delete window.savedTestOwner");
+  await waitFor('!sharing.open && !reviewedFile');
+  assert.deepEqual(calls, []);
   await drop(1, true);
   await waitFor('sharing.open');
   await click('#photo-select');

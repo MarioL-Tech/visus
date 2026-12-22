@@ -764,8 +764,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   A desktop MP4 check that completes after a dialog opened and closed
   must not reopen file review. Exercise a fresh drop afterward.
   Check stale touchpad release and late file errors too, then a fresh
-  tap. Next: check whether a cancelled phone file selection can leak
-  into a later sharing dialog.
+  tap. A stale file input could deliver a delayed selection into the
+  next dialog. Use a new input per click, discard interrupted requests,
+  and bind picker results and desktop Send to the same pairing. Synthetic
+  browser events cover cancellation, replacement, blur, a different
+  pairing and successful fresh photo/video sends. No native OS picker
+  was opened. Next: check the old control session while a new pairing
+  response is in flight.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
