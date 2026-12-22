@@ -1824,6 +1824,82 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 await pause_spotify(123)
             watch.terminate.assert_called_once()
 
+    async def test_home_during_spotify_repause(self):
+        media = self.core.media
+        for reply in (b"Paused\n", b"Stopped\n", b""):
+            browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+            browser.terminate.side_effect = lambda: setattr(browser, "returncode", 0)
+            media.apps.current = "spotify"
+            media.apps.process = browser
+            media.parked = True
+            watch = Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+            started, release, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+            async def pause(*args):
+                self.assertEqual(args, ("playerctl", "-p", "chromium.instance4242", "pause"))
+                started.set()
+                await release.wait()
+                completed.set()
+                if reply:
+                    watch.stdout.feed_data(reply)
+                else:
+                    watch.stdout.feed_eof()
+
+            with self.subTest(reply=reply), patch("media.pause_spotify", return_value=watch), \
+                    patch("media.run", side_effect=pause) as command, patch("media.move_spotify") as move:
+                await media.hold_music()
+                watch.stdout.feed_data(b"Playing\n")
+                await asyncio.wait_for(started.wait(), 1)
+                home = asyncio.create_task(self.core.handle("app.home", {}, True))
+                await asyncio.sleep(0)
+                release.set()
+                await asyncio.wait_for(home, 2)
+                command.assert_awaited_once()
+                self.assertTrue(completed.is_set(), "Home aborted the targeted pause")
+                self.assertIsNone(media.held)
+                self.assertIsNone(media.guard)
+                if reply == b"Paused\n":
+                    browser.terminate.assert_not_called()
+                    move.assert_awaited_with(4242, hide=False)
+                    self.assertEqual(media.spotify_pid, browser.pid)
+                else:
+                    browser.terminate.assert_called_once_with()
+                    move.assert_awaited_once_with(4242, hide=True)
+                    self.assertEqual(media.spotify_pid, 0)
+
+    async def test_home_drains_queued_spotify_state(self):
+        media = self.core.media
+        for disconnected in (None, "eof", "read error"):
+            browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+            browser.terminate.side_effect = lambda: setattr(browser, "returncode", 0)
+            media.apps.current = "spotify"
+            media.apps.process = browser
+            media.parked = True
+            watch = Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+            with self.subTest(disconnected=disconnected), patch("media.pause_spotify", return_value=watch), \
+                    patch("media.run") as command, patch("media.move_spotify"):
+                await media.hold_music()
+                if disconnected == "read error":
+                    watch.stdout.set_exception(OSError("watch lost"))
+                elif disconnected:
+                    watch.stdout.feed_eof()
+                else:
+                    watch.stdout.feed_data(b"Playing\nPaused\nPlaying\nPaused\n")
+                # Home takes the media lock before the watch gets a turn.
+                async with asyncio.timeout(2):
+                    await self.core.handle("app.home", {}, True)
+                self.assertIsNone(media.guard)
+                self.assertIsNone(media.repause)
+                self.assertIsNone(media.held)
+                if disconnected:
+                    browser.terminate.assert_called_once_with()
+                    command.assert_not_awaited()
+                else:
+                    self.assertEqual(media.spotify_pid, browser.pid)
+                    self.assertEqual(command.await_count, 2)
+                    for call in command.await_args_list:
+                        self.assertEqual(call.args, ("playerctl", "-p", "chromium.instance4242", "pause"))
+
     async def test_handoff_preserves_spotify_across_clients_and_local_files(self):
         media = self.core.media
         async def launch(app):

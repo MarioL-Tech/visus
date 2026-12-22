@@ -155,14 +155,22 @@ exec {client} "$@"
                 for name in ("00", "01", "02", "03"):
                     (directory / (name + ext)).touch()
                 (directory / "unsupported.txt").touch()
+            # Keep a keyboard attached when the player covers Home.
+            tv.start("wtype", "-s", "90000")
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
             await tv.wait_for(lambda: bool(core.subscribers))
             core.emit("preferences", preferences=dict(homeLayout=layout, animations=False,
                                                       wallpaper="solid", saver=0, timeout=0))
-            await asyncio.sleep(.5)
             if layout == "dock":
                 await wait_for_dock(tv)
                 await tv.keys("Down")
+            else:
+                def videos_ready():
+                    ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
+                        "115,600 12x12", "-"], env=tv.env)
+                    return ppm.count(bytes.fromhex("83f7d1")) > 30
+
+                await tv.wait_for(videos_ready)
             await tv.keys("Return")
             await tv.wait_for(lambda: selected(0))
             await tv.keys("Escape", "Right", "Return")

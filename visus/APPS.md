@@ -410,6 +410,13 @@ back to the widget. Select Play yourself to resume. Opening Spotify
 directly also leaves playback paused. The queue and position stay in
 the original browser, not in Visus storage.
 
+If another controller requests Play while Spotify is hidden, Visus asks
+that browser to pause again. Returning Home waits up to three seconds for
+an outstanding pause confirmation before restoring the widget. If the
+watch disconnects or the pause fails, Visus closes that browser instead.
+This does not prevent an external controller from starting music again
+after the handoff.
+
 If Chrome has no local media session (for example, playback is on a
 different device), Visus closes that window as before. If a local session
 cannot confirm pause, the switch is cancelled. Stop Spotify explicitly

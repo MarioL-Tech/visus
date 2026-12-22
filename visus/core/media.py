@@ -149,6 +149,7 @@ class Media:
         self.apps = Apps()
         self.held = None
         self.guard = None
+        self.repause = None
         self.watch = None
         self.parked = False
         self.player = None
@@ -223,7 +224,10 @@ class Media:
         try:
             while held.active and (line := await watch.stdout.readline()):
                 if line.strip() == b"Playing":
-                    await confirm_pause(watch, f"chromium.instance{held.process.pid}", b"Playing")
+                    self.repause = asyncio.create_task(
+                        confirm_pause(watch, f"chromium.instance{held.process.pid}", b"Playing"))
+                    await self.repause
+                    self.repause = None
         except (OSError, RuntimeError, TimeoutError):
             pass
         async with self.lock:
@@ -234,6 +238,7 @@ class Media:
                 self.held = None
                 self.watch = None
                 self.guard = None
+                self.repause = None
 
     async def stop_guard(self):
         self.guard.cancel()
@@ -242,11 +247,26 @@ class Media:
         await stop_watch(self.watch)
         self.watch = None
         self.guard = None
+        self.repause = None
 
     async def restore_music(self):
         if not self.held:
             return
         await self.apps.close()
+        # Home may race the guard's targeted pause after an external Play.
+        # Await only that bounded operation, not the guard (it needs our lock).
+        try:
+            async with asyncio.timeout(3):
+                # Let the reader consume already queued state changes,
+                # including another Play immediately following Paused.
+                await asyncio.sleep(0)
+                while self.repause is not None:
+                    await asyncio.shield(self.repause)
+                    await asyncio.sleep(0)
+                if self.watch.stdout.at_eof() or self.watch.stdout.exception() is not None:
+                    raise RuntimeError("Spotify watch closed")
+        except (OSError, RuntimeError, TimeoutError):
+            await self.held.close()
         await self.stop_guard()
         self.apps, self.held = self.held, None
         self.parked = True

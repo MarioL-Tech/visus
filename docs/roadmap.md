@@ -680,8 +680,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   Holding the launch client before submission reproduced a file starting
   after Home. Both layouts now withdraw it, allow a fresh selection, and
   stop the foreground player rather than Spotify on Home.
-  Next: check Home while a hidden player is responding to an external
-  Play request. Use only disposable players.
+  Home could also interrupt an external Play correction. Core now waits
+  for the targeted pause without waiting on the guard's media lock.
+  Synthetic tests cover delayed and queued Play, missing confirmation
+  and watch disconnect. Only a confirmed paused session returns. This
+  is process and control evidence, not proof of silence or gaplessness.
+  Next: keep a regression for the five local approval clients, including
+  rejection of replies for a different purpose.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
