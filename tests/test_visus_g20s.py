@@ -120,6 +120,38 @@ class ReceiverTest(unittest.TestCase):
 
 
 class ApprovalTest(unittest.TestCase):
+    def test_request_purpose_matrix(self):
+        # Exercise the actual CLI with a connected socketpair only. Capture
+        # the requested destination instead of connecting to a service.
+        import runpy
+        import socket
+        from unittest.mock import MagicMock, Mock
+
+        purposes = ("spotify", "phone", "share", "revoke", "jellyfin")
+        for purpose in purposes:
+            arg = "--request" if purpose == "spotify" else "--request-" + purpose
+            for reply in (*purposes, "", "missing-ready", "truncated"):
+                reader, writer = socket.socketpair()
+                with self.subTest(purpose=purpose, reply=reply), reader, writer:
+                    wire = "ready\n" + (reply + "\n" if reply else "")
+                    if reply == "missing-ready":
+                        wire = purpose + "\n"
+                    elif reply == "truncated":
+                        wire = "ready\n" + purpose
+                    writer.sendall(wire.encode())
+                    writer.shutdown(socket.SHUT_WR)
+                    channel = MagicMock()
+                    channel.__enter__.return_value = channel
+                    channel.makefile.side_effect = reader.makefile
+                    with patch("socket.socket", return_value=channel), \
+                            patch.object(sys, "argv", ["fixture", arg]), \
+                            patch("os.uname", return_value=Mock(machine="x86_64")), \
+                            redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as result:
+                        runpy.run_path(probe.__file__, run_name="__main__")
+                    channel.connect.assert_called_once_with(f"/run/visus-{purpose}-approval.sock")
+                    self.assertEqual(output.getvalue(), "" if reply == "missing-ready" else "ready\n")
+                    self.assertEqual(result.exception.code, 0 if reply == purpose else 1)
+
     def simulate(self, events, disconnected=False, release_sync=None):
         # Reconstruct the measured tap and hold. Times are relative to
         # readiness, in milliseconds. Use a private socket and fake evdev.

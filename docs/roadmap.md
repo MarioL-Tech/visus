@@ -499,8 +499,10 @@ all consent, account selection and real-device validation.
     loss, wrong replies and fresh approval. With phone control disabled,
     a separate OK was required. Only a command stub received the dummy URL.
     A disposable layout check fitted a 512-character address at 1080p.
-    Next offline check: keep a regression for the five approval clients
-    accepting only their own replies, including the Jellyfin client.
+    `test_request_purpose_matrix` checks all five approval clients with
+    disposable socket pairs: five matching replies, 20 wrong purposes and
+    15 missing or truncated handshakes. Each client must select its own
+    socket and report readiness only after the handshake. No physical input.
     Real-device layout, server connection and physical approval are pending.
   - **Home Assistant.** OK on either setup field opens an address keyboard
     or a separate masked token editor. `tests/visus-settings.py` passed
@@ -685,8 +687,8 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   Synthetic tests cover delayed and queued Play, missing confirmation
   and watch disconnect. Only a confirmed paused session returns. This
   is process and control evidence, not proof of silence or gaplessness.
-  Next: keep a regression for the five local approval clients, including
-  rejection of replies for a different purpose.
+  Next: simulate explicit Stop during foreground playback and a separate
+  Spotify Stop after returning to Home. Check which process is closed.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
