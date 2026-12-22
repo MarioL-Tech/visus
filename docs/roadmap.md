@@ -721,8 +721,12 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   disappears (Classic) or changes extension case (Dock) while the simulated
   player covers Home. Check the removal notice, no selected row and no
   launch request on OK. Down selects a visibly different title; a fresh
-  OK starts only that file. Next: interrupt a pending launch with Back or
-  a watch replacement, then check recovery without replay.
+  OK starts only that file. A file delayed before submission could also
+  start after Quick settings, Smart Home or another app took over. The
+  private fixture covers all three interruptions, Back, watch loss and
+  a passive notice. Check the original title and exact fresh OK request.
+  Next: handle a file already queued in Core when another app wins the
+  media lock. Keep this separate from cancellation before submission.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

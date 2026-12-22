@@ -73,9 +73,11 @@ resumes it during the same Core session. Finishing the video clears the
 position. Music starts from the beginning. When the player finishes or
 rejects a file, the folder stays on the selected row. Repeated OK presses
 while the player starts do not restart it. Home and Stop still return Home.
-Leaving a folder withdraws a launch still waiting to reach Core. Once
-submitted, use Home or Stop to end playback; cancelling a local command
-cannot recall a request Core has already received.
+Leaving a folder, losing the Core connection, opening an interactive
+panel or switching to a streaming app withdraws a launch still waiting
+to reach Core. A passive notification does not. Once submitted, use Home
+or Stop to end playback; cancelling a local command cannot recall a
+request Core has already received.
 
 Classic uses the same Apps grid. **Quick launch** is below the media row.
 The six saved pins and their order are unchanged. Receiving still requires

@@ -318,7 +318,10 @@ ShellRoot {
         if (e.layers) overlays.sync(e.layers)
         if (e.event === "signin-ok") overlays.signInOK(e.id)
         if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
-        if (e.active !== undefined) activeApp = e.active
+        if (e.active !== undefined) {
+            activeApp = e.active
+            if (activeApp && activeApp !== "mpv") withdrawFileStart()
+        }
         if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid
         if (e.event === "spotify-login-prompt" && !activeApp && !spotifyPid) {
             wireless.source = ""
@@ -327,6 +330,7 @@ ShellRoot {
                 coreOnline: Qt.binding(() => root.online) })
         }
         if (e.event === "smart-home" && !activeApp && !photo && !pendingPower && !wireless.item) {
+            withdrawFileStart()
             if (saving) wakeSaver()
             nowPlaying = false
             wireless.setSource("SmartHome.qml", { localKeyRequired, coreOnline: Qt.binding(() => root.online) })
@@ -377,6 +381,7 @@ ShellRoot {
     Timer { id: powerTimeout; interval: 19000; onTriggered: { if (root.remotePower) root.back() } }
     Overlays {
         id: overlays
+        onInteractiveChanged: if (interactive) root.withdrawFileStart()
         promptActive: !!root.pendingPower || !!wireless.item?.promptActive || root.photo?.phase === "offered"
         volume: root.volume
         appName: root.activeApp === "mpv" ? "Local media" : root.catalog.find(a => a.action === root.activeApp)?.title ?? ""

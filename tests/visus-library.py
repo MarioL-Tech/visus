@@ -7,6 +7,8 @@ from visus_wayland import run, wait_for_dock
 
 
 async def library(tv):
+    # Keep a keyboard attached while returning to the animated Apps grid.
+    tv.start("wtype", "-s", "90000")
     root = tv.calls.parent
     videos, music = root / "Videos", root / "Music"
     videos.mkdir(exist_ok=True)
@@ -21,6 +23,12 @@ async def library(tv):
     async def play(folder, name):
         await keys("Return")
         await tv.expect("media.play", {"folder": folder, "file": name})
+
+    def media_tile(column):
+        # Wait for the Apps grid to restore Videos and then select Music.
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
+            f"{145 + 440 * column},683 300x10", "-"], env=tv.env)
+        return ppm.count(bytes.fromhex("83f7d1")) > 600
 
     def visible_selection():
         # A long straight section of the highlighted outline must be in view.
@@ -43,7 +51,11 @@ async def library(tv):
 
     for folder, path, ext in (("Videos", videos, ".mkv"), ("Music", music, ".FLAC")):
         if path == music:
-            await keys("Escape", "Right", "Return")
+            await keys("Escape")
+            await tv.wait_for(lambda: media_tile(0))
+            await keys("Right")
+            await tv.wait_for(lambda: media_tile(1))
+            await keys("Return")
         names = [f"{i:03} – Grüße & Test{ext}" for i in range(1, 103)]
         names[-1] = "102 " + "A long title " * 14 + ext
         for name in reversed(names):
@@ -197,6 +209,67 @@ async def reconnect(tv):
     print("Library reconnect, live resort, removal and repeated Home passed")
 
 
+DELAY = """
+if [ "$1" = media.play ] && [ -f "$HOME/delay" ]; then
+    trap 'touch "$HOME/withdrawn"; exit 1' TERM
+    touch "$HOME/waiting"
+    while [ -f "$HOME/delay" ]; do sleep .02; done
+fi
+"""
+
+
+async def interruption(tv):
+    root = tv.calls.parent
+    (root / "Videos").mkdir()
+    (root / "Videos" / "sample.mp4").touch()
+    prefs = dict(homeLayout="dock", animations=False, wallpaper="solid", saver=0, timeout=0)
+    await tv.event("snapshot", active="", spotifyPid=0, preferences=prefs)
+    await wait_for_dock(tv)
+    await tv.keys("Down", "Return")
+    await tv.wait_for(lambda: selected_row(tv, 0))
+    title = highlighted_title(tv)
+    assert title is not None
+    delay, waiting, withdrawn = (root / name for name in ("delay", "waiting", "withdrawn"))
+    for reason in ("menu", "smart", "app", "watch", "back", "notice"):
+        delay.touch()
+        await tv.keys("Return")
+        await tv.wait_for(waiting.exists)
+        if reason == "watch":
+            await tv.reconnect()
+            await tv.event("snapshot", active="", spotifyPid=0, preferences=prefs)
+        elif reason == "menu":
+            panel = dict(id="fixture", revision=1, type="ui", focus=True, remainingMs=20000,
+                         components=[dict(kind="grid", id="buttons", items=["Home", "Settings"])])
+            await tv.event("overlay", layers=dict(overlay=panel, handset=["home", "settings"]))
+            await tv.event("overlay", layers=dict(overlay=None))
+        elif reason == "smart":
+            await tv.event("smart-home")
+            await tv.wait_for((root / "smart").exists)
+            await tv.keys("Escape")
+        elif reason == "app":
+            await tv.event("active", active="jellyfin", spotifyPid=0)
+            await tv.wait_for(lambda: not selected_row(tv, 0))
+            await tv.event("active", active="", spotifyPid=0)
+        elif reason == "back":
+            await tv.keys("Escape")
+        else:
+            panel = dict(id="notice", revision=1, type="system", focus=False, remainingMs=2000,
+                         components=[], text="Fixture")
+            await tv.event("overlay", layers=dict(overlay=panel))
+        delay.unlink()
+        await tv.wait_for(lambda: withdrawn.exists() or tv.calls.stat().st_size)
+        if reason != "notice":
+            assert not tv.calls.read_text(), "Stale file start after " + reason
+            withdrawn.unlink()
+            waiting.unlink()
+            if reason == "back":
+                await tv.keys("Return")
+            await tv.wait_for(lambda: highlighted_title(tv) == title)
+            await tv.keys("Return")
+        await tv.expect("media.play", {"folder": "Videos", "file": "sample.mp4"})
+    print("Pending file starts interrupted by menu, Smart Home, app, watch and Back; passive notice passed")
+
+
 async def continuity(tv, layout):
     """Real dashboard, local Core and private MPRIS. Never launch a media app."""
     import os
@@ -212,11 +285,7 @@ async def continuity(tv, layout):
     client = shlex.join([sys.executable, "-B", str(DASHBOARD.parent / "core/client.py")])
     (tv.root / "visusctl").write_text(f"""#!/bin/sh
 if [ "$1" = media.play ]; then echo play >> "$HOME/requests"; fi
-if [ "$1" = media.play ] && [ -f "$HOME/delay" ]; then
-    trap 'touch "$HOME/withdrawn"; exit 1' TERM
-    touch "$HOME/waiting"
-    while [ -f "$HOME/delay" ]; do sleep .02; done
-fi
+{DELAY}
 exec {client} "$@"
 """)
     sys.path.insert(0, str(DASHBOARD.parent / "core"))
@@ -420,3 +489,10 @@ else:
     run(library)
     run(reconnect)
     run(deep_focus)
+    run(interruption, replies=DELAY + """
+if [ "$1" = ha.status ]; then
+    touch smart
+    echo '{"url":"","entities":[]}'
+    exit 0
+fi
+""")
