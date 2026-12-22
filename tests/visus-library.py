@@ -71,6 +71,61 @@ async def library(tv):
     print("Local library filters, live arrivals, page jumps and selection passed")
 
 
+def selected_row(tv, index):
+    # More than one Home tile: only a full-width three-pixel file border.
+    ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
+        f"120,{410 + 110 * index} 1650x5", "-"], env=tv.env)
+    return ppm.count(bytes.fromhex("83f7d1")) > 3000
+
+
+async def reconnect(tv):
+    """Only a fresh OK may start the same highlighted file after a rescan."""
+    folder = tv.calls.parent / "Videos"
+    folder.mkdir()
+    for i in range(5):
+        (folder / f"{i}.mp4").touch()
+    name = "2 – Grüße #100%.mp4"
+    (folder / "2.mp4").rename(folder / name)
+    for layout in ("classic", "dock"):
+        prefs = dict(homeLayout=layout, animations=False, wallpaper="solid", saver=0, timeout=0)
+        await tv.event("snapshot", active="", spotifyPid=0, preferences=prefs)
+        await tv.event("navigate", page="home")
+        if layout == "dock":
+            await wait_for_dock(tv)
+            await tv.keys("Down")
+        await tv.keys("Return")
+        await tv.wait_for(lambda: selected_row(tv, 0))
+        await tv.keys("Down", "Down")
+        await tv.wait_for(lambda: selected_row(tv, 2))
+        await tv.reconnect()
+        incoming = folder / "00.mp4"
+        incoming.touch()
+        await tv.wait_for(lambda: selected_row(tv, 3))
+        await tv.keys("Return")
+        await tv.event("snapshot", active="", spotifyPid=0, preferences=prefs)
+        assert not tv.calls.read_text(), "Offline OK replayed"
+        assert selected_row(tv, 3)
+        await tv.keys("Return")
+        await tv.expect("media.play", {"folder": "Videos", "file": name})
+        incoming.rename(folder / "5.mp4")
+        await tv.wait_for(lambda: selected_row(tv, 2))
+        (folder / name).unlink()
+        await tv.wait_for(lambda: not selected_row(tv, 2))
+        await tv.keys("Return")
+        assert not tv.calls.read_text(), "Removed selection launched a different file"
+        await tv.keys("Down")
+        await tv.wait_for(lambda: selected_row(tv, 0))
+        await tv.keys("Return")
+        await tv.expect("media.play", {"folder": "Videos", "file": "0.mp4"})
+        await tv.event("navigate", page="home")
+        await tv.event("navigate", page="home")
+        if layout == "dock":
+            await wait_for_dock(tv)
+        assert not selected_row(tv, 0) and not tv.calls.read_text()
+        (folder / "5.mp4").rename(folder / name)
+    print("Library reconnect, live resort, removal and repeated Home passed")
+
+
 async def continuity(tv, layout):
     """Real dashboard, local Core and private MPRIS. Never launch a media app."""
     import os
@@ -128,9 +183,7 @@ exec {client} "$@"
         return Mock(returncode=None, wait=AsyncMock())
 
     def selected(index):
-        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g",
-            f"120,{410 + 110 * index} 1650x5", "-"], env=tv.env)
-        return ppm.count(bytes.fromhex("83f7d1")) > 1000
+        return selected_row(tv, index)
 
     with patch.dict(os.environ, tv.env, clear=True), patch("systeminfo.CONFIG", tv.root / "config-dir"), \
             patch("media.pause_spotify", pause), patch("media.move_spotify", move), \
@@ -262,3 +315,4 @@ if sys.argv[1:] == ["--continuity"]:
         run(lambda tv: continuity(tv, layout), replies=None)
 else:
     run(library)
+    run(reconnect)

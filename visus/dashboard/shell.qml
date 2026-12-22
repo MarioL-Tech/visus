@@ -266,6 +266,7 @@ ShellRoot {
         caseSensitive: false
         nameFilters: root.page === "Music" ? ["*.mp3", "*.flac", "*.ogg", "*.m4a", "*.wav", "*.opus"]
                                            : ["*.mkv", "*.mp4", "*.webm", "*.mov", "*.avi", "*.m4v"]
+        onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(library.restoreFile)
     }
 
     function withdrawFileStart() {
@@ -413,9 +414,17 @@ ShellRoot {
         onIsIdleChanged: Quickshell.execDetached(["hyprctl", "dispatch",
             isIdle ? "hl.dsp.dpms({action='off'})" : "hl.dsp.dpms({action='on'})"])
     }
-    function play(index) {
-        if (index >= 0 && index < files.count)
+    function play(index, clicked = false) {
+        if (index >= 0 && index < files.count && files.status === FolderListModel.Ready) {
+            const url = files.get(index, "fileUrl").toString()
+            if (!clicked && library.remembered && library.remembered !== url) {
+                library.restoreFile()
+                return
+            }
+            library.currentIndex = index
+            library.remembered = url
             send("media.play", { folder: page, file: files.get(index, "fileName") })
+        }
     }
     function clearPower() {
         if (remotePower && online) send("power.cancel")
@@ -426,6 +435,7 @@ ShellRoot {
 
     function navigate(destination) {
         if (browsing) withdrawFileStart()
+        library.remembered = ""
         if (home && row === 1 && !dock) homeChoice = selected
         preferredColumn = -1
         tabReturn = 0
@@ -486,9 +496,10 @@ ShellRoot {
             if (dy < 0 && library.currentIndex <= 0) {
                 row = 0
                 selected = page === "Videos" ? 1 : 2
-            } else if (library.count) {
+            } else if (library.count && files.status === FolderListModel.Ready) {
                 const step = dx ? dx * library.pageSize : dy
                 library.currentIndex = Math.max(0, Math.min(library.count - 1, library.currentIndex + step))
+                library.remembered = files.get(library.currentIndex, "fileUrl")
                 // A held arrow can outrun ListView's animated scrolling.
                 library.positionViewAtIndex(library.currentIndex, ListView.Contain)
             }
@@ -895,7 +906,7 @@ ShellRoot {
             }
 
             Label {
-                visible: root.browsing && library.count > 0
+                visible: root.browsing && library.currentIndex >= 0
                 anchors.right: library.right; anchors.bottom: library.top; anchors.bottomMargin: 24
                 color: Appearance.muted
                 text: (library.count > library.pageSize ? "← →  Page     ·     " : "") +
@@ -910,8 +921,15 @@ ShellRoot {
                 // the folder was empty when the dashboard started.
                 model: root.browsing ? files : null
                 readonly property int pageSize: 5
-                // A folder can also receive its first file while already open.
-                onCountChanged: if (count && currentIndex < 0) currentIndex = 0
+                // FolderListModel can reset the whole list on a single arrival.
+                property string remembered: ""
+                function restoreFile() {
+                    if (!root.browsing || files.status !== FolderListModel.Ready) return
+                    if (!count) { remembered = ""; return }
+                    currentIndex = remembered ? files.indexOf(remembered) : 0
+                    if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+                }
+                onCountChanged: Qt.callLater(restoreFile)
                 delegate: Panel {
                     required property string fileName
                     required property int index
@@ -920,7 +938,7 @@ ShellRoot {
                     scale: 1
                     Glyph { x: 32; anchors.verticalCenter: parent.verticalCenter; width: 42; name: root.page }
                     Label { x: 100; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 132; text: fileName; font.pixelSize: Appearance.px(33); elide: Text.ElideMiddle }
-                    MouseArea { anchors.fill: parent; onClicked: root.play(index) }
+                    MouseArea { anchors.fill: parent; onClicked: root.play(index, true) }
                 }
                 Label {
                     visible: !files.count
@@ -933,7 +951,9 @@ ShellRoot {
                 x: 94
                 y: root.dock ? 625 : root.home ? 485 : root.page === "apps" ? 1007 : 969
                 width: Math.min(1400, parent.width - x - 88)
-                text: root.message; color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
+                text: root.browsing && library.count && library.currentIndex < 0
+                      ? "File removed · Down to select another" : root.message
+                color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
             }
             NowPlaying {
                 id: playerView

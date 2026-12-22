@@ -61,6 +61,11 @@ highlighted file; a new arrival never starts playback by itself. The
 dashboard lists matching extensions, not subfolders or hidden files.
 Core rejects symlinks. An allowed extension does not guarantee decoding.
 
+After you move to a file, Visus follows its name if new files change the
+order. If the selection disappears and other files remain, use Down to
+choose again. This tracks a name within the open folder, not the contents
+of a file replaced under the same name.
+
 During local playback, **OK** pauses or resumes. **Left/Right** seeks
 ten seconds rather than jumping to the nearest keyframe. **Back**,
 **Home** and **Stop** close the player. Reopening an unfinished video

@@ -706,8 +706,12 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   Queued Next/Previous field could reach Home after Spotify was parked.
   Synthetic tests now cover both directions, a replacement browser and a
   new focused panel. Keep native field movement on an unchanged page.
-  Next: exercise repeated and interrupted Home navigation from local
-  folders while the private dashboard reconnects to Core.
+  Repeated Home and watch replacement did not replay OK, but a new file
+  during reconnect reset the selection to the first row in both layouts.
+  Track deliberate selections by file URL in the open folder. After a
+  removal, require a fresh selection if other files remain. This is not
+  file identity verification. Next: check the empty-to-populated case
+  and selection after a rescan of a long, scrolled folder.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
