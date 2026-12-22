@@ -9,8 +9,21 @@ FocusScope {
     property string offer: ""
     property bool waiting: false
     property bool asking: false
-    onOfferChanged: asking = false
-    onWaitingChanged: asking = waiting
+    property string outcome: ""
+    readonly property bool inControl: visible && activeFocus && Window.active
+    onInControlChanged: if (!inControl && waiting) withdraw()
+    onOfferChanged: {
+        asking = false
+        if (offer) outcome = ""
+    }
+    onWaitingChanged: {
+        asking = waiting
+        if (waiting) outcome = "Session ended"
+    }
+    function cancelRequest() {
+        outcome = "Request cancelled"
+        withdraw()
+    }
     property int mood: 0
     property bool browsing: false
     readonly property var shelves: [
@@ -48,7 +61,7 @@ FocusScope {
         if (event.key === Qt.Key_Home) closed(true)
         else if (browsing) picks.keyPress(event)
         else if (waiting) {
-            if (back) withdraw()
+            if (back && !event.isAutoRepeat) cancelRequest()
         } else if (asking) {
             if (back || event.key === Qt.Key_Up) asking = false
             else if (ok && !event.isAutoRepeat) ask(mood)
@@ -283,12 +296,18 @@ FocusScope {
                 x: 82; anchors.verticalCenter: parent.verticalCenter
                 color: view.asking ? "#101525" : "white"
                 font.pixelSize: Appearance.px(27); font.weight: Font.DemiBold
-                text: view.waiting ? "Waiting for Actuarius  ·  Back to cancel" : "Ask Actuarius"
+                text: view.waiting ? "Waiting for private review  ·  Back to cancel" : "Ask Actuarius"
             }
             MouseArea {
                 anchors.fill: parent
-                onClicked: if (view.waiting) view.withdraw(); else view.ask(view.mood)
+                onClicked: if (view.waiting) view.cancelRequest(); else view.ask(view.mood)
             }
+        }
+        Text {
+            visible: !view.offer
+            x: 112; y: 964
+            color: "#b7c8df"; font.pixelSize: Appearance.px(25)
+            text: (view.outcome || "Actuarius unavailable") + "  ·  OK for offline picks"
         }
         MouseArea {
             x: 1730; y: 55; width: 96; height: 96

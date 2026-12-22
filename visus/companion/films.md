@@ -9,7 +9,7 @@ A = trusted Visus adapter on the private computer. R = Relay.
 Both must authenticate each other separately. Relay looks up the enrolled
 TV and current pairing from the authenticated connection, **not** from
 these IDs. The adapter binds that enrollment to independently verified
-TV TLS identity and one live WSS link. Enrollment is not implemented.
+TV TLS identity and one live WSS link. Only disposable test enrollment exists.
 Never send a phone token, WSS ticket, display bearer, owner session,
 approval, preference or chat text in these messages.
 
@@ -126,3 +126,43 @@ fictional turn plus Core's loopback WSS and HTTPS endpoints. It checks
 logout, revocation and TV Back at both approvals, rejects late
 decisions after Back and compares the single accepted row with
 the private preview. No production enrollment, model or TV is involved.
+
+## Walk through both interfaces
+
+Run from the Visus repository root on Linux. Use a trusted Relay checkout
+with the film owner fixture (tested at `6d956f5`), its dependencies cached
+and its debug binary freshly built. For this test use a regular user,
+unprivileged user and network namespaces, Bash, util-linux, iproute2,
+Python 3.11+ with aiohttp, OpenSSL, dbus-daemon, Sway, Quickshell (`qs`),
+wtype, grim, Electron, Xvfb, xvfb-run and xauth on PATH.
+
+```sh
+relay=/path/to/atrium-relay
+(cd "$relay" && cargo build --locked --offline) || exit 1
+preview=$(mktemp -d)
+bash tests/visus-film-tour.sh "$relay" --preview-dir "$preview/tv"
+echo "Four fictional TV frames: $preview/tv"
+bash tests/visus-film-tour.sh "$relay" --mode all
+```
+
+This is an automated walkthrough, not a live account connection. The
+launcher starts a separate loopback network, a headless TV and a private
+owner browser on a different display. The owner fixture signs in via a
+one-use code piped to stdin. Do not copy codes or open another review.
+Only the optional TV preview is saved. Use a new directory outside the
+repository and remove it after viewing.
+
+1. **Ask AI → Unwind → OK** opens local picks without contacting Relay.
+2. The browser enrolls this disposable target. **Down → Ask Actuarius → OK**
+   sends one mood; the TV waits for private review.
+3. The browser clicks **Ask once** for one fictional answer, then reviews
+   the two suggestions and shared audience before clicking **Show once**.
+4. The TV displays those exact suggestions in order. **Right → OK** opens
+   details only. **Back** returns to the selected card, then dismisses.
+   An accepted receipt means Core accepted the row, not that anyone saw it.
+
+`--mode all` repeats approval and checks denial and logout at each decision,
+Back, Home, Quick settings, a competing window and a changed audience.
+Each run gets a fresh session. Interruptions before release must not send
+cards or replay the request. Cancellation cannot recall a turn or disclosure
+already sent. Normal offline picks require none of these test services.

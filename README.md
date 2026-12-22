@@ -169,3 +169,9 @@ broker events. The photo check interrupts a generated image while a
 mock music player runs on the private bus. The screen check uses disposable pairings, a temporary
 loopback TLS certificate and generated canvas pixels, not a desktop
 picker. These checks do not require a TV, a provider login or a camera.
+
+### Optional Actuarius walkthrough
+
+[Run the isolated TV and private owner tour](visus/companion/films.md#walk-through-both-interfaces)
+for four TV preview frames and ten automated scenarios. This uses a separate
+Relay checkout and fictional answers. The dashboard still works without it.

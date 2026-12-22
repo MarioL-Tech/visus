@@ -1344,7 +1344,11 @@ Python channel and adapter with a synthetic peer and fake POST: two stages
 earlier 66-case count predates timeout coverage.
 This tests neither a production enrollment nor a live provider.
 
-- [ ] Bind both decisions to an authenticated Actuarius owner session.
+- [x] [Disposable owner walkthrough](../visus/companion/films.md#walk-through-both-interfaces):
+  real Quickshell, Core and the Relay film fixture with authenticated browser
+  enrollment and separate Ask and Show decisions. Automated clicks, fictional
+  answers. Ten scenarios include losing TV focus or the reviewed audience.
+- [ ] Bind both decisions to a production Actuarius owner session.
   Do not forward the general Core socket, share Relay credentials
   with the TV or give the AI a phone token. Separate
   recommendation requests, presentation, user selection and launch permission.

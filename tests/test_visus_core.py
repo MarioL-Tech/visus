@@ -418,6 +418,46 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await broker.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
                 self.assertTrue(phone.empty())
 
+    async def test_film_focus_handoff(self):
+        async with await self.tls_client() as client:
+            for reason in ("menu", "home", "settings", "photo", "dialog", "notice"):
+                with self.subTest(reason=reason):
+                    link = await self.core.handle("assistant.link", {}, True)
+                    headers = {"Authorization": "Bearer " + link["link"]}
+                    async with client.ws_connect("/api/v1/assistant/link", headers=headers) as broker:
+                        request = {"id": self.core.films.id, "mood": 1}
+                        await self.core.handle("assistant.ask", request, True)
+                        self.assertEqual(await broker.receive_json(timeout=2), {"mood": 1})
+                        await broker.send_str("invite")
+                        grant = await broker.receive_json(timeout=2)
+                        if reason == "menu":
+                            self.core.handset.menu()
+                            self.core.handset.menu()
+                        elif reason == "home":
+                            with patch("apps.Apps._status", return_value={}):
+                                await self.core.handle("app.home", {}, True)
+                        elif reason == "settings":
+                            self.core.emit("smart-home", private=True)
+                        elif reason == "photo":
+                            self.core.photos.open()
+                            self.core.photos.close()
+                        else:
+                            layer = self.core.overlay("show", {
+                                "type": "confirmation" if reason == "dialog" else "system", "text": "Test"
+                            })["overlay"]
+                            self.core.overlay("dismiss", {"id": layer["id"], "revision": 1})
+                        allowed = reason == "notice"
+                        self.assertEqual(bool(self.core.films), allowed)
+                        self.assertEqual(bool(self.core.assistant.key), allowed)
+                        reply = await client.post("/api/v1/assistant/picks",
+                            headers={"Authorization": "Bearer " + grant["token"]},
+                            json={"cards": [{"title": "Snow Moon", "reason": "A gentle mystery."}]})
+                        self.assertEqual(reply.status, 204 if allowed else 401)
+                        self.assertEqual(bool(self.core.overlays.current), allowed)
+                        with self.assertRaises(web.HTTPConflict):
+                            await self.core.handle("assistant.ask", request, True)
+                        self.assertEqual((await broker.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
+
     async def test_film_link(self):
         path = "/api/v1/assistant/link"
         row = {"cards": [{"title": "Snow Moon", "reason": "A gentle mystery."}]}

@@ -63,6 +63,13 @@ class Core:
         self.last_ha = None
 
     def emit(self, event, private=False, **fields):
+        # A competing panel can close before the owner finishes reviewing.
+        # Cancel at focus handoff, not only if it is still open at delivery.
+        if self.films and self.films.chosen and (
+                event in ("navigate", "smart-home", "power")
+                or (event == "overlay" and self.overlays.focused)
+                or (event == "photo" and fields.get("photo"))):
+            self.films.finish()
         for queue, local in tuple(self.subscribers.items()):
             if private and not local:
                 continue
