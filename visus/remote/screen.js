@@ -19,6 +19,7 @@ async function offerScreen() {
   selectPhoto.textContent = 'Choose screen';
   closePhoto.disabled = false;
   closePhoto.textContent = 'Cancel';
+  cancelGestures();
   sharing.showModal();
   try {
     const { id, chunk, repeatFrame } = await shareRequest(job, 'offer', { format: 'rgb24-deflate-960x540' });

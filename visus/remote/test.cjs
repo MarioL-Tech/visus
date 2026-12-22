@@ -149,6 +149,32 @@ async function run() {
   await waitFor('!hold');
   await new Promise(resolve => setTimeout(resolve, 220));
   assert.deepEqual(calls, []);
+  // A second input (e.g. keyboard) opens a modal during a real hold.
+  for (const selector of ['#power', '#send-photo', '#send-video', '#forget']) {
+    const sharing = selector.startsWith('#send-');
+    await click(sharing ? '[data-panel=apps]' : '[data-panel=remote]');
+    const button = sharing ? '[data-volume=up]' : '[data-key=Up]';
+    const box = await js("document.querySelector('" + button + "').getBoundingClientRect().toJSON()");
+    assert(await js("!!document.querySelector('" + selector + "').offsetWidth"));
+    const press = { ...point, x: Math.round(box.x + 22), y: Math.round(box.y + 22) };
+    wc.sendInputEvent({ type: 'mouseDown', ...press });
+    const check = () => sharing ? expect('volume.control', { command: 'up' }) : expect('input.key', { key: 'Up' });
+    await check();
+    if (selector === '#forget') await js("window.confirm = () => false; true");
+    await click(selector);
+    if (selector !== '#forget') assert(await js("!!document.querySelector('dialog[open]')"));
+    assert(await js('!hold'), 'Repeat survived ' + selector);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    wc.sendInputEvent({ type: 'mouseUp', ...press });
+    await waitFor('!busy');
+    assert.deepEqual(calls, [], 'Repeat behind ' + selector);
+    if (selector === '#power') await click('#cancel');
+    if (selector === '#forget') await js("delete window.confirm");
+    if (sharing) await js('closePhoto.click()');
+    await waitFor("!document.querySelector('dialog[open]')");
+    await click(button);
+    await check();
+  }
   await click('[data-panel=touch]');
   await js(`$('#text').value='München'; $('#keyboard').requestSubmit()`);
   await expect('input.text', { text: 'München' });
@@ -179,6 +205,16 @@ async function run() {
   mouse('mouseUp');
   await waitFor('padUps === 3 && !drag && !busy');
   assert.deepEqual(calls, [], 'An offline gesture survived reconnect');
+  mouse('mouseDown'); mouse('mouseUp');
+  await expect('input.pointer', { click: true });
+  const beforeDialog = await js('padUps');
+  mouse('mouseDown');
+  await waitFor('Boolean(drag)');
+  await click('#power');
+  await click('#cancel');
+  mouse('mouseUp');
+  await waitFor('padUps > ' + beforeDialog + ' && !drag && !busy');
+  assert.deepEqual(calls, [], 'Old touch released after power dialog');
   mouse('mouseDown'); mouse('mouseUp');
   await expect('input.pointer', { click: true });
   // Hold a real fixture reply so the next key is queued, not sent.
@@ -343,6 +379,28 @@ async function run() {
     for (let i=0; i<${count}; i++) data.items.add(new File([bytes], '<b>private</b>.mp4', {type:'video/mp4'}));
     $('#desktop-file').dispatchEvent(new DragEvent('drop', {dataTransfer:data, bubbles:true, cancelable:true}));
   }`);
+  // A file read already in flight must not reopen an interrupted review.
+  for (const fast of [true, false]) {
+    const status = await js("desktopStatus.textContent");
+    await js(`{
+      const original = checkVideo;
+      checkVideo = async file => {
+        checkVideo = original;
+        await new Promise(resolve => { window.completeRead = resolve; });
+        return original(file);
+      };
+      true;
+    }`);
+    await drop(1, fast);
+    await waitFor('!!window.completeRead');
+    await click('#power');
+    await click('#cancel');
+    await js('completeRead(); delete window.completeRead');
+    await waitFor('!desktopFile.disabled');
+    assert(!await js('sharing.open || reviewedFile'), 'Obsolete review opened after power dialog');
+    assert.equal(await js("desktopStatus.textContent"), status, 'Stale video error');
+    assert.deepEqual(calls, []);
+  }
   await drop(2, true);
   await waitFor('$("#desktop-status").textContent.includes("one file")');
   await drop(1, false);

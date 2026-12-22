@@ -8,6 +8,7 @@ let revision = 0;
 let checking = false;
 let hold;
 let drag;
+let inputSession = 0;
 
 function message(text, error = false) {
   $('#status').textContent = text;
@@ -214,10 +215,14 @@ document.addEventListener('click', event => {
     action('power', { command: d.power });
   }
 });
-$('#power').onclick = () => $('#options').showModal();
+$('#power').onclick = () => {
+  cancelGestures();
+  $('#options').showModal();
+};
 $('#cancel').onclick = () => $('#options').close();
 $('#check').onclick = () => action('remote.state');
 $('#forget').onclick = () => {
+  cancelGestures();
   if (confirm('Forget access in this browser? To revoke access, use the TV’s revoke control too.')) forget();
 };
 $('#keyboard').onsubmit = event => {
@@ -256,6 +261,8 @@ for (const button of document.querySelectorAll('#remote button:not(.accent), [da
   button.oncontextmenu = event => event.preventDefault();
 }
 function cancelGestures() {
+  // An interrupted desktop file check must not open a dialog afterward.
+  inputSession++;
   stopHold();
   drag = null;
 }

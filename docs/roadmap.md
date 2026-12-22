@@ -758,8 +758,14 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   two-player MPRIS test with playerctl received Pause and Play on the
   intended instance only, including when already paused or playing.
   This tests command delivery, not actual Spotify playback.
-  Next: check phone input already held when a modal opens. Keep ordinary
+  The phone could repeat a held arrow behind a power dialog. End active
+  gestures on entry to power, sharing or Forget pairing. Keep ordinary
   ordered presses, including Pause before Home, distinct from repeats.
+  A desktop MP4 check that completes after a dialog opened and closed
+  must not reopen file review. Exercise a fresh drop afterward.
+  Check stale touchpad release and late file errors too, then a fresh
+  tap. Next: check whether a cancelled phone file selection can leak
+  into a later sharing dialog.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

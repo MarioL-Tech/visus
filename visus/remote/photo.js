@@ -140,8 +140,8 @@ async function checkVideo(file) {
 }
 
 async function review(files) {
-  const owner = token;
-  if (!owner || sharing.open || desktopFile.disabled || transfer || stopping) return;
+  const owner = token, session = inputSession;
+  if (!owner || document.querySelector('dialog[open]') || desktopFile.disabled || transfer || stopping) return;
   const file = files[0];
   if (files.length !== 1) {
     desktopStatus.textContent = 'Choose one file at a time.';
@@ -152,6 +152,7 @@ async function review(files) {
   try {
     if (video) {
       const problem = await checkVideo(file);
+      if (session !== inputSession || owner !== token) return;
       if (problem) {
         desktopStatus.textContent = problem;
         return;
@@ -168,7 +169,8 @@ async function review(files) {
     selectPhoto.textContent = video ? 'Send video' : 'Send photo';
     closePhoto.focus();
   } catch {
-    desktopStatus.textContent = 'Could not read the file. Choose a local file and try again.';
+    if (session === inputSession && owner === token)
+      desktopStatus.textContent = 'Could not read the file. Choose a local file and try again.';
   } finally {
     desktopFile.disabled = false;
   }
@@ -200,6 +202,7 @@ function openSharing(video) {
   selectPhoto.disabled = closePhoto.disabled = false;
   selectPhoto.textContent = video ? 'Choose video' : 'Choose photo';
   closePhoto.textContent = 'Cancel';
+  cancelGestures();
   sharing.showModal();
 }
 $('#send-photo').onclick = () => openSharing(false);
