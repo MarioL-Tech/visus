@@ -1799,6 +1799,60 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("forward", self.core.handset.buttons)
             self.assertIn("rewind", self.core.handset.buttons)
 
+    async def test_spotify_widget_waiting_on_handoff(self):
+        media = self.core.media
+        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+            for command in ("playpause", "previous", "next", "stop"):
+                with self.subTest(command=command):
+                    send.reset_mock()
+                    browser = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+                    media.apps.current = "spotify"
+                    media.parked = True
+                    request = {"pid": browser.pid, "command": command}
+                    async with media.lock:
+                        browse = asyncio.create_task(self.core.handle("app.launch", {"id": "Music"}, False))
+                        await asyncio.sleep(0)
+                        pressed = asyncio.create_task(self.core.handle("spotify.control", request, True))
+                        await asyncio.sleep(0)
+                        self.assertFalse(pressed.done())
+                    await asyncio.wait_for(browse, 1)
+                    with self.assertRaises(ValueError):
+                        await asyncio.wait_for(pressed, 1)
+                    send.assert_not_awaited()
+                    browser.terminate.assert_not_called()
+                    self.assertEqual(media.spotify_pid, browser.pid)
+                    # A new command with the same PID is still allowed.
+                    await self.core.handle("app.home", {}, True)
+                    await self.core.handle("spotify.control", request, True)
+                    if command == "stop":
+                        browser.terminate.assert_called_once_with()
+                        self.assertEqual(media.spotify_pid, 0)
+                    else:
+                        expected = "play-pause" if command == "playpause" else command
+                        send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", expected)
+
+    async def test_spotify_widget_waiting_on_focus(self):
+        media = self.core.media
+        media.apps.current = "spotify"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.parked = True
+        request = {"pid": 4242, "command": "playpause"}
+        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+            async with media.lock:
+                pending = asyncio.create_task(self.core.handle("spotify.control", request, True))
+                await asyncio.sleep(0)
+                self.core.handset.menu()
+                self.core.handset.menu()
+            with self.assertRaises(ValueError):
+                await asyncio.wait_for(pending, 1)
+            send.assert_not_awaited()
+            async with media.lock:
+                fresh = asyncio.create_task(self.core.handle("spotify.control", request, True))
+                await asyncio.sleep(0)
+                self.core.notify("system", "Fixture")
+            await asyncio.wait_for(fresh, 1)
+            send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", "play-pause")
+
     async def test_spotify_home_resume_stop_and_switch(self):
         async def launch(app):
             await self.core.handle("app.launch", {"id": app}, False)

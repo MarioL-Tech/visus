@@ -238,9 +238,10 @@ class Core:
     async def playback(self, action, data, *, target=None):
         # Quick settings captures the player when the menu opens. Direct
         # commands capture it here, before waiting for a handoff to finish.
-        if action == "media.play":
+        from_dashboard = action in ("media.play", "spotify.control")
+        if from_dashboard:
             # Even Home or switching between folders can leave the same
-            # parked browser in place. Do not start a file from the old UI.
+            # parked browser in place. Discard choices from the old UI.
             if self.overlays.focused:
                 raise ValueError("TV prompt active")
             focus = self.overlays.focus_generation
@@ -248,7 +249,7 @@ class Core:
         elif action == "media.control":
             player = target or self.media.control_target
         async with self.media.lock:
-            if action == "media.play":
+            if from_dashboard:
                 if selection != (self.handoff, self.media.control_target):
                     raise ValueError("Player changed")
                 if focus != self.overlays.focus_generation:

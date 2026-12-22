@@ -90,6 +90,9 @@ itself or remove the requirement for local approval.
   is rejected even when Home kept the same background browser. A focused
   Core dialog also blocks a new file start. Opening and dismissing a dialog
   while the request waits does not revive it. Passive notices do not count.
+  The local Spotify widget's `spotify.control` requests use these checks
+  too, in addition to the parked player PID. A fresh press after returning
+  Home can still control that browser.
   These checks do not cancel a player start already in progress.
   For local videos only, mpv saves the start position under the private
   `$XDG_RUNTIME_DIR/visus/resume` directory. This is session state, not

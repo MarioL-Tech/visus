@@ -733,8 +733,11 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   Quick settings could also appear and disappear during that wait. Core
   now rejects a new file while a dialog holds focus or if a dialog took
   focus during the wait. Passive notices and fresh starts after expiry
-  remain usable. Next: check queued widget controls when folder navigation
-  keeps the same parked Spotify process.
+  remain usable. A matching PID alone also let a waiting widget action
+  cross into Music. Recheck the original handoff and dialog state for
+  widget commands; verify fresh controls on the same paused session.
+  Next: delay the widget client before it reaches Core, repeat OK, then
+  navigate away. Check both cancellation and fresh input with fake MPRIS.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
