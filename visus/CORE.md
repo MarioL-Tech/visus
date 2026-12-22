@@ -85,6 +85,10 @@ itself or remove the requirement for local approval.
   dispatch; it cannot recall input or guarantee compositor focus.
   Local media.play
   requires folder Videos or Music and a single supported filename, not a URL.
+  If a request waits for the media lock, Core rechecks the original player
+  and whether another launch, Home or Stop completed first. A stale selection
+  is rejected even when Home kept the same background browser. This check
+  does not cancel a player start already in progress.
   For local videos only, mpv saves the start position under the private
   `$XDG_RUNTIME_DIR/visus/resume` directory. This is session state, not
   a permanent watch history. mpv checks modification time, not file

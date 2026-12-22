@@ -2045,6 +2045,75 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.core.handle("overlay.event", event, True)
         return event
 
+    async def test_file_waiting_on_handoff(self):
+        media = self.core.media
+        data = {"folder": "Videos", "file": "fixture.mp4"}
+
+        async def open_client(request):
+            media.apps.current = request["id"]
+            media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+
+        actions = (("app.home", {}), ("app.launch", {"id": "Music"}),
+                   ("media.control", {"command": "stop"}), ("app.launch", {"id": "jellyfin"}))
+        with patch("apps.Apps._status", return_value={}), patch.object(media, "launch", side_effect=open_client), \
+                patch.object(media, "play", new_callable=AsyncMock) as play:
+            for action, request in actions:
+                with self.subTest(action=action, request=request):
+                    async with media.lock:
+                        switch = asyncio.create_task(self.core.handle(action, request, False))
+                        await asyncio.sleep(0)
+                        start = asyncio.create_task(self.core.handle("media.play", data, True))
+                        await asyncio.sleep(0)
+                        self.assertFalse(start.done())
+                    await asyncio.wait_for(switch, 1)
+                    with self.assertRaisesRegex(ValueError, "Player changed"):
+                        await asyncio.wait_for(start, 1)
+                    play.assert_not_awaited()
+            self.assertEqual(media.active, "jellyfin")
+            await self.core.handle("app.home", {}, True)
+            # Ordinary contention alone is not a switch. A fresh request
+            # after Home can still proceed once the lock becomes available.
+            async with media.lock:
+                fresh = asyncio.create_task(self.core.handle("media.play", data, True))
+                await asyncio.sleep(0)
+                self.assertFalse(fresh.done())
+            await asyncio.wait_for(fresh, 1)
+            play.assert_awaited_once_with(data)
+
+    async def test_file_waiting_during_spawn_and_exit(self):
+        data = {"folder": "Videos", "file": "fixture.mp4"}
+        (self.root / "Videos").mkdir()
+        (self.root / "Videos" / data["file"]).touch()
+        started, release = asyncio.Event(), asyncio.Event()
+        movie = Mock(returncode=None, wait=AsyncMock())
+
+        async def spawn(*args, **kwargs):
+            self.assertEqual(args[0], "mpv")
+            started.set()
+            await release.wait()
+            return movie
+
+        with patch("apps.Apps._status", return_value={}), \
+                patch("media.asyncio.create_subprocess_exec", side_effect=spawn) as launch:
+            first = asyncio.create_task(self.core.handle("media.play", data, True))
+            await asyncio.wait_for(started.wait(), 1)
+            duplicate = asyncio.create_task(self.core.handle("media.play", data, True))
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.wait_for(first, 1)
+            with self.assertRaisesRegex(ValueError, "Player changed"):
+                await asyncio.wait_for(duplicate, 1)
+            # A natural exit can also change the player without an explicit
+            # switch, before the next Core poll.
+            async with self.core.media.lock:
+                pending = asyncio.create_task(self.core.handle("media.play", data, True))
+                await asyncio.sleep(0)
+                movie.returncode = 0
+            with self.assertRaisesRegex(ValueError, "Player changed"):
+                await asyncio.wait_for(pending, 1)
+            launch.assert_awaited_once()
+            movie.terminate.assert_not_called()
+
     async def test_direct_controls_waiting_on_replacement(self):
         media = self.core.media
         for action, key, local in (("media.control", "command", False),

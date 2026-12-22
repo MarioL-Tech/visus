@@ -725,8 +725,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   start after Quick settings, Smart Home or another app took over. The
   private fixture covers all three interruptions, Back, watch loss and
   a passive notice. Check the original title and exact fresh OK request.
-  Next: handle a file already queued in Core when another app wins the
-  media lock. Keep this separate from cancellation before submission.
+  After submission a queued file could still replace a new player or
+  start after Home. Core now rechecks both player identity and completed
+  handoffs under its media lock. Synthetic tests include simultaneous
+  file starts, natural exit, switching folders, Stop, Home, another
+  app launch and ordinary lock contention without a handoff.
+  Next: check a focused Quick settings overlay appearing while a file
+  waits inside Core, keeping passive notices separate.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

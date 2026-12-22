@@ -58,6 +58,7 @@ class Core:
         self.power_deadline = 0
         self.last_active = ""
         self.last_spotify = 0
+        self.handoff = 0
         self.browser_starting = False
         self.last_ha = None
 
@@ -238,9 +239,15 @@ class Core:
     async def playback(self, action, data, *, target=None):
         # Quick settings captures the player when the menu opens. Direct
         # commands capture it here, before waiting for a handoff to finish.
-        if action == "media.control":
+        if action == "media.play":
+            # Even Home or switching between folders can leave the same
+            # parked browser in place. Do not start a file from the old UI.
+            selection = self.handoff, self.media.control_target
+        elif action == "media.control":
             player = target or self.media.control_target
         async with self.media.lock:
+            if action == "media.play" and selection != (self.handoff, self.media.control_target):
+                raise ValueError("Player changed")
             if action == "media.control" and player != self.media.control_target:
                 if target is not None:
                     return  # The old Quick settings menu was already dismissed.
@@ -255,8 +262,9 @@ class Core:
                         or data.get("command") not in ("previous", "playpause", "next", "stop")):
                     raise ValueError("Background player changed")
                 action = "media.control"
-            if action in ("app.home", "app.launch", "media.play") or (
-                    action == "media.control" and data.get("command") == "stop"):
+            switching = action in ("app.home", "app.launch", "media.play") or (
+                action == "media.control" and data.get("command") == "stop")
+            if switching:
                 self.photos.close()
             if action == "app.home" or (action == "media.control" and data.get("command") == "stop"):
                 await self.media.home(keep_music=action == "app.home" or self.media.held is not None)
@@ -303,6 +311,8 @@ class Core:
                 return await self.media.apps.handle(action, data)
             else:
                 raise ValueError()
+            if switching or action in ("app.spotifySignIn", "app.chromeSignIn"):
+                self.handoff += 1
             self.publish_active()
             if action == "app.spotifySignIn":
                 await self.finish_spotify_startup()
