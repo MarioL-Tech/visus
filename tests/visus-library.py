@@ -84,7 +84,14 @@ async def continuity(tv, layout):
     runtime = tv.root / "visus"
     runtime.mkdir()
     client = shlex.join([sys.executable, "-B", str(DASHBOARD.parent / "core/client.py")])
-    (tv.root / "visusctl").write_text(f'#!/bin/sh\nexec {client} "$@"\n')
+    (tv.root / "visusctl").write_text(f"""#!/bin/sh
+if [ "$1" = media.play ] && [ -f "$HOME/delay" ]; then
+    trap 'touch "$HOME/withdrawn"; exit 1' TERM
+    touch "$HOME/waiting"
+    while [ -f "$HOME/delay" ]; do sleep .02; done
+fi
+exec {client} "$@"
+""")
     sys.path.insert(0, str(DASHBOARD.parent / "core"))
     from server import Core
     from transport import application
@@ -199,13 +206,38 @@ async def continuity(tv, layout):
                 assert not commands and not browser.terminate.called and paused
                 launch.assert_not_awaited()
                 control.assert_not_awaited()
-            # Explicit Home is different from the player exiting. Check
-            # the dashboard and the original paused music session.
+            # Hold the launcher before it reaches Core. Returning Home
+            # must not leave a queued start behind the dashboard.
+            delay = tv.root / "delay"
+            delay.touch()
+            await tv.keys("Return")
+            await tv.wait_for((tv.root / "waiting").exists)
             await core.handle("app.home", {}, True)
             await tv.wait_for(lambda: not selected(3))
             if layout == "dock":
                 await wait_for_dock(tv)
+            delay.unlink()
+            await tv.wait_for(lambda: len(starts) > 3 or (tv.root / "withdrawn").exists())
+            assert len(starts) == len(pauses) == 3, "Delayed local file started after Home"
             assert media.apps.process is browser and media.spotify_pid == browser.pid
+            # A fresh Videos selection works after cancellation. Once
+            # started, Home must terminate that player, not Spotify.
+            if layout == "dock":
+                await tv.keys("Down")
+            await tv.keys("Return")
+            await tv.wait_for(lambda: selected(0))
+            await tv.keys("Return")
+            await tv.wait_for(lambda: core.last_active == "mpv")
+            movie = media.player
+            assert len(starts) == 4 and starts[-1] == "00.mp4"
+            assert media.held.process is browser and media.spotify_pid == 0
+            await core.handle("app.home", {}, True)
+            movie.terminate.assert_called_once_with()
+            movie.wait.assert_awaited_once()
+            assert media.player is None and media.apps.process is browser
+            assert media.spotify_pid == browser.pid and media.guard is None
+            assert moves == [True, False] * 4 and len(pauses) == 4
+            launch.assert_not_awaited()
             assert not commands and not browser.terminate.called
             control.assert_not_awaited()
             print(layout, "folder browsing, failed and normal exits, paused Spotify and file focus passed")

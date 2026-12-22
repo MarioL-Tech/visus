@@ -119,7 +119,7 @@ ShellRoot {
         { title: "Back", action: "back" }
     ]
     readonly property bool browsing: page === "Videos" || page === "Music"
-    property bool startingFile: false
+    property var startingFile: null
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
     readonly property int tileColumns: home || page === "apps" ? 4 : 3
     readonly property var tiles: ({
@@ -268,22 +268,33 @@ ShellRoot {
                                            : ["*.mkv", "*.mp4", "*.webm", "*.mov", "*.avi", "*.m4v"]
     }
 
+    function withdrawFileStart() {
+        if (!startingFile) return
+        // Stop an undispatched client. Core owns playback once submitted.
+        const client = startingFile
+        startingFile = null
+        client.running = false
+    }
     function send(name, data = {}) {
         if (!online) { message = "Waiting for Visus Core"; return }
         if (name === "media.play") {
             // Some receivers send distinct OK presses, not auto-repeat.
             if (startingFile || activeApp) return
-            startingFile = true
             message = ""
         }
         const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(data)] })
+        if (name === "media.play") startingFile = call
         call.running = true
     }
     Component {
         id: request
         Process {
+            id: invocation
             onExited: (code, status) => {
-                if (command[1] === "media.play") root.startingFile = false
+                if (command[1] === "media.play") {
+                    if (root.startingFile !== invocation) { destroy(); return }
+                    root.startingFile = null
+                }
                 if (command[1] === "assistant.ask" && (code || status) &&
                         root.filmRequest === JSON.parse(command[2]).id) root.withdrawFilm()
                 if (command[1] === "assistant.withdraw") { destroy(); return }
@@ -350,6 +361,7 @@ ShellRoot {
             root.fullBrowser = false
             root.withdrawFilm()
             root.online = false
+            root.withdrawFileStart()
             root.localKeyRequired = true
             if (root.pendingPower) root.back()
             root.filmOffer = ""
@@ -413,6 +425,7 @@ ShellRoot {
     }
 
     function navigate(destination) {
+        if (browsing) withdrawFileStart()
         if (home && row === 1 && !dock) homeChoice = selected
         preferredColumn = -1
         tabReturn = 0
