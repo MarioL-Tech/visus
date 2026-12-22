@@ -150,10 +150,12 @@ as a normal user with unprivileged user namespaces, util-linux and
 iproute2. Keep the network namespace loopback-only:
 
 ```sh
-for check in picks-text picks prompts settings wifi share-approval photo screen; do
+for check in picks-text picks external-picks prompts settings wifi share-approval photo screen; do
   unshare --map-current-user --net --keep-caps sh -ec '
     ip link set lo up
-    if [ "$1" = photo ]; then
+    if [ "$1" = external-picks ]; then
+      set -- tests/visus-picks.py --external
+    elif [ "$1" = photo ]; then
       set -- tests/visus-screen.py --photo
     else
       set -- "tests/visus-$1.py"
@@ -165,7 +167,9 @@ done
 ```
 
 The film checks use local artwork, fictional suggestions and simulated
-broker events. The photo check interrupts a generated image while a
+broker events. External Picks uses `swaymsg` on the test compositor only,
+checking 720p, 1080p and 4K, motion preferences and Back from details.
+The photo check interrupts a generated image while a
 mock music player runs on the private bus. The screen check uses disposable pairings, a temporary
 loopback TLS certificate and generated canvas pixels, not a desktop
 picker. These checks do not require a TV, a provider login or a camera.

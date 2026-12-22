@@ -2,8 +2,9 @@
 import asyncio
 import re
 import subprocess
+import sys
 
-from visus_wayland import run, wait_for_dock
+from visus_wayland import DASHBOARD, run, wait_for_dock
 
 
 async def picks(tv):
@@ -127,4 +128,71 @@ async def picks(tv):
     print("Ask AI: offline moods, details, broker opt-in, Back and Home cancellation passed")
 
 
-run(picks)
+async def external(tv):
+    # Synthetic Core rows in the real dashboard. Never inspect a host display.
+    sys.path.insert(0, str(DASHBOARD.parent / "core"))
+    from overlays import assistant_row
+
+    cards = [
+        dict(title="Snow Moon", reason="A quiet comedy about a snowed-in observatory."),
+        dict(title="Café Orbit", reason="Two old friends reopen a café on the Moon."),
+        dict(title="A Map of Every River That Disappeared Beneath the City While We Were Looking for the Sea",
+             reason="For a slower evening, follow two cartographers as they retrace a forgotten river. "
+                    "The gentle pace leaves room for small discoveries, unexpected detours and the sound "
+                    "of water under the streets."),
+        dict(title="Echo <i> & Light", reason="A literal <b>sign</b> & a trail of light."),
+    ]
+    tv.start("wtype", "-s", "120000")
+    socket, = tv.calls.parent.glob("sway-ipc.*.sock")
+
+    def crop(x, y, w, h):
+        left, top, width, height = (round(value * scale) for value in (x, y, w, h))
+        box = f"{left},{top} {width}x{height}"
+        return subprocess.check_output(["grim", "-t", "ppm", "-g", box, "-"], env=tv.env).split(b"\n", 3)[3]
+
+    def focused(i):
+        # Compositing the animated layer rounds the mint border down by one.
+        data = crop(start + i * 378 - 12, 255, 362, 490)
+        return len(re.findall(rb"[\x82\x83][\xf6\xf7][\xd0\xd1]", data)) > 3800 * scale ** 2
+
+    def detail():
+        return crop(700, 260, 1000, 500).count(bytes.fromhex("112139")) > 290000 * scale ** 2
+
+    for size, text, count, motion in [(1280, 80, 1, False), (1920, 90, 2, False),
+                                       (3840, 100, 3, False), (1920, 100, 4, True)]:
+        scale = size / 1920
+        start = 960 - (count * 378 - 40) // 2
+        subprocess.run(["swaymsg", "-s", str(socket), "output", "*", "mode", f"{size}x{size*9//16}"],
+                       env=tv.env, check=True, stdout=subprocess.DEVNULL)
+        await tv.event("snapshot", preferences=dict(homeLayout="dock", animations=motion,
+                       wallpaper="solid", textSize=text, saver=0, timeout=0), active="", spotifyPid=0)
+        ref = dict(id="print" + str(count), revision=1)
+        row = dict(assistant_row(dict(cards=cards[:count])), **ref, remainingMs=30000)
+        await tv.event("overlay", layers=dict(overlay=row))
+        await tv.wait_for(lambda: focused(0))
+        assert subprocess.check_output(["grim", "-t", "ppm", "-"], env=tv.env).split(b"\n", 2)[1] == \
+            f"{size} {size*9//16}".encode()
+        signatures = set()
+        for i in range(count):
+            if i:
+                await tv.keys("Right")
+                await tv.wait_for(lambda: focused(i))
+            assert not tv.calls.read_text(), "Travel activated a recommendation"
+            art = crop(start + i * 378 + 20, 302, 298, 140)
+            signatures.add(tuple(round(sum(art[n::3]) * 3 / len(art) / 10) for n in range(3)))
+            if not motion:
+                await asyncio.sleep(.2)
+                assert art == crop(start + i * 378 + 20, 302, 298, 140), "Reduced motion changed"
+            await tv.keys("Return")
+            await tv.expect("overlay.event", dict(ref, component=f"pick{i}"))
+            await tv.wait_for(detail)
+            await tv.keys("Escape")
+            await tv.wait_for(lambda: focused(i) and not detail())
+        assert len(signatures) == count
+        await tv.keys("Escape")
+        await tv.expect("overlay.dismiss", ref)
+        await tv.event("overlay", layers={})
+        print("External Picks passed", size, count)
+
+
+run(external if sys.argv[1:] == ["--external"] else picks)

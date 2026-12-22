@@ -18,8 +18,8 @@ Rectangle {
     function illustration(i) {
         return shelf >= 0 && shelf < 4 ? Qt.resolvedUrl("scenes/film-" + (shelf * 4 + i) + ".jpg") : ""
     }
-    readonly property bool motion: cinematic && Appearance.animations
-    color: "#fa08090d"
+    readonly property bool motion: Appearance.animations
+    color: cinematic ? "#fa08090d" : "#08090d"
     onOverlayChanged: { index = 0; more = false; details = false }
 
     function choose(i) {
@@ -59,6 +59,107 @@ Rectangle {
     component Centered: Copy {
         anchors.horizontalCenter: parent.horizontalCenter
         horizontalAlignment: Text.AlignHCenter
+    }
+    // Four original abstract prints, chosen by position, never by title or genre.
+    // Paint once per print; only the scene graph moves on focus.
+    component Print: Canvas {
+        required property int design
+        onDesignChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d")
+            const i = Math.max(0, Math.min(3, design))
+            c.save()
+            c.scale(width / 338, height / 440)
+            function wash(top, middle, base) {
+                const g = c.createLinearGradient(0, 0, 0, 440)
+                g.addColorStop(0, top)
+                g.addColorStop(.52, middle)
+                g.addColorStop(1, base)
+                c.fillStyle = g
+                c.fillRect(0, 0, 338, 440)
+            }
+            function disc(x, y, r, color) {
+                c.beginPath()
+                c.arc(x, y, r, 0, 2 * Math.PI)
+                c.fillStyle = color
+                c.fill()
+            }
+            function beam(x, y, endX, endY, color, weight) {
+                c.beginPath()
+                c.moveTo(x, y)
+                c.lineTo(endX, endY)
+                c.strokeStyle = color
+                c.lineWidth = weight
+                c.stroke()
+            }
+            if (i === 0) {
+                // Eclipse and orbital trails.
+                wash("#240f31", "#ea533a", "#200f32")
+                for (let j = 1; j <= 88; ++j)
+                    disc((j * 179) % 338, (j * j * 23) % 270, j % 5 ? .8 : 1.6, "#ffe3bd")
+                for (let r = 151; r > 94; r -= 4)
+                    disc(182, 152, r, "rgba(255,154,58,0.12)")
+                disc(182, 152, 96, "#fff2ae")
+                disc(174, 146, 92, "#28132f")
+                for (let j = 0; j < 17; ++j)
+                    beam(-12, 277 + j * 3, 350, 78 + j * 3, j % 4 ? "#fa8253" : "#ffda84", j % 4 ? 1 : 2)
+                disc(103, 226, 11, "#fff3ca")
+            } else if (i === 1) {
+                // Luminous doorway and its reflection.
+                wash("#081732", "#277291", "#121235")
+                for (let j = 0; j < 9; ++j) {
+                    const d = j * 17
+                    c.strokeStyle = j === 7 ? "#efffff" : "#54d9fb"
+                    c.lineWidth = j === 7 ? 6 : 1.5
+                    c.strokeRect(d - 10, d * 1.6 - 109, 358 - 2 * d, 334 - d * 1.6)
+                }
+                c.fillStyle = "#b3fbff"
+                c.fillRect(126, 109, 86, 116)
+                for (let j = 0; j < 70; ++j) {
+                    const offset = (j * 43) % 29
+                    beam(128 - j + offset, 228 + j * 2, 196 + j + offset, 228 + j * 2,
+                         j % 3 ? "#91f5ff" : "#5096be", 1.3)
+                }
+                for (let j = -6; j <= 6; ++j)
+                    beam(169 + j * 21, 225, 169 + j * 147, 440, "#57c4f1", 1)
+            } else if (i === 2) {
+                // Folded silk, drawn as two crossing fans of fine threads.
+                wash("#170e36", "#4e267f", "#170e30")
+                for (let j = 0; j < 130; ++j) {
+                    c.beginPath()
+                    c.moveTo(-2, 30 + j * 1.8)
+                    c.bezierCurveTo(155, 445 - j * 3, 206, -92 + j, 341, 145 + j * 1.4)
+                    c.strokeStyle = j % 6 ? "#ba74fd" : "#ffe2ff"
+                    c.lineWidth = .9
+                    c.stroke()
+                }
+                for (let j = 0; j < 60; ++j) {
+                    c.beginPath()
+                    c.moveTo(-2, 148 + j * 2)
+                    c.bezierCurveTo(120, 25 + j * 4, 220, 447 - j, 341, 52 + j * 2)
+                    c.strokeStyle = j % 4 ? "#f573af" : "#ffcfcb"
+                    c.stroke()
+                }
+            } else {
+                // Overlapping architectural fins cut through a gold disc.
+                wash("#092133", "#228a82", "#152637")
+                disc(178, 138, 98, "#ffd287")
+                for (let j = 0; j < 12; ++j) {
+                    const x = j * 32 - 24
+                    const y = 55 + (j * 53) % 128
+                    c.fillStyle = j % 2 ? "#103245" : "#15556a"
+                    c.beginPath()
+                    c.moveTo(x, y)
+                    c.lineTo(x + 76, y + 86)
+                    c.lineTo(x + 76, 440)
+                    c.lineTo(x, 440)
+                    c.fill()
+                    beam(x, y, x + 76, y + 86, "#ffecab", 2)
+                    beam(x + 1, y + 2, x + 1, 420, "#62daca", 2)
+                }
+            }
+            c.restore()
+        }
     }
     MouseArea { anchors.fill: parent }
     Current {
@@ -102,7 +203,7 @@ Rectangle {
                 required property int index
                 required property var modelData
                 readonly property bool chosen: !view.more && view.index === index
-                width: 338; spacing: 14
+                width: 338; spacing: view.cinematic ? 14 : 32
                 property real arrival: 1
                 Component.onCompleted: if (view.motion) entrance.start()
                 SequentialAnimation {
@@ -113,7 +214,7 @@ Rectangle {
                 }
                 opacity: Math.max(.001, arrival) * (chosen ? 1 : .78)
                 transform: Translate {
-                    x: (1 - card.arrival) * (1.5 - card.index) * 124
+                    x: (1 - card.arrival) * ((view.cards.length - 1) / 2 - card.index) * 124
                     y: (1 - card.arrival) * 155
                 }
                 Rectangle {
@@ -121,51 +222,34 @@ Rectangle {
                     color: "#132237"
                     scale: card.chosen ? 1.035 : 1
                     Behavior on scale { enabled: Appearance.animations; NumberAnimation { duration: 130 } }
-                    // Original fallback artwork. No model-supplied image sources.
-                    Canvas {
+                    Item {
+                        anchors.fill: parent; clip: true
                         visible: artwork.status !== Image.Ready
-                        anchors.fill: parent
-                        onPaint: {
-                            const c = getContext("2d")
-                            const i = card.index
-                            const g = c.createLinearGradient(0, 0, 0, height)
-                            g.addColorStop(0, ["#27265f","#104146","#382356","#522337"][i])
-                            g.addColorStop(.72, ["#ff9078","#7dddc1","#d695ff","#ffbd63"][i])
-                            g.addColorStop(1, "#122338")
-                            c.fillStyle = g
-                            c.fillRect(0, 0, width, height)
-                        }
-                    }
-                    // The sun rises behind the silhouette as focus lands.
-                    Rectangle {
-                        visible: artwork.status !== Image.Ready
-                        x: 106 + card.index * 41 - radius
-                        y: 199 - radius + (view.cinematic && !card.chosen ? 62 : 0)
-                        radius: 72 - card.index * 8
-                        width: radius * 2; height: width; color: "#ffebbe"
-                        Behavior on y {
-                            enabled: view.motion
-                            NumberAnimation { duration: 580; easing.type: Easing.OutCubic }
-                        }
-                    }
-                    Canvas {
-                        visible: artwork.status !== Image.Ready
-                        anchors.fill: parent
-                        onPaint: {
-                            const c = getContext("2d")
-                            const i = card.index
-                            for (let layer = 0; layer < 3; ++layer) {
-                                c.fillStyle = ["#384064","#232945","#10182a"][layer]
-                                c.beginPath()
-                                c.moveTo(0, height)
-                                for (let x = 0; x <= width + 40; x += 38) {
-                                    const y = 225 + layer * 50 + 45 * Math.sin(x / 69 + layer + i * 2)
-                                    c.lineTo(x, y)
-                                    if (i % 2) c.lineTo(x + 38, y)
-                                }
-                                c.lineTo(width, height)
-                                c.fill()
+                        Print {
+                            anchors.fill: parent
+                            design: card.index
+                            scale: card.chosen ? 1.08 : 1
+                            Behavior on scale {
+                                enabled: Appearance.animations
+                                NumberAnimation { duration: 550; easing.type: Easing.OutCubic }
                             }
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            gradient: Gradient {
+                                GradientStop { position: Math.max(0, (caption.y - 100) / 440); color: "transparent" }
+                                GradientStop { position: caption.y / 440; color: "#e5080d1a" }
+                                GradientStop { position: 1; color: "#080d1a" }
+                            }
+                        }
+                        Copy {
+                            id: caption
+                            x: 22; y: 404 - height; width: parent.width - 44
+                            height: Math.min(implicitHeight, 278)
+                            text: card.modelData.text; font.weight: Font.Bold
+                            font.pixelSize: Appearance.px(42); wrapMode: Text.Wrap
+                            fontSizeMode: Text.Fit; minimumPixelSize: 16
+                            verticalAlignment: Text.AlignBottom
                         }
                     }
                     Item {
@@ -182,14 +266,6 @@ Rectangle {
                             }
                         }
                     }
-                    Copy {
-                        visible: artwork.status !== Image.Ready
-                        x: 25; y: 33; width: parent.width - 50
-                        text: card.modelData.text; font.weight: Font.Bold
-                        font.pixelSize: Appearance.px(41); wrapMode: Text.Wrap
-                        height: 110
-                        fontSizeMode: Text.Fit; minimumPixelSize: 26
-                    }
                     Rectangle {
                         anchors.fill: parent; color: "transparent"
                         border.width: card.chosen ? 6 : 1
@@ -198,11 +274,13 @@ Rectangle {
                     MouseArea { anchors.fill: parent; onClicked: view.choose(card.index) }
                 }
                 Copy {
+                    visible: view.cinematic
                     width: parent.width; text: card.modelData.text
                     fontSizeMode: Text.HorizontalFit; minimumPixelSize: 23
                     font.weight: Font.DemiBold; font.pixelSize: Appearance.px(31)
                 }
                 Copy {
+                    horizontalAlignment: view.cinematic ? Text.AlignLeft : Text.AlignHCenter
                     width: parent.width; text: card.modelData.detail ?? "Availability unknown"
                     color: "#bdd3ed"; font.pixelSize: Appearance.px(24)
                 }
@@ -232,31 +310,42 @@ Rectangle {
             enabled: view.motion
             NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
         }
-        visible: reveal > 0; enabled: view.details; opacity: reveal
+        // Back immediately returns control to the row. A following arrow
+        // must not show a different explanation in the outgoing panel.
+        visible: reveal > 0 && (view.cinematic || view.details)
+        enabled: view.details; opacity: reveal
         anchors.fill: parent; color: "#ce030814"
         MouseArea { anchors.fill: parent; onClicked: view.details = false }
         Rectangle {
             anchors.centerIn: parent
-            width: view.cinematic ? 1390 : 1420
-            height: view.cinematic ? 542 : Math.max(542, description.implicitHeight + 184)
+            width: view.cinematic ? 1390 : 1660
+            height: view.cinematic ? 542 : Math.max(708, description.implicitHeight + 184)
             radius: 34
             scale: .32 + .68 * parent.reveal
-            anchors.horizontalCenterOffset: (1 - parent.reveal) * (view.index - 1.5) * 378
+            anchors.horizontalCenterOffset: (1 - parent.reveal) * (view.index - (view.cards.length - 1) / 2) * 378
             color: "#112139"; border.color: "#689cd4f0"
+            Print {
+                visible: !view.cinematic
+                design: view.index
+                x: 52; anchors.verticalCenter: parent.verticalCenter
+                width: 442; height: 576
+            }
             Image {
                 x: 32; y: 37; width: 360; height: 468
                 visible: view.cinematic; source: view.illustration(view.index)
             }
             Column {
                 id: description
-                x: view.cinematic ? 448 : 64; y: 56; width: parent.width - x - 64; spacing: 20
+                x: view.cinematic ? 448 : 554
+                y: view.cinematic ? 56 : Math.max(56, (parent.height - height - 90) / 2)
+                width: parent.width - x - 64; spacing: 20
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.text ?? ""
                     height: Math.min(implicitHeight, 245)
                     fontSizeMode: view.cinematic ? Text.FixedSize : Text.Fit
                     minimumPixelSize: 28
                     wrapMode: view.cinematic ? Text.NoWrap : Text.Wrap
-                    font.pixelSize: Appearance.px(view.cinematic ? 46 : 40); font.weight: Font.DemiBold
+                    font.pixelSize: Appearance.px(view.cinematic ? 46 : 54); font.weight: Font.DemiBold
                 }
                 Copy {
                     width: parent.width; text: view.cards[view.index]?.detail ?? "Availability unknown"
@@ -276,7 +365,7 @@ Rectangle {
                     text: view.cards[view.index]?.reason ?? "No further details available."
                 }
             }
-            Copy { visible: !view.cinematic; x: 64; y: parent.height - 99; text: "OK or Back to return"; color: "#a7c7df" }
+            Copy { visible: !view.cinematic; x: description.x; y: parent.height - 99; text: "OK or Back to return"; color: "#a7c7df" }
         }
     }
 }

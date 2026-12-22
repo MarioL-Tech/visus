@@ -143,7 +143,11 @@ that anyone saw or selected it. Invalid content (400) and a busy TV
 (409) do not consume it; 401 requires a fresh invitation. Do not retry
 automatically. The token grants no event stream, status, input, launch,
 pairing or media access. Phone tokens cannot submit a row. OK shows
-details locally; selection is not sent back to the assistant.
+details locally; selection is not sent back to the assistant. Each position
+uses a distinct abstract illustration drawn on the TV, not a fetched poster
+or a claim about the film. Titles and explanations remain plain text in the
+approved order. Back returns to the selected card; Back again dismisses the
+row. Opening details does not extend the display deadline.
 
 ### Actuarius companion trial
 
