@@ -736,8 +736,14 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   remain usable. A matching PID alone also let a waiting widget action
   cross into Music. Recheck the original handoff and dialog state for
   widget commands; verify fresh controls on the same paused session.
-  Next: delay the widget client before it reaches Core, repeat OK, then
-  navigate away. Check both cancellation and fresh input with fake MPRIS.
+  Delayed dashboard clients also duplicated OK or sent a command after
+  navigation. Track one pending media client and let Stop replace a
+  pending toggle. Exercise folder changes, incoming offers, replacement,
+  reconnect, Back and loss of skip controls using private fake MPRIS.
+  The screensaver, Home and opening Spotify now withdraw the pending
+  client too. Test the rendered saver, repeated wake OK and a fresh press.
+  Next: check late file and widget requests reaching Core after the
+  dashboard has handed focus to the sharing receiver.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

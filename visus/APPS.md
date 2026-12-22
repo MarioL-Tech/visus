@@ -410,6 +410,11 @@ the track to see Now Playing. Select Open Spotify to return to the same
 browser, or Back for Home. Stop on Spotify closes it. Close Spotify
 before resetting its profile or receiving a video from a phone.
 
+While a widget command is pending, repeated OK does not queue more
+commands. Stop can replace a pending toggle. Leaving Now Playing or
+losing a skip control cancels a skip that the dashboard has not sent
+yet. This cannot recall a command already delivered to the player.
+
 Opening another app or playing a local file pauses the TV's Spotify
 session first. Browsing local folders alone doesn't pause it. Home,
 Stop on the other player, or the end of a film brings the paused player

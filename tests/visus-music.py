@@ -202,7 +202,103 @@ async def music(tv):
     print("Widget progress, restricted controls, fallback art, player changes, saver privacy/wake and reconnect passed")
 
 
+async def delayed_widget(tv):
+    root = tv.calls.parent
+    bus, controls = await player(tv.env["DBUS_SESSION_BUS_ADDRESS"], 4242)
+    tv.stack.callback(bus.disconnect)
+    tv.start("wtype", "-s", "90000")
+    delay, waiting, withdrawn = (root / name for name in ("delay", "waiting", "withdrawn"))
+    for layout in ("classic", "dock"):
+        prefs = dict(homeLayout=layout, animations=False, wallpaper="solid", saver=0, timeout=0)
+        await tv.event("snapshot", active="", spotifyPid=4242, preferences=prefs)
+        for cause in ("repeat", "folder", "photo", "player", "watch", "stop", "ad", "back",
+                      "saver", "home", "open"):
+            controls(True, "Track")
+            await tv.event("navigate", page="home")
+            skip = cause in ("ad", "back", "open")
+            if skip:
+                await tv.keys("Up", "Return", "Right")
+            else:
+                await tv.keys("Up", "Right")
+            delay.touch()
+            await tv.keys("Return")
+            await tv.wait_for(waiting.exists)
+            assert waiting.read_text().splitlines() == ["next" if skip else "playpause"]
+            if cause == "repeat":
+                await tv.keys("Return", "Return")
+            elif cause == "folder":
+                await tv.event("navigate", page="Music")
+            elif cause == "photo":
+                await tv.event("photo", photo=dict(id="fixture", phase="offered", sender="Test", width=64, height=64))
+                await tv.event("photo", photo=None)
+            elif cause == "home":
+                await tv.keys("Home")
+                await tv.expect("app.home", {})
+            elif cause == "open":
+                await tv.keys("Right", "Return")
+                await tv.expect("app.launch", {"id": "spotify"})
+            elif cause == "saver":
+                await tv.event("saver")
+                corner = subprocess.check_output(["grim", "-t", "ppm", "-g", "60,60 4x4", "-"], env=tv.env)
+                assert corner[-3:] == bytes.fromhex("050608")
+                await tv.wait_for(withdrawn.exists)
+                await tv.keys("Return", "Return")
+                await asyncio.sleep(.6)  # Past the wake quiet interval.
+                assert not tv.calls.read_text(), "Wake sent an action"
+            elif cause == "player":
+                await tv.event("active", spotifyPid=0)
+                await tv.event("active", spotifyPid=4242)
+            elif cause == "watch":
+                await tv.reconnect()
+                await tv.event("snapshot", active="", spotifyPid=4242, preferences=prefs)
+            elif cause == "ad":
+                controls(True, "Advertisement")
+                await tv.wait_for(withdrawn.exists)
+            elif cause == "back":
+                await tv.keys("Escape")
+            else:
+                await tv.keys("Right", "Return", "Return")
+                await tv.wait_for(lambda: len(waiting.read_text().splitlines()) >= 2)
+            if cause != "repeat":
+                # Require cancellation while the old client is still held.
+                # Releasing first races its TERM trap against normal exit.
+                try:
+                    await tv.wait_for(withdrawn.exists)
+                except AssertionError as error:
+                    raise AssertionError(f"Withdrawal-{layout}-{cause}") from error
+                withdrawn.unlink()
+            expected = ["next" if skip else "playpause"]
+            if cause == "stop":
+                expected.append("stop")
+            assert waiting.read_text().splitlines() == expected
+            delay.unlink()
+            if cause not in ("stop", "repeat"):
+                assert not tv.calls.read_text(), "Obsolete widget command dispatched"
+                await tv.event("navigate", page="home")
+                await tv.keys("Up", "Right", "Return")
+            command = "stop" if cause == "stop" else "playpause"
+            await tv.expect("spotify.control", {"pid": 4242, "command": command})
+            waiting.unlink()
+    print("Widget duplicate OK, folder, sharing, replacement, reconnect, Stop priority and recovery passed")
+
+
+DELAY = """
+if [ "$1" = spotify.control ] && [ -f delay ]; then
+    trap 'touch withdrawn; exit 1' TERM
+    case "$2" in
+        *playpause*) echo playpause ;;
+        *next*) echo next ;;
+        *stop*) echo stop ;;
+        *) echo unexpected ;;
+    esac >> waiting
+    while [ -f delay ]; do sleep .02; done
+fi
+"""
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--idle", action="store_true", help="wait for a one-minute idle timeout instead of manual start")
 args = parser.parse_args()
 run(music)
+if not args.idle:
+    run(delayed_widget, replies=DELAY)

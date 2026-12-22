@@ -119,7 +119,7 @@ ShellRoot {
         { title: "Back", action: "back" }
     ]
     readonly property bool browsing: page === "Videos" || page === "Music"
-    property var startingFile: null
+    property var pendingMedia: null
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
     readonly property int tileColumns: home || page === "apps" ? 4 : 3
     readonly property var tiles: ({
@@ -180,6 +180,7 @@ ShellRoot {
     readonly property var music: spotifyPid ? Mpris.players.values.find(
         p => p.dbusName === "org.mpris.MediaPlayer2.chromium.instance" + spotifyPid) ?? null : null
     property bool nowPlaying: false
+    onNowPlayingChanged: if (pendingMedia?.widgetCommand) withdrawMedia()
     readonly property bool canToggleMusic: !!music?.canTogglePlaying
     // Home and Now Playing share one clock. Do not poll under the saver.
     readonly property real trackDuration: music?.lengthSupported && music.positionSupported &&
@@ -189,6 +190,7 @@ ShellRoot {
         elapsed = trackDuration > 0 && music ? Math.max(0, Math.min(music.position, trackDuration)) : 0
     }
     onMusicChanged: {
+        if (pendingMedia?.widgetCommand) withdrawMedia()
         if (!music) nowPlaying = false
         sampleMusic()
     }
@@ -206,9 +208,11 @@ ShellRoot {
         function onPlaybackStateChanged() { root.sampleMusic() }
     }
     onCanToggleMusicChanged: {
+        if (!canToggleMusic && pendingMedia?.widgetCommand === "playpause") withdrawMedia()
         if (!canToggleMusic && row === 4 && selected === 1) selected = 0
     }
     onSpotifyPidChanged: {
+        if (pendingMedia?.widgetCommand) withdrawMedia()
         // Never carry a focused playback command over to a different browser.
         nowPlaying = false
         if (row !== 4) return
@@ -216,6 +220,7 @@ ShellRoot {
         selected = spotifyPid || dock ? 0 : homeChoice
     }
     property bool saving: false
+    onSavingChanged: if (saving) withdrawMedia()
     // Session-local wake diagnostics only. No button identity, text or timestamps.
     property int saverExits: 0
     property int ipcConsumed: 0
@@ -244,6 +249,7 @@ ShellRoot {
         }
     }
     property var photo: null
+    onPhotoChanged: if (photo) withdrawMedia()
     readonly property bool canSave: home && !photo && !activeApp && !wireless.item && !pendingPower && !overlays.interactive
     onCanSaveChanged: if (!canSave && saving) wakeSaver()
     function musicAction(index) {
@@ -269,32 +275,39 @@ ShellRoot {
         onStatusChanged: if (status === FolderListModel.Ready) Qt.callLater(library.restoreFile)
     }
 
-    function withdrawFileStart() {
-        if (!startingFile) return
+    function withdrawMedia() {
+        if (!pendingMedia) return
         // Stop an undispatched client. Core owns playback once submitted.
-        const client = startingFile
-        startingFile = null
+        const client = pendingMedia
+        pendingMedia = null
         client.running = false
     }
     function send(name, data = {}) {
         if (!online) { message = "Waiting for Visus Core"; return }
-        if (name === "media.play") {
+        if (name === "app.home" || name === "app.launch") withdrawMedia()
+        const media = name === "media.play" || name === "spotify.control"
+        if (media) {
             // Some receivers send distinct OK presses, not auto-repeat.
-            if (startingFile || activeApp) return
+            if (name === "spotify.control" && data.command === "stop" &&
+                    pendingMedia?.widgetCommand && pendingMedia.widgetCommand !== "stop")
+                withdrawMedia()
+            if (pendingMedia || activeApp) return
             message = ""
         }
         const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(data)] })
-        if (name === "media.play") startingFile = call
+        if (name === "spotify.control") call.widgetCommand = data.command
+        if (media) pendingMedia = call
         call.running = true
     }
     Component {
         id: request
         Process {
             id: invocation
+            property string widgetCommand: ""
             onExited: (code, status) => {
-                if (command[1] === "media.play") {
-                    if (root.startingFile !== invocation) { destroy(); return }
-                    root.startingFile = null
+                if (widgetCommand || command[1] === "media.play") {
+                    if (root.pendingMedia !== invocation) { destroy(); return }
+                    root.pendingMedia = null
                 }
                 if (command[1] === "assistant.ask" && (code || status) &&
                         root.filmRequest === JSON.parse(command[2]).id) root.withdrawFilm()
@@ -320,7 +333,7 @@ ShellRoot {
         if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
         if (e.active !== undefined) {
             activeApp = e.active
-            if (activeApp && activeApp !== "mpv") withdrawFileStart()
+            if (activeApp && (activeApp !== "mpv" || pendingMedia?.widgetCommand)) withdrawMedia()
         }
         if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid
         if (e.event === "spotify-login-prompt" && !activeApp && !spotifyPid) {
@@ -330,7 +343,7 @@ ShellRoot {
                 coreOnline: Qt.binding(() => root.online) })
         }
         if (e.event === "smart-home" && !activeApp && !photo && !pendingPower && !wireless.item) {
-            withdrawFileStart()
+            withdrawMedia()
             if (saving) wakeSaver()
             nowPlaying = false
             wireless.setSource("SmartHome.qml", { localKeyRequired, coreOnline: Qt.binding(() => root.online) })
@@ -366,7 +379,7 @@ ShellRoot {
             root.fullBrowser = false
             root.withdrawFilm()
             root.online = false
-            root.withdrawFileStart()
+            root.withdrawMedia()
             root.localKeyRequired = true
             if (root.pendingPower) root.back()
             root.filmOffer = ""
@@ -381,7 +394,7 @@ ShellRoot {
     Timer { id: powerTimeout; interval: 19000; onTriggered: { if (root.remotePower) root.back() } }
     Overlays {
         id: overlays
-        onInteractiveChanged: if (interactive) root.withdrawFileStart()
+        onInteractiveChanged: if (interactive) root.withdrawMedia()
         promptActive: !!root.pendingPower || !!wireless.item?.promptActive || root.photo?.phase === "offered"
         volume: root.volume
         appName: root.activeApp === "mpv" ? "Local media" : root.catalog.find(a => a.action === root.activeApp)?.title ?? ""
@@ -439,7 +452,7 @@ ShellRoot {
     }
 
     function navigate(destination) {
-        if (browsing) withdrawFileStart()
+        withdrawMedia()
         library.remembered = ""
         if (home && row === 1 && !dock) homeChoice = selected
         preferredColumn = -1
@@ -965,6 +978,10 @@ ShellRoot {
                 anchors.fill: parent; z: 8
                 visible: root.nowPlaying
                 player: root.music
+                onActionsChanged: {
+                    const command = root.pendingMedia?.widgetCommand
+                    if (visible && command && !actions.includes(command)) root.withdrawMedia()
+                }
                 duration: root.trackDuration
                 elapsed: root.elapsed
                 onDismissed: root.nowPlaying = false
