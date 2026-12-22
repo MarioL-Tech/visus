@@ -2003,6 +2003,76 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.core.handle("overlay.event", event, True)
         return event
 
+    async def test_direct_controls_waiting_on_replacement(self):
+        media = self.core.media
+        for action, key, local in (("media.control", "command", False),
+                                   ("handset.press", "button", True)):
+            for command in ("stop", "playpause", "forward", "rewind"):
+                with self.subTest(action=action, command=command), patch.object(media, "control") as control:
+                    media.player = Mock(returncode=None, wait=AsyncMock())
+                    async with media.lock:
+                        choice = asyncio.create_task(self.core.handle(action, {key: command}, local))
+                        await asyncio.sleep(0)
+                        self.assertFalse(choice.done())
+                        replacement = media.player = Mock(returncode=None, wait=AsyncMock())
+                    with self.assertRaisesRegex(RuntimeError, "Player changed"):
+                        await asyncio.wait_for(choice, 1)
+                    self.assertIs(media.player, replacement)
+                    replacement.terminate.assert_not_called()
+                    control.assert_not_awaited()
+
+    async def test_quick_controls_waiting_on_replacement(self):
+        media = self.core.media
+        for label in ("Stop", "Play / pause", "−10 seconds", "+10 seconds"):
+            with self.subTest(label=label), patch.object(media, "control") as control:
+                media.player = Mock(returncode=None, wait=AsyncMock())
+                self.core.handset.menu()
+                async with media.lock:
+                    choice = asyncio.create_task(self.menu_choice(label))
+                    await asyncio.sleep(0)
+                    self.assertFalse(choice.done())
+                    self.assertIsNone(self.core.handset.menu_id)
+                    replacement = media.player = Mock(returncode=None, wait=AsyncMock())
+                await asyncio.wait_for(choice, 1)
+                self.assertIs(media.player, replacement)
+                replacement.terminate.assert_not_called()
+                control.assert_not_awaited()
+
+    async def test_quick_stop_stays_with_its_player(self):
+        media = self.core.media
+        browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        browser.terminate.side_effect = lambda: setattr(browser, "returncode", 0)
+        media.apps.current = "spotify"
+        media.apps.process = browser
+        media.parked = True
+        with patch("media.pause_spotify", side_effect=lambda pid: Mock(
+                returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())), \
+                patch("media.move_spotify"), patch("media.run") as control:
+            await media.hold_music()
+            movie = media.player = Mock(returncode=None, wait=AsyncMock())
+            self.core.handset.menu()
+            # Natural exit restores Spotify without closing Quick settings.
+            movie.returncode = 0
+            async with media.lock:
+                await media.home(keep_music=True)
+            self.core.publish_active()
+            await self.menu_choice("Stop")
+            browser.terminate.assert_not_called()
+            self.assertEqual(media.spotify_pid, browser.pid)
+
+            await media.hold_music()
+            movie = media.player = Mock(returncode=None, wait=AsyncMock())
+            self.core.handset.menu()
+            await self.menu_choice("Stop")
+            movie.terminate.assert_called_once_with()
+            browser.terminate.assert_not_called()
+            self.assertEqual(media.spotify_pid, browser.pid)
+            self.core.handset.menu()
+            await self.menu_choice("Close Spotify")
+            browser.terminate.assert_called_once_with()
+            self.assertEqual(media.spotify_pid, 0)
+            control.assert_not_awaited()
+
     async def test_pointer_toggle_from_home_menu(self):
         with patch("handset.run", new_callable=AsyncMock, return_value="ok") as run:
             await self.core.handle("handset.press", {"button": "menu"}, True)

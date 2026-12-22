@@ -169,6 +169,16 @@ class Media:
             return self.apps.process.pid
         return 0
 
+    @property
+    def control_target(self):
+        """Local identity and role, never supplied by a remote client."""
+        active = self.active
+        if active == "mpv":
+            return active, self.player
+        if active or self.spotify_pid:
+            return active or "parked", self.apps.process
+        return None
+
     async def stop_player(self):
         if self.player and self.player.returncode is None:
             try:

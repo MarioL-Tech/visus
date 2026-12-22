@@ -227,8 +227,16 @@ class Core:
                 self.browser_starting = False
                 self.publish_active()
 
-    async def playback(self, action, data):
+    async def playback(self, action, data, *, target=None):
+        # Quick settings captures the player when the menu opens. Direct
+        # commands capture it here, before waiting for a handoff to finish.
+        if action == "media.control":
+            player = target or self.media.control_target
         async with self.media.lock:
+            if action == "media.control" and player != self.media.control_target:
+                if target is not None:
+                    return  # The old Quick settings menu was already dismissed.
+                raise RuntimeError("Player changed")
             if action == "app.launch" and original_player(data) and (
                     self.media.apps.active == "spotify" or self.media.held):
                 raise ValueError("Stop Spotify first")

@@ -14,6 +14,7 @@ class Handset:
         self.menu_id = None
         self.typing_for = None
         self.menu_browser = None
+        self.menu_player = None
         self.enter_window = None
         self.buttons = []
         try:
@@ -80,6 +81,7 @@ class Handset:
         })
         self.menu_id = result["overlay"]["id"]
         self.menu_browser = self.core.media.apps.process if browser else None
+        self.menu_player = self.core.media.control_target
         self.enter_window = enter_window
         self.typing_for = None
         self.buttons = [button for _, button in choices]
@@ -99,6 +101,9 @@ class Handset:
             await self.core.return_to_spotify(self.menu_browser)
         elif button == "enter":
             await self.browser_action("enter", self.enter_window)
+        elif button in ("playpause", "stop", "rewind", "forward"):
+            if self.menu_player is not None:
+                await self.core.playback("media.control", {"command": button}, target=self.menu_player)
         else:
             await self.press(button)
 

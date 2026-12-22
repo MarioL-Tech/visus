@@ -687,8 +687,13 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   Synthetic tests cover delayed and queued Play, missing confirmation
   and watch disconnect. Only a confirmed paused session returns. This
   is process and control evidence, not proof of silence or gaplessness.
-  Next: simulate explicit Stop during foreground playback and a separate
-  Spotify Stop after returning to Home. Check which process is closed.
+  A local file ending under Quick settings left a Stop button that closed
+  the restored Spotify browser. Core now checks the menu's original player
+  and role under the media lock. Synthetic tests distinguish foreground
+  Stop from Close Spotify and replace one movie with another while menu,
+  remote and handset commands wait. No command should cross that switch.
+  Next: check the fallback key path when a foreground client exits while
+  its media command is still outstanding.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.
