@@ -1331,18 +1331,17 @@ disconnect released focus. No live assistant or hardware was involved.
   and iPhone, including certificate trust, installed PWA storage, expiry,
   revocation and reconnection. Keep host-specific TLS and firewall rules
   in the NixOS repository.
-- [ ] Mario cannot connect his phone and reports that pairing still requires
-  a physical keyboard. Identify whether the blocker is F12 approval,
-  certificate trust, networking or more than one issue. Design TV-local
-  approval usable with the G20S without allowing network-generated input
-  or a phone to approve itself. Do not weaken pairing or TLS.
-  See the [local pairing evidence](#reported-regressions). Mario verified
-  a Chrome hold on the earlier build. The new phone path still needs its
-  own hardware check. Verify the socket permissions, receiver lock,
-  cancellation, short taps and repeated phone OK before the physical hold.
-  Confirm the connection QR works over home Wi-Fi with trusted HTTPS.
-  Only the second QR should pair. If connection fails, check TV bind,
-  certificate trust and Wi-Fi isolation. Never bypass a warning.
+- [x] Mario confirmed the phone reached the HTTPS connection check
+  and paired via the physical G20S hold and second QR without a keyboard.
+  Desktop Helium paired separately. See [live checks](#4-stream-from-personal-devices-to-visus).
+- [ ] Check cancellation, short taps and repeated phone OK on the NUC.
+  Never bypass TLS warnings or let network input authorize a pairing.
+- [ ] Verify [single browser removal](../visus/remote/README.md#remove-one-paired-browser)
+  on the NUC with a disposable pairing only. Local tests used two test
+  pairings and a simulated hold socket. They checked that only the
+  selected pairing loses access, its event stream disconnects and
+  other transfers survive. Access is still full remote control while
+  paired, not a configurable set of per-device permissions.
 - [ ] Run [Remote test](../visus/SYSTEM.md#using-the-settings) with the
   G20S Pro on the NUC. Basic navigation works per Mario. Verify that
   motion no longer moves focus in D-pad mode, then test OK, repeat, Back

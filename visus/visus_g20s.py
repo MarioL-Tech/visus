@@ -138,6 +138,7 @@ KEY_SELECT = 353
 SOCKET = "/run/visus-spotify-approval.sock"
 PHONE_SOCKET = "/run/visus-phone-approval.sock"
 SHARE_SOCKET = "/run/visus-share-approval.sock"
+REVOKE_SOCKET = "/run/visus-revoke-approval.sock"
 HOLD_US = 2_000_000
 
 
@@ -212,7 +213,7 @@ def serve(channel, *, purpose):
 
 
 def request(purpose="spotify"):
-    sockets = {"spotify": SOCKET, "phone": PHONE_SOCKET, "share": SHARE_SOCKET}
+    sockets = {"spotify": SOCKET, "phone": PHONE_SOCKET, "share": SHARE_SOCKET, "revoke": REVOKE_SOCKET}
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(17)
         channel.connect(sockets[purpose])
@@ -229,15 +230,18 @@ if __name__ == "__main__":
             raise ValueError("Unsupported architecture")
         if sys.argv[1:] == ["--check"]:
             main()
-        elif sys.argv[1:] in (["--serve"], ["--serve-phone"], ["--serve-share"]):
-            with socket.socket(fileno=0) as connection:
-                serve(connection, purpose={"--serve": "spotify", "--serve-phone": "phone",
-                                           "--serve-share": "share"}[sys.argv[1]])
-        elif sys.argv[1:] in (["--request"], ["--request-phone"], ["--request-share"]):
-            purpose = {"--request": "spotify", "--request-phone": "phone", "--request-share": "share"}[sys.argv[1]]
-            sys.exit(0 if request(purpose) else 1)
         else:
-            sys.exit(1)
+            # Keep the original unsuffixed Spotify command names.
+            if len(sys.argv) != 2:
+                sys.exit(1)
+            command = re.fullmatch(r"--(request|serve)(?:-(phone|share|revoke))?", sys.argv[1])
+            if not command:
+                sys.exit(1)
+            purpose = command[2] or "spotify"
+            if command[1] == "request":
+                sys.exit(0 if request(purpose) else 1)
+            with socket.socket(fileno=0) as connection:
+                serve(connection, purpose=purpose)
     except (OSError, ValueError, KeyError, struct.error) as error:
         if sys.argv[1:] == ["--check"]:
             raise SystemExit(f"Receiver check failed: {error}") from None

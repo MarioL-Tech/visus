@@ -29,6 +29,12 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def device_id(key):
+    # Stable label for an existing browser pairing, not its stored digest.
+    label = digest("visus-device:" + key).upper()
+    return "-".join(label[i:i + 4] for i in (0, 4, 8))
+
+
 class Pairing:
     def __init__(self, path):
         self.path = path
@@ -55,6 +61,19 @@ class Pairing:
         self.devices = devices
         return secret
 
+    def revoke_one(self, data):
+        if set(data) != {"id"}:
+            raise ValueError("Select one pairing")
+        matches = [key for key in self.devices if device_id(key) == data["id"]]
+        if len(matches) != 1:
+            raise ValueError("Pairing missing or ambiguous")
+        remaining = self.devices.copy()
+        del remaining[matches[0]]
+        save(self.path, remaining)
+        self.devices = remaining
+        self.code = ""
+        return matches[0]
+
     async def local(self, action):
         if action in ("pair", "check"):
             if not self.origin:
@@ -76,6 +95,7 @@ class Pairing:
         elif action != "status":
             raise ValueError("Unknown pairing request")
         return {"origin": self.origin, "count": len(self.devices),
+                "devices": [{"id": device_id(key), "paired": date} for key, date in self.devices.items()],
                 "remaining": max(0, int(self.expiry - time.monotonic())) if self.code else 0}
 
 
@@ -193,6 +213,8 @@ def application(core, assets, local=False):
             raise web.HTTPUnauthorized()
         async with asyncio.timeout(40):
             result = await core.handle(name, data, local)
+        if not local and name == "remote.state":
+            result["deviceId"] = device_id(request["key"])
         return web.json_response(result)
 
     async def events(request):

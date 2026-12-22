@@ -40,8 +40,9 @@ query status again after reconnect. The phone UI uses POST, not WebSockets.
 `remote.state` is an authenticated read for the phone UI. It returns the
 active client ID, background client ID (Spotify or empty, not playback state),
 local volume (percent/muted or null if unavailable), and
-whether a power request is awaiting confirmation. Pairing management and
-`remote.status` remain restricted to the TV socket.
+whether a power request is awaiting confirmation. HTTPS callers also
+receive their own browser pairing label in `deviceId`, not the list.
+Pairing management and `remote.status` remain restricted to the TV socket.
 
 - See core/server.py REMOTE for the exact phone allowlist. App, system,
   HA, CEC and overlay schemas are in the linked guides. Configuration of
@@ -114,12 +115,24 @@ seconds and release within 15 seconds. Local F12 remains available.
 Scan the new pairing QR within 90 seconds.
 POST /api/v1/pair exchanges the one-use fragment code in a JSON code field
 for a token. The browser remembers it; Core stores SHA-256 digests in
-~/.config/visus/devices.json. Tokens persist until revoked. For a lost phone
-select Revoke all phones and confirm with F12 twice. Forgetting browser
+~/.config/visus/devices.json. Tokens persist until revoked. On the TV use
+Paired devices to remove one browser, or Revoke all devices and confirm
+with F12 twice if you cannot identify a lost device. Forgetting browser
 storage alone does not revoke a token. Pair only trusted household members:
 they can type and click in apps, control HA, change settings, see events and
 use logged-in sessions. Do not enter secrets via phone input. With HTTPS
 configured, F12 also confirms local account changes and power actions.
+
+The local `remote.status` response includes `devices` (ID and pairing time).
+The label is derived from the existing stored digest, not a credential,
+device fingerprint or authenticated hardware identity. No store migration
+is needed. Local `remote.revokeOne` takes exactly `{"id":"AAAA-BBBB-CCCC"}`.
+Missing or ambiguous matches fail without changing access. A successful
+removal invalidates the outstanding pairing code, wakes event subscribers
+to recheck access and ends transfers owned by that pairing. The separate
+local `remote.revoke` still takes an empty object and removes all pairings.
+Already dispatched actions cannot be undone. Copies of the same browser
+token are one pairing and lose access together.
 
 ## Extensions
 

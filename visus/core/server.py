@@ -321,6 +321,15 @@ class Core:
                     "background": "spotify" if self.media.spotify_pid else "",
                     "confirmPower": time.monotonic() < self.power_deadline}
         if group == "remote":
+            if action == "revoke" and data:
+                raise ValueError("Revoke all takes no device ID")
+            if action == "revokeOne":
+                removed = self.pairing.revoke_one(data)
+                if self.photos.owner == removed:
+                    self.photos.close()
+                # Wake event streams to recheck membership without sending labels.
+                self.emit("heartbeat")
+                action = "status"
             if action in ("pair", "revoke"):
                 self.photos.close()
             result = await self.pairing.local(action)

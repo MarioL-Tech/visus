@@ -16,6 +16,9 @@ let
   shareApproval = pkgs.writeShellScriptBin "visus-share-approval" ''
     exec ${receiver} --request-share
   '';
+  revokeApproval = pkgs.writeShellScriptBin "visus-revoke-approval" ''
+    exec ${receiver} --request-revoke
+  '';
   approvalSocket = name: {
     wantedBy = [ "sockets.target" ];
     socketConfig = {
@@ -73,6 +76,7 @@ let
       spotifyApproval
       phoneApproval
       shareApproval
+      revokeApproval
       browserInput
       wtype
       systemd
@@ -104,6 +108,8 @@ in
   systemd.services."visus-phone-approval@" = approvalService "phone pairing" "--serve-phone";
   systemd.sockets.visus-share-approval = approvalSocket "share";
   systemd.services."visus-share-approval@" = approvalService "photo or video offer" "--serve-share";
+  systemd.sockets.visus-revoke-approval = approvalSocket "revoke";
+  systemd.services."visus-revoke-approval@" = approvalService "remove one remote pairing" "--serve-revoke";
 
   programs.hyprland.enable = true;
   # Let greetd restart the TV session. start-hyprland would replace the TV

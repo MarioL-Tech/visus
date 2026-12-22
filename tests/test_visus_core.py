@@ -111,6 +111,68 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await ws.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
             self.assertEqual((await client.post(endpoint)).status, 401)
 
+    @patch("server.run", new_callable=AsyncMock, return_value="Volume: 0.25")
+    async def test_revoke_only_selected_pairing(self, _run):
+        from transport import Pairing, digest
+        runner = await self.runner(False)
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        host = "127.0.0.1:" + str(runner.addresses[0][1])
+        self.pair.origin = "https://" + host
+
+        def pair():
+            self.pair.issue()
+            return self.pair.redeem(self.pair.code)
+
+        first, second = pair(), pair()
+        status = await self.core.handle("remote.status", {}, True)
+        devices = status["devices"]
+        self.assertEqual(len(devices), 2)
+        a, b = [item["id"] for item in devices]
+        self.assertNotEqual(a, b)
+        for token in (first, second):
+            self.assertNotIn(token, json.dumps(status))
+            self.assertNotIn(digest(token), json.dumps(status))
+        async with aiohttp.ClientSession("http://" + host) as client:
+            async def post(token, name="remote.state", **data):
+                return await client.post("/api/v1/action", headers={"Authorization": "Bearer " + token},
+                                         json={"action": name, "data": data})
+            state = await (await post(first)).json()
+            self.assertEqual(state["deviceId"], a)
+            self.assertNotIn(b, json.dumps(state))
+            self.assertEqual((await post(first, "remote.revokeOne", id=b)).status, 403)
+            self.assertEqual((await post(first, "remote.revokeOne", id=a)).status, 403)
+            self.assertEqual((await post(first, "remote.status")).status, 403)
+            await self.core.handle("photo.open", {}, True)
+            self.core.photos.offer(digest(second), "fixture", {"width": 1, "height": 1})
+            self.addCleanup(self.core.photos.close)
+            with self.assertRaises(ValueError):
+                await self.core.handle("remote.revoke", {"id": a}, True)
+            with patch("transport.device_id", return_value=a), self.assertRaises(ValueError):
+                await self.core.handle("remote.revokeOne", {"id": a}, True)
+            for bad in ({}, {"id": "unknown"}, {"id": a, "all": True}):
+                with self.assertRaises(ValueError):
+                    await self.core.handle("remote.revokeOne", bad, True)
+            with patch("transport.save", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    await self.core.handle("remote.revokeOne", {"id": a}, True)
+            self.assertEqual(len(self.pair.devices), 2)
+            self.pair.issue()
+            async with client.ws_connect("/api/v1/events", headers={"Authorization": "Bearer " + first}) as ws:
+                reply = await self.core.handle("remote.revokeOne", {"id": a}, True)
+                self.assertEqual(reply["devices"], [devices[1]])
+                self.assertFalse(self.pair.code)
+                self.assertEqual((await ws.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
+            self.assertEqual(self.core.photos.phase, "offered")
+            self.assertEqual((await post(first)).status, 401)
+            self.assertEqual((await (await post(second)).json())["deviceId"], b)
+            reloaded = Pairing(self.pair.path)
+            self.assertEqual((await reloaded.local("status"))["devices"], [devices[1]])
+            with self.assertRaises(ValueError):
+                await self.core.handle("remote.revokeOne", {"id": a}, True)
+            await self.core.handle("remote.revokeOne", {"id": b}, True)
+            self.assertIsNone(self.core.photos.snapshot())
+            self.assertEqual((await post(second)).status, 401)
+
     async def test_video_approval_and_interruption(self):
         runner = await self.runner(False)
         await web.TCPSite(runner, "127.0.0.1", 0).start()

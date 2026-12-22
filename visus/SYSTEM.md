@@ -189,11 +189,22 @@ prevents multiple helpers counting the same hold. None grabs input from
 Hyprland. The phone client refuses a Chrome reply. Leaving the check,
 changing selection or losing focus disarms the current request. The
 existing TV-only Core action issues the code. A phone cannot supply
-approval flags. Revocation still requires local F12 twice.
+approval flags. Revoke all devices still requires local F12 twice.
 
 Run `python3 -B tests/visus-phone-approval.py` with the private Sway
 test dependencies to exercise the dashboard with a fixture socket.
 This does not test the actual device node, group permissions or TLS.
+
+## Remove one paired browser
+
+Settings → Phone remote → Paired devices shows one browser ID and
+pairing time at a time. Left/Right selects a pairing. OK requests a
+fresh 2–6 second physical hold via `visus-revoke-approval` on its own
+local socket. The answer applies only to the same focused ID. Moving,
+losing focus, leaving or pressing Back cancels confirmation. Local F12
+twice also works. The pairing, sign-in and sharing helpers cannot
+confirm removal. Use `python3 -B tests/visus-revoke.py` for the
+private Wayland test with disposable IDs and a simulated hold socket.
 
 ## Physical photo and video confirmation
 

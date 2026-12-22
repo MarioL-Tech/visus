@@ -29,6 +29,21 @@ and idle. Hold arrows or volume steps to repeat. Menu opens the TV sidebar;
 Back dismisses it. Power requests require F12 at the TV. No microphone,
 third-party scripts or remote relay are required.
 
+## Remove one paired browser
+
+Each pairing has an ID below **Check connection**. It is not a login
+code. If a browser does not show it, reload the page and check the
+connection. Browser profiles and installed apps can have separate IDs.
+
+On the TV open **Settings → Phone remote → Paired devices**. Use
+Left/Right to match the ID and check the pairing time. Tap OK, wait for
+the removal prompt, then hold physical G20S OK for 2–6 seconds and
+release. Alternatively press F12 twice on the TV keyboard. Back cancels.
+Only that pairing and copies of its token are revoked. Other browsers
+stay paired. If you cannot identify a lost device, use **Revoke all
+devices** and press F12 twice, then pair your trusted devices again.
+**Forget pairing** clears local browser storage only.
+
 ## Send from a computer
 
 Open the TV's private HTTPS address in a trusted desktop browser. Verify

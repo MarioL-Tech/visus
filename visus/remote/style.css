@@ -110,6 +110,7 @@ progress { display: block; width: 100%; height: 7px; margin-top: 5px; accent-col
 .media button { background: transparent; min-width: 44px; }
 .media [data-media=playpause] { color: #a3ddff; background: #203750; }
 footer { border-top: 1px solid #ffffff1a; }
+#device-id { text-align: center; color: #bdcfe6; font-variant-numeric: tabular-nums; }
 #pad {
   height: clamp(145px, 24svh, 250px);
   touch-action: none;

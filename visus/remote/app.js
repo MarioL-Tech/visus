@@ -16,6 +16,8 @@ function message(text, error = false) {
 function showControls() {
   $('#pair').hidden = Boolean(token);
   $('main').hidden = $('#power').hidden = $('#active').hidden = !token;
+  $('#device-id').textContent = '';
+  $('#device-id').hidden = true;
   renderState({ active: null, volume: null });
   if (!token) {
     $('#text').value = '';
@@ -94,6 +96,10 @@ async function pair(code) {
 }
 
 function renderState(state) {
+  if (state.deviceId) {
+    $('#device-id').textContent = 'This browser · ' + state.deviceId;
+    $('#device-id').hidden = false;
+  }
   if ('active' in state) {
     let title = state.active === 'mpv' ? 'Local media' : state.active === '' ? 'Dashboard' : '';
     if (state.active === 'shared-video') title = 'Shared video';

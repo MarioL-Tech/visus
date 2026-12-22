@@ -192,6 +192,7 @@ class ApprovalTest(unittest.TestCase):
         import socket
         node = Path("/fixture/event7")
         for purpose, replacement in (("spotify", node), ("phone", node), ("share", node),
+                                     ("revoke", node), ("revoke", Path("/fixture/event8")),
                                      ("share", Path("/fixture/event8"))):
             client, server = socket.socketpair()
             with (client, server, patch.object(probe, "select_node", side_effect=[node, replacement]),

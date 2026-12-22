@@ -4,7 +4,8 @@ import Quickshell.Io
 FocusScope {
     id: view
     signal closed(bool goHome)
-    readonly property bool promptActive: !!qr || confirm
+    readonly property bool promptActive: !!qr || confirm || managing
+    property bool managing: false
     property int selected: 0
     property string qr: ""
     property bool checking: false
@@ -43,13 +44,20 @@ FocusScope {
         }
     }
 
-    function request(action) {
+    function request(action, data = {}) {
         if (client.running) return
-        client.command = ["visusctl", "remote." + action, "{}"]
+        client.command = ["visusctl", "remote." + action, JSON.stringify(data)]
         client.running = true
     }
     function select(index, localKey = false) {
-        if (index !== 2 && client.running) { notice = "Please try again in a moment"; return }
+        if (index !== 3 && client.running) { notice = "Please try again in a moment"; return }
+        if (index === 1) {
+            if (qr || !status.devices?.length) return
+            confirm = false
+            notice = ""
+            managing = true
+            return
+        }
         if (index === 0 && !status.origin) { notice = "Private HTTPS is not ready"; return }
         if (index === 0 && !localKey) {
             if (!qr) {
@@ -64,7 +72,7 @@ FocusScope {
             }
             return
         }
-        if (!localKey && index !== 2) {
+        if (!localKey && index !== 3) {
             notice = "Press F12 on the TV keyboard to confirm"
             return
         }
@@ -73,10 +81,10 @@ FocusScope {
             cancelHold()
             confirm = false
             request("pair")
-        } else if (index === 1 && status.count) {
+        } else if (index === 2 && status.count) {
             if (confirm) { request("revoke"); qr = "" }
             confirm = !confirm
-        } else if (index === 2) closed(false)
+        } else if (index === 3) closed(false)
     }
     Process {
         id: client
@@ -91,8 +99,8 @@ FocusScope {
                         if (!view.checking) view.status = Object.assign({}, view.status, { remaining: 90 })
                     }
                     else {
-                        if (reply.count > view.status.count && view.qr) view.notice = "Phone paired"
-                        else if (reply.count < view.status.count) view.notice = "Phone access revoked"
+                        if (reply.count > view.status.count && view.qr) view.notice = "Device paired"
+                        else if (reply.count < view.status.count) view.notice = "Device access revoked"
                         else if (view.qr && !reply.remaining) view.notice = "Code expired · press OK to start again"
                         view.status = reply
                         if (!reply.remaining) view.qr = ""
@@ -105,12 +113,15 @@ FocusScope {
     // while waiting for the listener or counting down a displayed code.
     Component.onCompleted: request("status")
     Timer {
-        interval: 1000; repeat: true; running: (!!view.qr && !view.checking) || !view.status.origin
+        interval: 1000; repeat: true; running: !view.managing && ((!!view.qr && !view.checking) || !view.status.origin)
         onTriggered: view.request("status")
     }
     Keys.onPressed: event => {
         event.accepted = true
         if (event.key === Qt.Key_Home) closed(true)
+        else if (managing) {
+            if (!event.isAutoRepeat) access.press(event.key)
+        }
         else if (event.key === Qt.Key_F12 && !event.isAutoRepeat) select(selected, true)
         else if ([Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
             if (checking && qr) { qr = ""; checking = false; notice = "" }
@@ -121,7 +132,7 @@ FocusScope {
         } else {
             confirm = false
             if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) selected = Math.max(0,selected-1)
-            if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) selected = Math.min(2,selected+1)
+            if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) selected = Math.min(3,selected+1)
         }
     }
     Rectangle { anchors.fill: parent; color: Appearance.night }
@@ -130,21 +141,22 @@ FocusScope {
     Text {
         x: 100; y: 210; width: 1720; font.pixelSize: Appearance.px(31); color: "#bbd6ed"; wrapMode: Text.Wrap
         text: view.status.origin ? view.status.origin + "    ·    Paired devices: " + view.status.count +
-              "\nOnly pair trusted phones. They can control apps and smart home devices."
+              "\nOnly pair trusted devices. They can control apps and smart home devices."
               : view.status.issue ? view.status.issue
               : view.status.configured ? "Waiting for private HTTPS. Check the TV network, address and certificate in /etc/visus/remote.json."
               : "Phone access is off. Set up private HTTPS in /etc/visus/remote.json first."
     }
     Column {
-        x: 100; y: 400; spacing: 30
+        x: 100; y: 350; spacing: 20
         Repeater {
-            model: ["Pair phone", view.confirm ? "Confirm: revoke all phones" : "Revoke all phones", "Back"]
+            model: ["Pair phone", "Paired devices", view.confirm ? "Confirm: revoke all devices" : "Revoke all devices", "Back"]
             Panel {
                 required property string modelData
                 required property int index
-                width: 800; height: 125
+                width: 800; height: 115
                 highlighted: index === view.selected
-                enabled: index === 2 || (index === 0 ? !!view.status.origin : view.status.count > 0)
+                enabled: index === 3 || (index === 0 ? !!view.status.origin :
+                         index === 1 ? !view.qr && !!view.status.devices?.length : view.status.count > 0)
                 opacity: enabled ? 1 : .45
                 Text { anchors.centerIn: parent; text: modelData; color: "white"; font.pixelSize: Appearance.px(36) }
                 MouseArea { anchors.fill: parent; onClicked: { view.selected = index; view.select(index) } }
@@ -167,7 +179,7 @@ FocusScope {
     }
     Text {
         x: 100; y: 930; width: 1720; wrapMode: Text.Wrap; font.pixelSize: Appearance.px(31); color: "#a3ddff"
-        text: view.confirm ? "Press F12 again to revoke all phones · Back to cancel" :
+        text: view.confirm ? "Press F12 again to revoke all devices · Back to cancel" :
               approval.armed ? (approval.ready ?
                   "Pair a phone? Hold G20S OK for 2 seconds, then release · Back to cancel" :
                   "Release OK and wait for the G20S pairing prompt…") :
@@ -176,5 +188,17 @@ FocusScope {
               view.qr && view.checking ? "Connection check only · Back to close" :
               view.qr ? "Pairing code   ·   Scan now  ·  Expires in " + view.status.remaining + " s" :
               view.notice || "Back   Settings"
+    }
+    DeviceAccess {
+        id: access
+        anchors.fill: parent
+        visible: view.managing
+        devices: view.status.devices ?? []
+        focused: view.activeFocus && !client.running
+        onBack: view.managing = false
+        onRevoke: identifier => {
+            view.managing = false
+            view.request("revokeOne", {id: identifier})
+        }
     }
 }

@@ -47,7 +47,7 @@ async function serve(request) {
     if (url.pathname === '/api/v1/photo/cancel') return new Response('{}', { status: cancelStatus });
     if (url.pathname === '/api/v1/photo/status') return Response.json({ phase: 'receiving' });
     const body = calls.at(-1)[2];
-    if (body.action === 'remote.state') return Response.json({ active: 'joyn', volume: { percent: 63, muted: false } });
+    if (body.action === 'remote.state') return Response.json({ active: 'joyn', deviceId: 'AF12-BC34-5678', volume: { percent: 63, muted: false } });
     if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
     if (body.action === 'media.control' && ['forward', 'rewind'].includes(body.data.command))
       return Response.json({ active: 'youtube', seekHint: 'YouTube: Pause · ↑ timeline · ← / → · OK' });
@@ -91,6 +91,7 @@ async function run() {
   await win.loadURL(origin + '/');
   await expect('remote.state');
   await waitFor('$("#active").textContent === "Joyn" && $("#level").value === 63');
+  assert(await js('!$("#device-id").hidden && $("#device-id").textContent.endsWith("AF12-BC34-5678")'));
   if (process.env.VISUS_PREVIEW) {
     await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
     const screenshot = await wc.capturePage();
@@ -278,6 +279,7 @@ async function run() {
   revoked = true;
   await click('#check'); await expect('remote.state');
   assert(await js('!localStorage.length && $("main").hidden'));
+  assert(await js('$("#device-id").hidden && !$("#device-id").textContent'));
   await js(`$('#code').value='https://other.invalid/#pair=wrong'; $('#pairing').requestSubmit()`);
   assert.deepEqual(calls, []);
   await js(`$('#code').value=location.origin+'/#pair=expired'; $('#pairing').requestSubmit()`);

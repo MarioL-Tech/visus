@@ -64,7 +64,7 @@ sys.exit(0 if visus_g20s.request() else 1)
 
     await event("navigate", page="settings")
     await keys("Down", "Right", "Right", "Return")
-    await keys("Down", "F12")  # First press opens a dummy revoke confirmation.
+    await keys("Down", "Down", "F12")  # First press opens a dummy revoke-all confirmation.
     await interrupted("revoke")
     await keys("Escape")
     await expect("remote.cancel", {})
