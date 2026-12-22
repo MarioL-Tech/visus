@@ -51,7 +51,9 @@ retain their original grid or list navigation.
   People watching can see the selected keys. Back clears the password from
   the TV keyboard. Done returns to the masked field. Check the network and
   press OK separately to join. A physical keyboard still works in the field.
-  Back from the prompt cancels. New profiles are private to `tv` in NetworkManager.
+  Back from the prompt cancels and keeps the selected network. Back from
+  the Wi-Fi list returns to the Wi-Fi row in Network; Back again returns
+  to the Network tile. New profiles are private to `tv` in NetworkManager.
   Existing saved profiles are reused, not edited or deleted. Keep a working
   system-wide profile for SSH before login. Switching networks or disabling
   Wi-Fi can disconnect SSH. Hidden or enterprise networks need admin setup.

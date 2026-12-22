@@ -155,11 +155,15 @@ echo "$1 $2" >> calls""",
     async def expect(action, data):
         await wait_for(lambda: calls.stat().st_size)
         name, payload = calls.read_text().strip().split(" ", 1)
-        assert (name, json.loads(payload)) == (action, data), (name, payload)
+        assert (name, json.loads(payload)) == (action, data), "Unexpected dashboard command"
         calls.write_text("")
 
     await test(SimpleNamespace(env=env, calls=calls, event=event, keys=keys, expect=expect,
                                reconnect=reconnect, wait_for=wait_for, start=start, stack=stack))
+    for line in (root / "log").read_text(errors="replace").splitlines():
+        if any(panel + ".qml" in line for panel in ("AppSettings", "SmartHome", "Remote", "DeviceAccess")):
+            assert not any(error in line for error in ("TypeError", "ReferenceError", "Binding loop")), \
+                "Setup panel reported a QML error"
 
 
 async def wait_for_dock(tv):
@@ -184,5 +188,10 @@ def run(test, replies="", *, kwin=False):
             with ExitStack() as stack:
                 asyncio.run(session(root, stack, test, replies, kwin=kwin))
         except Exception:
-            print((root / "log").read_text()[-1600:])
+            # Child output may contain a private path or a setup payload.
+            if (root / "log").exists():
+                lines = (root / "log").read_bytes()
+                for category in (b"TypeError", b"ReferenceError", b"Binding loop"):
+                    if category in lines:
+                        print(category.decode(), lines.count(category))
             raise

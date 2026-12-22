@@ -7,6 +7,10 @@ from visus_wayland import DASHBOARD, run
 
 
 REPLIES = """
+if [ "$1" = app.status ] && [ -f fail-status ]; then
+    mv fail-status unavailable
+    exit 1
+fi
 case "$1" in
     app.server)
         if [ "$#" != 1 ]; then echo unexpected-argument >> calls; exit 1; fi
@@ -64,8 +68,18 @@ sys.exit(0 if visus_g20s.request() else 1)
         await keys("Escape")
         assert not tv.calls.read_text(), "Back leaked into a dismissed overlay"
 
-    async def open_app_settings():
+    async def open_app_settings(interrupt=False):
+        if interrupt:
+            (tv.calls.parent / "fail-status").touch()
         await keys("Down", "Right", "Return")
+        if interrupt:
+            # A failed initial read leaves the empty panel focused.
+            # Reconnecting may retry status, never the setup action.
+            await tv.wait_for((tv.calls.parent / "unavailable").exists)
+            await tv.reconnect()
+            await keys("Return", "F12")
+            assert not tv.calls.read_text(), "Empty app panel acted on an offline key"
+            await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
         # A slow app.status can otherwise discard OK while the model
         # is empty. Wait for the focused server row, not just the page.
         def server_ready():
@@ -107,7 +121,7 @@ sys.exit(0 if visus_g20s.request() else 1)
     await expect("remote.cancel", {})
 
     await event("navigate", page="settings")
-    await open_app_settings()
+    await open_app_settings(interrupt=True)
     await keys("Return")  # Server address editor, empty field.
     await interrupted("server")
 
@@ -152,6 +166,14 @@ sys.exit(0 if visus_g20s.request() else 1)
     writer.close()
     assert await proc.wait() == 0
     assert not tv.calls.read_text(), "Failed check launched Chrome"
+    proc, reader, writer = await prompt("Return")
+    await tv.reconnect()
+    assert await asyncio.wait_for(reader.read(), 2) == b""
+    writer.close()
+    assert await proc.wait() == 0
+    await keys("Return", "F12")
+    assert attempts.empty() and not tv.calls.read_text(), "Offline Chrome approval"
+    await event("snapshot", preferences=prefs, remoteEnabled=True, active="")
     proc, reader, writer = await prompt("Return")
     await asyncio.sleep(.2)
     writer.write(b"spotify\n")

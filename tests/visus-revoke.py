@@ -59,6 +59,13 @@ sys.exit(0 if visus_g20s.request("revoke") else 1)
         await tv.event("active", active="")
         assert not tv.calls.read_text(), "Hidden prompt removed a device"
         await asyncio.sleep(.6)
+        reader, writer = await arm()
+        await tv.reconnect()
+        assert await asyncio.wait_for(reader.read(), 2) == b""
+        writer.close()
+        await tv.event("snapshot", remoteEnabled=True, active="")
+        assert not tv.calls.read_text(), "Disconnected removal was replayed"
+        await tv.keys("Return", "Right")  # Reopen the fresh roster, select the second entry.
         for wrong in (b"phone\n", b"share\n", b"spotify\n"):
             _, writer = await arm()
             await tv.keys("Return", "Return")
@@ -85,6 +92,12 @@ sys.exit(0 if visus_g20s.request("revoke") else 1)
         await tv.expect("remote.revokeOne", {"id": "0001-1111-2222"})
         await tv.keys("Down", "Return", "Return")
         assert attempts.empty() and not tv.calls.read_text(), "OK reached revoke-all"
+        await tv.keys("F12")
+        await tv.reconnect()
+        await tv.event("snapshot", remoteEnabled=True, active="")
+        await tv.keys("F12")
+        assert not tv.calls.read_text(), "Revoke-all stayed armed across a new Core watch"
+        await tv.keys("Escape")
         await tv.keys("F12")
         await tv.event("active", active="mpv")
         await tv.event("active", active="")

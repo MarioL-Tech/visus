@@ -65,6 +65,15 @@ async def settings(tv):
     await tv.keys("Return", "Return")  # Keep a single https:// prefix.
     await tv.keys("Down", "Down", "Return", "Down", "Down", *(["Right"] * 9), "Return")
     await tv.keys("Down", "Return", "Return", "Escape")  # Back clears dummy token
+    # A connection loss after Done must not silently carry a token
+    # into another Core session. Keep the address and selected row.
+    await tv.keys("Return", "Return", "Down", "Down", "Down", "Right", "Right", "Right", "Return")
+    await tv.keys("Down")
+    await tv.reconnect()
+    await tv.event("snapshot", preferences=prefs, remoteEnabled=True, active="")
+    await tv.keys("F12")
+    assert not tv.calls.read_text(), "Token crossed a Core watch interruption"
+    await tv.keys("Up")
     await tv.keys("Return", "Down", "Down", "Down", "Return")  # Shift
     await tv.keys("Up", "Up", "Up", *(["Return"] * 7))  # Distinct dummy for log checks.
     await reject_picks("masked-token")
@@ -103,6 +112,12 @@ async def settings(tv):
     await tv.keys("Return", "Return")
     assert not tv.calls.read_text(), "Old Smart Home form used stale approval settings"
     await tv.keys("F12")
+    await tv.reconnect()
+    await tv.keys("F12")
+    assert not tv.calls.read_text(), "Forget server applied while disconnected"
+    await tv.event("snapshot", remoteEnabled=True, active="")
+    await tv.keys("F12")
+    assert not tv.calls.read_text(), "Forget server stayed armed after reconnect"
     await tv.event("active", active="mpv")
     await tv.event("active", active="")
     await tv.keys("F12")

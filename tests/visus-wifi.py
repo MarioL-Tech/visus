@@ -1,15 +1,16 @@
 """Private Wayland session with a fake adapter and a dummy stdin consumer."""
 import asyncio
+from pathlib import Path
+import re
 import shutil
+import subprocess
+import tempfile
+from unittest.mock import patch
 
 from visus_wayland import DASHBOARD, run
 
 
-async def wifi(tv):
-    (tv.root / "light").mkdir()
-    for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml",
-                 "SettingsBackdrop.qml", "light/network.jpg"):
-        shutil.copyfile(DASHBOARD / name, tv.root / name)
+def editor():
     # Keep the actual editor, its key handlers and join logic. No live
     # adapter, system bus or NetworkManager command is available to it.
     source = (DASHBOARD / "Wireless.qml").read_text()
@@ -22,6 +23,15 @@ async def wifi(tv):
     ]}})
 """ + source[end:]
     assert source.count('join.command = ["nmcli"') == 1
+    return source
+
+
+async def wifi(tv):
+    (tv.root / "light").mkdir()
+    for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml",
+                 "SettingsBackdrop.qml", "light/network.jpg"):
+        shutil.copyfile(DASHBOARD / name, tv.root / name)
+    source = editor()
     source = source.replace('join.command = ["nmcli"', f'join.command = ["{tv.root}/nmcli"')
     # Quickshell can update an existing network object during review.
     # Change one field at a time without ever touching a real adapter.
@@ -95,4 +105,46 @@ ShellRoot {
     print("Wi-Fi rescan refusal, keyboard cancellation, spaces, symbols, separate confirmation and stdin passed")
 
 
+async def navigation(tv):
+    def row(y):
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", f"110,{y} 1650x8", "-"], env=tv.env)
+        return ppm.count(bytes.fromhex("83f7d1")) > 1000
+
+    await tv.event("snapshot", preferences=dict(animations=False, wallpaper="solid", saver=0),
+                   remoteEnabled=True, active="")
+    await tv.event("navigate", page="settings")
+    await tv.keys("Right", "Right", "Return")
+    await tv.wait_for(lambda: row(206))  # Network → Wi-Fi
+    await tv.keys("Return")
+    await tv.wait_for(lambda: row(265))  # Radio row
+    await tv.keys("Down", "Return", "Down", "Return", "Escape", "Escape")
+    await tv.wait_for(lambda: row(388))  # Prompt cancelled, same network
+    await tv.keys("Escape")
+    await tv.wait_for(lambda: row(206))  # Return to Network, not the Settings grid
+    await tv.keys("Return")
+    await tv.wait_for(lambda: row(265))
+    await tv.keys("Escape", "Escape", "Return")
+    await tv.wait_for(lambda: row(206))  # Same category in Settings
+    assert not tv.calls.read_text(), "Back sent an unexpected command"
+    print("Network → Wi-Fi → masked editor → Back and category restoration passed")
+
+
 run(wifi, replies=None)
+with tempfile.TemporaryDirectory() as directory:
+    # Copy only packaged dashboard files, replacing the adapter before
+    # starting the real loader. The fixture never needs a live system bus.
+    root = Path(directory)
+    module = (DASHBOARD.parent / "session.nix").read_text()
+    for name in re.findall(r"^      \./dashboard/([\w./-]+)$", module, re.M):
+        assert ".." not in Path(name).parts and not Path(name).is_absolute()
+        if name != "Wireless.qml":
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(DASHBOARD / name, root / name)
+    (root / "Wireless.qml").write_text(editor().replace('join.command = ["nmcli"', 'join.command = ["false"'))
+    with patch("visus_wayland.DASHBOARD", root):
+        run(navigation, """
+if [ "$1" = system.network ]; then
+    echo '{"state":"connected","hostname":"tv.invalid","devices":[]}'
+    exit 0
+fi
+""")

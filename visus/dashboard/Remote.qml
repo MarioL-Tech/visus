@@ -12,10 +12,26 @@ FocusScope {
     property bool confirm: false
     property string notice: ""
     property var status: ({ origin: "", count: 0, remaining: 0 })
+    required property bool coreOnline
+    onCoreOnlineChanged: {
+        if (coreOnline) {
+            request("status")
+        } else {
+            // Never carry a code, device selection or local approval
+            // into a new watch session. Ignore late replies too.
+            client.discard = true
+            qr = ""
+            checking = false
+            managing = false
+            confirm = false
+            status = { origin: "", count: 0, remaining: 0 }
+            notice = ""
+        }
+    }
 
     // OK can request a check. Only a fresh receiver hold on the
     // pairing-specific socket can complete it while this QR has focus.
-    readonly property bool inControl: visible && activeFocus && Window.active
+    readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
     onInControlChanged: if (!inControl) confirm = false
     readonly property bool canApprove: inControl &&
         selected === 0 && checking && !!qr && !!status.origin && !client.running
@@ -47,7 +63,8 @@ FocusScope {
     }
 
     function request(action, data = {}) {
-        if (client.running) return
+        if (!coreOnline || client.running) return
+        client.discard = false
         client.command = ["visusctl", "remote." + action, JSON.stringify(data)]
         client.running = true
     }
@@ -90,8 +107,10 @@ FocusScope {
     }
     Process {
         id: client
+        property bool discard: false
         stdout: StdioCollector {
             onStreamFinished: {
+                if (client.discard || !view.coreOnline) return
                 try {
                     const reply = JSON.parse(text)
                     if (reply.error) { view.notice = reply.error; return }
@@ -115,7 +134,8 @@ FocusScope {
     // while waiting for the listener or counting down a displayed code.
     Component.onCompleted: request("status")
     Timer {
-        interval: 1000; repeat: true; running: !view.managing && ((!!view.qr && !view.checking) || !view.status.origin)
+        interval: 1000; repeat: true
+        running: view.coreOnline && !view.managing && ((!!view.qr && !view.checking) || !view.status.origin)
         onTriggered: view.request("status")
     }
     Keys.onPressed: event => {
@@ -142,7 +162,8 @@ FocusScope {
     Text { x: 100; y: 80; text: "Visus Remote"; font.pixelSize: Appearance.px(64); font.bold: true; color: "white" }
     Text {
         x: 100; y: 210; width: 1720; font.pixelSize: Appearance.px(31); color: "#bbd6ed"; wrapMode: Text.Wrap
-        text: view.status.origin ? view.status.origin + "    ·    Paired devices: " + view.status.count +
+        text: !view.coreOnline ? "" :
+              view.status.origin ? view.status.origin + "    ·    Paired devices: " + view.status.count +
               "\nOnly pair trusted devices. They can control apps and smart home devices."
               : view.status.issue ? view.status.issue
               : view.status.configured ? "Waiting for private HTTPS. Check the TV network, address and certificate in /etc/visus/remote.json."
@@ -181,7 +202,8 @@ FocusScope {
     }
     Text {
         x: 100; y: 930; width: 1720; wrapMode: Text.Wrap; font.pixelSize: Appearance.px(31); color: "#a3ddff"
-        text: view.confirm ? "Press F12 again to revoke all devices · Back to cancel" :
+        text: !view.coreOnline ? "Waiting for Visus Core" :
+              view.confirm ? "Press F12 again to revoke all devices · Back to cancel" :
               approval.armed ? (approval.ready ?
                   "Pair a phone? Hold G20S OK for 2 seconds, then release · Back to cancel" :
                   "Release OK and wait for the G20S pairing prompt…") :
@@ -196,7 +218,7 @@ FocusScope {
         anchors.fill: parent
         visible: view.managing
         devices: view.status.devices ?? []
-        focused: view.activeFocus && !client.running
+        focused: view.inControl && !client.running
         onBack: view.managing = false
         onRevoke: identifier => {
             view.managing = false

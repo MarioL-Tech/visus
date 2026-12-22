@@ -303,12 +303,13 @@ ShellRoot {
         if (e.event === "spotify-login-prompt" && !activeApp && !spotifyPid) {
             wireless.source = ""
             navigate("home")
-            wireless.setSource("AppSettings.qml", { localKeyRequired, spotifyLogin: true })
+            wireless.setSource("AppSettings.qml", { localKeyRequired, spotifyLogin: true,
+                coreOnline: Qt.binding(() => root.online) })
         }
         if (e.event === "smart-home" && !activeApp && !photo && !pendingPower && !wireless.item) {
             if (saving) wakeSaver()
             nowPlaying = false
-            wireless.setSource("SmartHome.qml", { localKeyRequired })
+            wireless.setSource("SmartHome.qml", { localKeyRequired, coreOnline: Qt.binding(() => root.online) })
         }
         if (e.event === "saver") {
             if (canSave) saving = true
@@ -565,9 +566,13 @@ ShellRoot {
             wireless.setSource("SystemSettings.qml", { category: action, now: Qt.binding(() => root.now) })
             break
         case "bluetooth": wireless.setSource("Wireless.qml", {wifi: false}); break
-        case "smart": wireless.setSource("SmartHome.qml", { localKeyRequired }); break
-        case "clients": wireless.setSource("AppSettings.qml", { localKeyRequired }); break
-        case "remote": wireless.setSource("Remote.qml"); break
+        case "smart": case "clients":
+            wireless.setSource(action === "smart" ? "SmartHome.qml" : "AppSettings.qml",
+                { localKeyRequired, coreOnline: Qt.binding(() => root.online) })
+            break
+        case "remote":
+            wireless.setSource("Remote.qml", { coreOnline: Qt.binding(() => root.online) })
+            break
         case "assistant":
             wireless.setSource("AskAI.qml", {
                 offer: Qt.binding(() => root.filmOffer),
@@ -970,6 +975,12 @@ ShellRoot {
                     function onOpenWifi() { wireless.setSource("Wireless.qml", {wifi:true}) }
                     function onPreferencesChangedByUser(values) { Appearance.apply(values) }
                     function onClosed(goHome) {
+                        if (!goHome && wireless.item?.wifi === true) {
+                            // Wi-Fi is a child of Network. Back returns
+                            // to its first row, not the Settings grid.
+                            root.activate("network")
+                            return
+                        }
                         if (wireless.item && wireless.source.toString().endsWith("Remote.qml")) root.send("remote.cancel")
                         wireless.source = ""
                         content.forceActiveFocus()

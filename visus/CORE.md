@@ -135,6 +135,14 @@ if the Core watch disconnects or phone access becomes enabled. A later
 snapshot cannot relax approval on that form. Reopen the settings page
 to use standalone OK confirmation after phone access is disabled.
 
+Loss of the watch also cancels pending Chrome and pairing holds, clears
+the phone code and selected device list from the screen, disarms removal
+and Forget server, and clears an unsaved Home Assistant token. The address
+and selected form row stay available for review. Wait for a new snapshot,
+then repeat the check or enter the token again. This cannot cancel a
+command already submitted or invalidate an already issued pairing code;
+its normal expiry still applies.
+
 The local `remote.status` response includes `devices` (ID and pairing time).
 The label is derived from the existing stored digest, not a credential,
 device fingerprint or authenticated hardware identity. No store migration

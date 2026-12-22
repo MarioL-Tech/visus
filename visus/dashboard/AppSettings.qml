@@ -9,11 +9,12 @@ FocusScope {
     property string dialog: ""
     property bool editingAddress: false
     property bool localKeyRequired: false
+    required property bool coreOnline
     property bool spotifyLogin: false
     property string notice: ""
     property string action: ""
     property int choice: 0
-    readonly property bool chromePrompt: localKeyRequired && visible && activeFocus &&
+    readonly property bool chromePrompt: coreOnline && localKeyRequired && visible && activeFocus &&
         Window.active && dialog === "app" && canSignIn && choices[choice] === "signin" &&
         !!selected?.installed && !request.running
     readonly property bool canSignIn: spotify || ["prime", "disney", "joyn"].includes(selected?.id)
@@ -96,6 +97,7 @@ FocusScope {
         } else notice = "Choose Videos or Music in Apps to browse local files."
     }
     function accept(localKey = false) {
+        if (!coreOnline) return
         if (request.running) return
         if (chromePrompt && !localKey) {
             if (!approval.pending) {
@@ -129,7 +131,14 @@ FocusScope {
         } else if (choice === 1) call("app.reset", {id: selected.id, confirm: true})
         else cancel()
     }
-    Component.onCompleted: call("app.status")
+    Component.onCompleted: if (coreOnline) call("app.status")
+    Timer {
+        // An interrupted first read leaves no row to select. Retry
+        // only discovery; never replay a save, launch or reset.
+        interval: 1500
+        running: view.coreOnline && !request.running && !view.state.apps.length
+        onTriggered: view.call("app.status")
+    }
     Process {
         id: request
         property string addressInput: ""
@@ -145,7 +154,8 @@ FocusScope {
                 let result = null
                 try { result = JSON.parse(text) } catch (_) {}
                 if (!result || !Array.isArray(result.apps)) {
-                    view.notice = "Could not complete the request. Check the address and close any running client."
+                    view.notice = view.action === "app.status" ? "Applications unavailable. Retrying…" :
+                        "Could not complete the request. Check the address and close any running client."
                     return
                 }
                 const index = list.currentIndex
@@ -306,7 +316,8 @@ FocusScope {
     Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
         visible: !view.editingAddress
-        text: request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
+        text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
+              request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
               "OK   Start G20S confirmation      F12   Open Chrome      Back   Cancel" : view.dialog === "server" ?
               "↓   Keyboard      " + (view.localKeyRequired ? "Local F12" : "OK") + "   Save      Back   Cancel" :
               "")

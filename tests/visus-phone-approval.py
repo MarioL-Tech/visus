@@ -66,6 +66,16 @@ sys.exit(0 if visus_g20s.request("phone") else 1)
             assert not tv.calls.read_text(), "Cancelled hold issued a code"
             await tv.keys("Up" if cancel == "Down" else "Return")
 
+        # A new Core watch cannot inherit the prior receiver approval.
+        reader, writer = await arm()
+        await tv.reconnect()
+        assert await asyncio.wait_for(reader.read(), 2) == b""
+        writer.close()
+        await tv.keys("F12")
+        assert not tv.calls.read_text(), "Pairing continued without a Core snapshot"
+        await tv.event("snapshot", remoteEnabled=True, active="")
+        await tv.keys("Return")  # Check the connection again after reconnect.
+        assert attempts.empty() and not tv.calls.read_text()
         reader, writer = await arm()
         await reply(writer, b"phone\n")
         await tv.expect("remote.pair", {})

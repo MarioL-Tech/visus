@@ -11,8 +11,19 @@ FocusScope {
     property bool editing: false
     property int keyboardField: -1
     property bool localKeyRequired: false
+    required property bool coreOnline
+    onCoreOnlineChanged: {
+        if (!coreOnline && editing && (token.length || keyboardField === 1)) {
+            token.clear()
+            if (keyboardField === 1) {
+                keyboardField = -1
+                focusField(1)
+            }
+            notice = "Connection lost. Enter the token again."
+        }
+    }
     property bool forgetting: false
-    readonly property bool inControl: visible && activeFocus && Window.active
+    readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
     onInControlChanged: if (!inControl) forgetting = false
     property int field: 0
     property int room: 0
@@ -24,6 +35,7 @@ FocusScope {
     readonly property var actions: device ? device.actions.concat([device.favorite ? "Remove favorite" : "Add favorite"]) : []
 
     function request(action, payload) {
+        if (!coreOnline) return
         if (client.running) return
         client.action = action
         client.payload = payload ?? null
@@ -110,6 +122,7 @@ FocusScope {
         }
     }
     function activate(localKey = false) {
+        if (!coreOnline) return
         if (client.running) { notice = "Please try again in a moment"; return }
         if (editing) {
             if (field < 2) {
@@ -237,6 +250,7 @@ FocusScope {
             y: 232; width: 1760; height: 104; scale: 1; highlighted: view.field === 1
             Input {
                 id: token; maximumLength: 4096; echoMode: TextInput.Password; passwordMaskDelay: 0
+                readOnly: !view.coreOnline
                 inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 onActiveFocusChanged: if (activeFocus) view.field = 1
             }
@@ -276,7 +290,8 @@ FocusScope {
     Caption {
         x: 95; y: 937; width: 1720; color: Appearance.accent
         visible: view.keyboardField < 0
-        text: view.notice || (view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
+        text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
+              view.notice || (view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
               view.device ? "↑ ↓   Action      OK   Apply      Back   Devices" :
               view.rooms.length > 1 ? "← →   Rooms" : "")
     }
