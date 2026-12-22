@@ -703,8 +703,11 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   player. Publishing a change clears the old keyboard. Check an unfinished
   draft, parked Spotify, a rejected stale submission and fresh UTF-8 input
   with `test_visus_core.py` and the private `tests/visus-keyboard.py`.
-  Next: check native Next/Previous field during menu handoff, including a
-  browser moving into the background without changing process.
+  Queued Next/Previous field could reach Home after Spotify was parked.
+  Synthetic tests now cover both directions, a replacement browser and a
+  new focused panel. Keep native field movement on an unchanged page.
+  Next: exercise repeated and interrupted Home navigation from local
+  folders while the private dashboard reconnects to Core.
 - [ ] Verify natural file completion, external Play requests and absence of
   audio overlap. Neither player nor audio graph state proves silence.
   Incoming phone video still requires stopping Spotify.

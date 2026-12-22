@@ -264,8 +264,11 @@ class Handset:
         elif button in ("tab", "backtab"):
             # A single explicit remote press moves native focus after the
             # menu releases it. No text, page inspection or form submission.
+            process = self.menu_browser
             async with self.core.media.lock:
-                if self.core.media.apps.active and self.core.media.apps.process is self.menu_browser:
+                media = self.core.media
+                if (media.active in CLIENTS and media.apps.process is process
+                        and not self.core.player_keys_blocked()):
                     keys = ["-k", "Tab"]
                     if button == "backtab":
                         keys = ["-M", "shift", *keys, "-m", "shift"]

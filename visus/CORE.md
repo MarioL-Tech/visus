@@ -67,6 +67,9 @@ itself or remove the requirement for local approval.
   The same restrictions on phone actions apply. Local `handset.browser`
   maps compositor keys only while regular Chrome is active and no Visus
   overlay owns focus. Chrome keyboard drafts never pass through Core.
+- Next field and Previous field retain the browser process selected before
+  waiting for Core. They do not send Tab or Shift+Tab if the player moved
+  to the background, was replaced, or a focused panel took over.
 - input.key takes key Up/Down/Left/Right/Return/Back/BackSpace/Escape/Tab/Home/Menu.
   input.text takes printable text; input.pointer takes integer dx/dy or
   click:true. These affect the focused window, not a sandboxed app.

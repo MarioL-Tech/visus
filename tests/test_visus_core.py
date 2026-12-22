@@ -2173,6 +2173,45 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.menu_choice("Put TV in standby")
         self.assertEqual(cec.handle.await_count, 1)
 
+    async def test_native_field_stays_with_foreground(self):
+        media = self.core.media
+        media.apps.current = "spotify"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        for label in ("Next field", "Previous field"):
+            with self.subTest(label=label), patch("handset.run", new_callable=AsyncMock) as send, \
+                    patch("apps.Apps._status", return_value={}):
+                media.parked = False
+                self.core.handset.menu()
+                async with media.lock:
+                    home = asyncio.create_task(self.core.handle("app.home", {}, True))
+                    await asyncio.sleep(0)
+                    tab = asyncio.create_task(self.menu_choice(label))
+                    await asyncio.sleep(0)
+                    self.assertFalse(tab.done())
+                await asyncio.wait_for(asyncio.gather(home, tab), 1)
+                self.assertEqual(media.spotify_pid, 4242)
+                send.assert_not_awaited()
+
+    async def test_native_field_during_menu_change(self):
+        media = self.core.media
+        menu = self.core.handset
+        media.apps.current = "joyn"
+        for change in ("replacement", "focused"):
+            with self.subTest(change=change), patch("handset.run", new_callable=AsyncMock) as send:
+                media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+                menu.menu()
+                async with media.lock:
+                    tab = asyncio.create_task(self.menu_choice("Next field"))
+                    await asyncio.sleep(0)
+                    self.assertFalse(tab.done())
+                    if change == "replacement":
+                        media.apps.process = Mock(pid=4243, returncode=None, wait=AsyncMock())
+                    menu.menu()
+                    if change == "replacement":
+                        menu.menu()  # No overlay, but the client has changed.
+                await asyncio.wait_for(tab, 1)
+                send.assert_not_awaited()
+
     async def test_web_menu_native_focus_never_submits(self):
         with patch("media.pause_spotify", return_value=None), patch("apps.executable", return_value="sh"), \
                 patch("apps.asyncio.create_subprocess_exec",
