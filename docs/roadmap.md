@@ -1368,7 +1368,15 @@ Frame pacing, power use and sofa readability remain unmeasured.
 - [ ] Connect opaque artwork IDs to a trusted poster source, never model-supplied
   paths or URLs. Test the illustrated fallback, long text and empty results.
   Verify focus return over real players on the NUC.
-- [ ] Connect an optional assistant adapter and TV request UI using the
+**22 December 2026 · [Actuarius companion trial](../visus/OVERLAYS.md#actuarius-companion-trial).**
+A disposable Relay, Pi with simulated provider responses, private review
+fixture and real loopback TLS receiver passed in a network namespace.
+Separate packaged dashboard run: four cards, second card details, Back
+twice, no launch. Changing the paired audience invalidates a pending grant.
+No live provider, personal room, real approval or NUC delivery. The library
+does not install a listener or give the TV Relay credentials.
+
+- [ ] Connect the private owner review, serialized invitation broker and TV request UI using the
   one-time invitation. Do not give the AI a full phone token. Separate
   recommendation requests, presentation, user selection and launch permission.
 - [ ] Start catalog lookup with the external Jellyfin server, read-only and

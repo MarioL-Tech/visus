@@ -1,5 +1,6 @@
 """Exercise the actual API on temporary Unix and loopback TLS sockets."""
 import asyncio
+from contextlib import asynccontextmanager
 import io
 import json
 import os
@@ -23,6 +24,8 @@ except ModuleNotFoundError as exc:
 from server import Core
 from media import resolve_file
 from transport import application, tls_config
+sys.path.insert(0, str(VISUS / "companion"))
+import actuarius
 
 
 class CoreTest(unittest.IsolatedAsyncioTestCase):
@@ -123,6 +126,107 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(shown["components"][0]["text"], "Snow Moon")
             self.assertEqual(shown["components"][0]["detail"], "Availability unknown")
             self.assertEqual(self.pair.path.read_bytes(), saved)
+
+    async def test_assistant_audience(self):
+        async with await self.tls_client() as client:
+            async def invite():
+                grant = await self.core.handle("assistant.invite", {}, True)
+                client.headers["Authorization"] = "Bearer " + grant["token"]
+                self.assertEqual(grant["origin"], self.pair.origin)
+                return grant["audience"]
+
+            async def refused():
+                row = {"cards": [{"title": "Snow Moon", "reason": "A quiet evening."}]}
+                reply = await client.post("/api/v1/assistant/picks", json=row)
+                self.assertEqual(reply.status, 401)
+                self.assertIsNone(self.core.overlays.current)
+
+            self.assertEqual(await invite(), [])
+            read_json = web.Request.json
+
+            async def pair_during_read(request):
+                self.pair.issue()
+                self.pair.redeem(self.pair.code)
+                return await read_json(request)
+
+            with patch.object(web.Request, "json", pair_during_read):
+                await refused()
+            device, = await invite()
+            self.pair.revoke_one({"id": device})
+            await refused()
+            await invite()
+            self.pair.issue()
+            self.pair.redeem(self.pair.code)
+            await self.pair.local("revoke")
+            await refused()  # Even though the set is empty again.
+
+    @unittest.skipUnless(shutil.which("openssl"), "Requires openssl")
+    async def test_private_actuarius_preview(self):
+        async with await self.tls_client():
+            tls = ssl.create_default_context(cafile=str(self.root / "cert"))
+            self.pair.issue()
+            self.pair.redeem(self.pair.code)
+            device, = (await self.pair.local("status"))["devices"]
+            cards = [{"title": "Snow Moon", "reason": "A quiet evening."}]
+            reply = json.dumps({"cards": cards})
+
+            async def turn(body):
+                self.assertEqual(set(body), {"request_id", "message"})
+                self.assertIn("Unwind", body["message"])
+                self.assertIn("gentle comedy", body["message"])
+                self.assertNotIn(device["id"], body["message"])
+                self.assertFalse(self.core.assistant.key)
+                return "settled", dict(body, state="succeeded", reply=reply,
+                                       replies=[dict(bot_id="a", name="Actuarius", text=reply)])
+
+            @asynccontextmanager
+            async def invitation():
+                grant = await self.core.handle("assistant.invite", {}, True)
+                try:
+                    yield grant
+                finally:
+                    await self.core.handle("assistant.cancel", {}, True)
+
+            async def attempt(review, transport=turn):
+                return await actuarius.recommend("Unwind", "gentle comedy", turn=transport,
+                    origin=self.pair.origin, tls=tls, invitation=invitation, review=review)
+
+            deny = AsyncMock(return_value=False)
+            for event, change in [("delta", {}), ("snapshot", {}), ("settled", {"state": "cancelled"}),
+                                  ("settled", {"request_id": "old"}), ("settled", {"replies": []})]:
+                async def invalid(body):
+                    _, result = await turn(body)
+                    return event, {**result, **change}
+                with self.assertRaises(ValueError):
+                    await attempt(deny, invalid)
+            deny.assert_not_awaited()
+            self.assertEqual(await attempt(deny), "declined")
+            preview, = deny.await_args.args
+            self.assertEqual(preview.paired_browsers, (device["id"],))
+            self.assertEqual(preview.cards, (("Snow Moon", "A quiet evening."),))
+            self.assertEqual(preview.origin, self.pair.origin)
+            self.assertIsNone(self.core.overlays.current)
+
+            async def changed(_):
+                self.pair.revoke_one({"id": device["id"]})
+                return True
+
+            self.assertEqual(await attempt(changed), "refused")
+            self.assertIsNone(self.core.overlays.current)
+            self.assertEqual(await attempt(AsyncMock(return_value=True)), "accepted")
+            shown, = self.core.overlays.current["components"]
+            self.assertEqual((shown["text"], shown["reason"]), preview.cards[0])
+            # A newly paired browser must not read the previous audience's row.
+            with self.assertRaises(ValueError):
+                await self.core.handle("remote.pair", {}, True)
+            self.assertFalse(self.pair.code)
+
+    def test_actuarius_payload(self):
+        for reply in ['{"cards":[],"approved":true}', '{"cards":[],"cards":[{"title":"X","reason":"Y"}]}',
+                      '{"cards":[{"title":"X","reason":"Y","action":"play"}]}',
+                      '{"cards":[{"title":"X","reason":"line\\nbreak"}]}', 'not JSON', '[' * 8192]:
+            with self.assertRaises(ValueError):
+                actuarius.suggestions(reply)
 
     async def test_unix_owner(self):
         sock = str(self.root / "core.sock")

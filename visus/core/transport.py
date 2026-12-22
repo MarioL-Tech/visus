@@ -38,26 +38,32 @@ def device_id(key):
 class AssistantInvite:
     """A single outstanding presentation request, never a paired remote."""
 
-    def __init__(self):
+    def __init__(self, pairing):
+        self.pairing = pairing
         self.cancel()
 
     def cancel(self):
         self.key = ""
         self.deadline = 0
+        self.target = None
 
     def issue(self):
         token = secrets.token_urlsafe(32)
         self.key = digest(token)
         self.deadline = time.monotonic() + 90
-        return {"token": token, "expiresIn": 90}
+        self.target = (self.pairing.origin, self.pairing.generation)
+        return {"token": token, "expiresIn": 90, "origin": self.pairing.origin,
+                "audience": sorted(device_id(key) for key in self.pairing.devices)}
 
     def check(self, key):
-        if time.monotonic() >= self.deadline or not hmac.compare_digest(self.key, key):
+        if (time.monotonic() >= self.deadline or not hmac.compare_digest(self.key, key)
+                or self.target != (self.pairing.origin, self.pairing.generation)):
             raise web.HTTPUnauthorized()
 
 
 class Pairing:
     def __init__(self, path):
+        self.generation = 0
         self.path = path
         self.devices = json.loads(path.read_text()) if path.exists() else {}
         self.code = ""
@@ -80,6 +86,7 @@ class Pairing:
         devices = {**self.devices, digest(secret): time.strftime("%Y-%m-%d %H:%M")}
         save(self.path, devices)
         self.devices = devices
+        self.generation += 1
         return secret
 
     def revoke_one(self, data):
@@ -92,6 +99,7 @@ class Pairing:
         del remaining[matches[0]]
         save(self.path, remaining)
         self.devices = remaining
+        self.generation += 1
         self.code = ""
         return matches[0]
 
@@ -111,6 +119,7 @@ class Pairing:
         if action == "revoke":
             save(self.path, {})
             self.devices.clear()
+            self.generation += 1
         if action in ("cancel", "revoke"):
             self.code = ""
         elif action != "status":

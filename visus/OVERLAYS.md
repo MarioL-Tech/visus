@@ -113,6 +113,13 @@ not the model. A new invitation, Core restart or local
 `visusctl assistant.cancel` invalidates the outstanding invitation.
 Cancellation does not retract an already displayed row; use Back.
 
+The grant also identifies the configured HTTPS `origin` and the `audience`
+(paired browser labels, not tokens). Pairing or removing a browser invalidates
+it, even if the original set is restored before delivery. Dismiss picks before
+starting a new pairing. A label says nothing about who holds that browser
+credential. Anyone nearby can see the screen; recipients may retain copies.
+Never infer that a room is private from an empty list.
+
 The adapter sends `POST /api/v1/assistant/picks` to the verified Visus
 HTTPS origin with `Authorization: Bearer <token>` and
 `Content-Type: application/json`. Example body:
@@ -132,6 +139,48 @@ that anyone saw or selected it. Invalid content (400) and a busy TV
 automatically. The token grants no event stream, status, input, launch,
 pairing or media access. Phone tokens cannot submit a row. OK shows
 details locally; selection is not sent back to the assistant.
+
+### Actuarius companion trial
+
+[`companion/actuarius.py`](companion/actuarius.py) runs on the trusted
+computer, not the TV. It is an integration library, not a deployed service.
+Apps → Ask AI still works offline and does not contact Relay.
+
+The private owner host must supply three operations to `recommend`:
+
+1. `turn` submits a mood and optional short preference to a dedicated
+   Actuarius room and returns the final event and turn. Use a fresh room
+   without private history, memory or tools. Relay can store the prompt
+   and send room context to its provider. Never share its owner credential
+   with the TV. Provisional text, cached snapshots and other bots are refused.
+2. `invitation` is a trusted asynchronous context manager for the intended
+   TV. Serialize issuance and cancellation (Core has one outstanding slot).
+   Obtain the grant privately after inference. Cancel any unused grant
+   on exit, including denial, timeout or error. Do not log grant contents.
+3. `review` must show the exact immutable preview as untrusted plain text
+   through authenticated private Actuarius approval: target, viewers,
+   paired browser labels, lifetime and each title and reason. Only an
+   explicit owner decision for this preview can authorize one attempt.
+   Never implement approval as model output, a TV button or a phone action.
+
+Configure the origin and TLS trust independently of the grant. No redirects,
+resends or offline queue. Treat unknown outcomes as possibly delivered.
+The callbacks in the test simulate the broker and owner, not live permissions.
+
+To reproduce the optional Linux test with a trusted, locally built Relay
+checkout, follow Relay's provider test prerequisites (including the pinned
+Pi runtime, Bubblewrap, and exported `ATRIUM_PI_ROOT`). Use Python 3.11+
+with aiohttp, OpenSSL and util-linux. The test executes Relay's test helpers
+and debug binary, and adapts the simulated provider reply in a temporary
+copy. Run from this repository's root:
+
+```sh
+export VISUS_TEST_PARENT_NET=$(readlink /proc/self/ns/net)
+unshare --map-current-user --net --keep-caps bash -ec '
+  ip link set lo up
+  exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
+    python3 -B tests/visus-actuarius.py ~/repos/atrium-relay'
+```
 
 ## Changes and events
 

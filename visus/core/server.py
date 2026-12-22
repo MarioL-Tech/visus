@@ -43,7 +43,7 @@ class HardwareAdapter(Protocol):
 class Core:
     def __init__(self, runtime, config):
         self.pairing = Pairing(config / "devices.json")
-        self.assistant = AssistantInvite()
+        self.assistant = AssistantInvite(self.pairing)
         self.overlays = Overlays()
         self.media = Media(runtime)
         self.ha = HomeAssistant()
@@ -341,6 +341,10 @@ class Core:
                     "background": "spotify" if self.media.spotify_pid else "",
                     "confirmPower": time.monotonic() < self.power_deadline}
         if group == "remote":
+            if action == "pair":
+                layer = self.overlay("status", {})["overlay"]
+                if layer and layer["type"] == "picks":
+                    raise ValueError("Dismiss recommendations before pairing")
             if action == "revoke" and data:
                 raise ValueError("Revoke all takes no device ID")
             if action == "revokeOne":
