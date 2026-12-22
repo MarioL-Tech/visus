@@ -62,9 +62,15 @@ async function captureScreen(job) {
     job.started = true;
     const track = stream.getVideoTracks()[0];
     track.onended = () => { if (transfer === job) stopSharing(); };
-    job.timeout = setTimeout(() => {
-      if (transfer === job) stopSharing('Screen sharing timed out.');
-    }, 15000);
+    // Stop local capture independently of the TV's own expiry. A partial
+    // frame does not prove that the receiver can display a new picture.
+    const expectFrame = () => {
+      clearTimeout(job.timeout);
+      job.timeout = setTimeout(() => {
+        if (transfer === job) stopSharing('Screen sharing stopped. No frame confirmed for 5 seconds.');
+      }, 5000);
+    };
+    expectFrame();
     closePhoto.textContent = 'Stop sharing';
     photoStatus.textContent = 'Starting live screen…';
     video.muted = true;
@@ -100,7 +106,7 @@ async function captureScreen(job) {
         offset += block.size;
         if (reply.offset !== offset) throw Error('Incomplete screen frame');
       }
-      clearTimeout(job.timeout);
+      expectFrame();
       photoStatus.textContent = 'Live · No audio · Back on the TV stops sharing.';
       // Backpressure: no queued frames, even on a slow link.
       await new Promise(resolve => setTimeout(resolve, 250));
@@ -109,6 +115,10 @@ async function captureScreen(job) {
     if (transfer === job) await stopSharing(job.started ? 'Screen sharing ended.' : 'No screen was shared.');
   }
 }
+
+window.addEventListener('offline', () => {
+  if (transfer?.screen) stopSharing('Connection lost. Start a new session to share again.');
+});
 
 window.addEventListener('pagehide', () => {
   if (transfer?.screen) stopSharing();

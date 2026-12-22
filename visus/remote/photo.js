@@ -84,7 +84,9 @@ async function stopSharing(errorMessage = '') {
     } catch {
       if (stopping !== job || !sharing.open) return;
       job.pending = false;
-      photoStatus.textContent = 'Stop unconfirmed. Media may still be visible. Press Back on the TV or retry here.';
+      photoStatus.textContent = job.screen && job.started
+        ? 'Capture stopped on this PC. The TV may still show the last frame. Press Back on the TV or retry here.'
+        : 'Stop unconfirmed. Media may still be visible. Press Back on the TV or retry here.';
       selectPhoto.textContent = 'Retry stop';
       closePhoto.textContent = 'Close dialog';
       selectPhoto.disabled = closePhoto.disabled = false;

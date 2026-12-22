@@ -79,9 +79,27 @@ async def screen(tv):
             await tv.keys("Escape")
             await tv.wait_for(lambda: not core.photos.phase)
             assert not list(runtime.glob("visus-photo-*"))
+            for mode in ("offline", "stall"):
+                await core.handle("screen.open", {}, True)
+                (tv.root / mode).touch()
+                await tv.wait_for(lambda: core.photos.phase == "offered" or browser.poll() is not None)
+                assert browser.poll() is None
+                await tv.keys("F12")
+                await tv.wait_for(lambda: core.photos.phase == "live")
+                async with asyncio.timeout(8):
+                    while core.photos.phase:
+                        assert browser.poll() is None, "Sender failed during " + mode
+                        core.photos.expire()
+                        await asyncio.sleep(.1)
+                assert not list(runtime.glob("visus-photo-*"))
+                await tv.wait_for(lambda: not colour("0000ff"))
+                (tv.root / (mode + "-expired")).touch()
             await tv.wait_for(lambda: browser.poll() is not None)
             assert browser.returncode == 0
+            warnings = (tv.root / "log").read_text(errors="replace").splitlines()
+            assert not any("PhotoViewer.qml" in line and "TypeError" in line for line in warnings)
             print("Loopback TLS: TV approval, synthetic red/blue display, Back, cleanup and capture release passed")
+            print("Offline event, silent stall, TV expiry, no auto-resume and Stop retry passed")
         finally:
             core.photos.close()
             await remote.cleanup()

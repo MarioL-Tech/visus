@@ -62,9 +62,12 @@ working screen sharing portal. Pair only a trusted personal computer.
    picker. Prefer a single non-sensitive window. Notifications and anything
    else in the chosen area can appear on the TV. Keep the sender page open
    and visible. A red **LIVE SCREEN** badge appears on the TV.
-4. Press Back on the TV or **Stop sharing** on the PC. If disconnected,
-   also stop capture using the browser's own indicator. If the tab is
-   suspended, the TV can stop before the browser notices.
+4. Press Back on the TV or **Stop sharing** on the PC. The sender stops
+   capture when the browser reports going offline or no complete frame is
+   confirmed for five seconds. If the tab is suspended, timers can run late:
+   check the browser's capture indicator and stop it there if necessary.
+   If the TV still shows the last frame, press Back or use **Retry stop**
+   after reconnecting. Reconnecting never restarts sharing automatically.
 
 Silent 960 × 540, at most four frames per second, up to 15 minutes. A
 five-second stall ends the live session. Busy pictures can need substantial

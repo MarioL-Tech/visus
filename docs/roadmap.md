@@ -1159,6 +1159,14 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Screen interruption · local check.** The sender releases capture on
+the browser's offline event or after five seconds without a complete
+frame acknowledgment. The private TLS test blocked frame uploads and
+cancel requests, with and without the offline event. Capture stopped,
+the TV cleared the stale picture and file, and reconnecting did not
+resume capture. Retry stop handled an already expired session. This
+simulates a broken connection, not real Wi-Fi loss or browser suspension.
+
 **PC screen preview · local check.** The paired desktop remote can
 request a separate [silent presentation session](../visus/remote/README.md#share-a-computer-screen-experimental).
 TV approval precedes the browser picker. No discovery, new listener or

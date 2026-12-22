@@ -68,6 +68,48 @@ async function run() {
   // Keep drawing: a single change between 4 Hz canvas samples can be missed.
   await js("setInterval(() => paint('blue'), 100)");
   await until(() => js("fixture.getVideoTracks()[0].readyState === 'ended'"));
+  await until(() => js("!transfer && !stopping && !closePhoto.disabled"));
+  await js("closePhoto.click()");
+
+  // Drop only the test sender's requests. The OS and other apps stay online.
+  await js(`{
+    const send = window.fetch;
+    window.fetch = (url, options) => {
+      if (window.cut && url === '/api/v1/screen/chunk') {
+        window.blocked = true;
+        return new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
+        });
+      }
+      if (window.cut && url === '/api/v1/screen/cancel') return Promise.reject(new TypeError('Offline'));
+      return send(url, options);
+    };
+    true;
+  }`);
+  for (const mode of ['offline', 'stall']) {
+    await until(() => fs.existsSync(mode));
+    await js("$('#share-screen').click()");
+    await until(() => js('sharing.open && !selectPhoto.disabled'));
+    await js('selectPhoto.click()');
+    await until(() => js("photoStatus.textContent.startsWith('Live')"));
+    await js("window.blocked = false; window.cut = true");
+    await until(() => js("window.blocked"));
+    if (mode === 'offline') {
+      const ended = await js("window.dispatchEvent(new Event('offline')); fixture.getVideoTracks()[0].readyState");
+      assert.equal(ended, 'ended', 'Offline left capture active');
+    }
+    await until(() => js("fixture.getVideoTracks()[0].readyState === 'ended' && selectPhoto.textContent === 'Retry stop'"));
+    assert(await js("photoStatus.textContent.includes('Capture stopped on this PC')"));
+    await until(() => fs.existsSync(mode + '-expired'));
+    const count = await js("requests");
+    await js("window.cut = false; window.dispatchEvent(new Event('online'))");
+    await new Promise(resolve => setTimeout(resolve, 750));
+    assert.equal(await js("requests"), count);
+    assert(await js("!transfer && fixture.getVideoTracks()[0].readyState === 'ended'"));
+    await js("selectPhoto.click()");
+    await until(() => js("!sharing.open && !stopping"));
+    assert.equal(await js("requests"), count);
+  }
 }
 app.whenReady().then(run).then(() => app.quit(), error => {
   console.error(error.message.split('#')[0]);

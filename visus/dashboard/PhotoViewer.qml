@@ -10,7 +10,7 @@ Rectangle {
     readonly property string phase: stateData?.phase ?? ""
     readonly property bool video: stateData?.video ?? false
     readonly property bool mirroring: stateData?.screen ?? false
-    readonly property string offer: phase === "offered" ? stateData.id : ""
+    readonly property string offer: phase === "offered" ? (stateData?.id ?? "") : ""
     readonly property bool canApprove: !!offer && visible && focused && Window.active
     property bool retry: false
     onOfferChanged: { cancelHold(); retry = false }
@@ -102,12 +102,12 @@ Rectangle {
                 viewer.phase === "offered" ? "Play this video on the TV?" : "Shared video") :
                 viewer.phase === "waiting" ? "Ready for one photo" :
                 viewer.phase === "offered" ? "Show this photo on the TV?" :
-                viewer.phase === "receiving" ? "Receiving   " + viewer.stateData.percent + "%" :
+                viewer.phase === "receiving" ? "Receiving   " + (viewer.stateData?.percent ?? 0) + "%" :
                 "Could not display this photo"
         }
         Line {
             visible: viewer.phase === "offered"
-            text: visible ? viewer.stateData.sender + "    ·    " + (viewer.mirroring ? "Live · No audio" : viewer.video ?
+            text: visible && viewer.stateData ? viewer.stateData.sender + "    ·    " + (viewer.mirroring ? "Live · No audio" : viewer.video ?
                 (viewer.stateData.bytes / 1048576).toFixed(1) + " MiB" :
                 viewer.stateData.width + " × " + viewer.stateData.height) : ""
         }
