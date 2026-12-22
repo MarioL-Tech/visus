@@ -128,7 +128,8 @@ update them when adding a runtime file.
 
 ## Checks
 
-From this directory with Python 3.11+, aiohttp and OpenSSL:
+From this directory with Python 3.11+, aiohttp and OpenSSL (add dbus-next
+to include the in-memory Bluetooth agent tests):
 
     python3 -B -m unittest discover -s tests -p 'test_visus*.py'
     Hyprland --verify-config -c "$PWD/visus/hyprland.lua"

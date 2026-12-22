@@ -153,10 +153,22 @@ async def accessory(tv):
     readonly property bool enabledRadio: true
     readonly property var adapter: ({discovering:false, devices:{values:[
         {name:"Test headphones", address:"mock-first", paired:true, connected:false,
-         dbusPath:"/fixture/one", forget: () => { view.removals++ }}
+         dbusPath:"/fixture/one", forget: () => { view.removals++ }},
+        {name:"Test speaker", address:"mock-speaker", paired:false, connected:false,
+         dbusPath:"/fixture/speaker"}
     ]}})
 """ + source[end:]
-    source = source.replace('["visus-pair",', '["false",').replace('["nmcli",', '["false",')
+    helper = tv.root / "fixture-pair"
+    helper.write_text("""#!/bin/sh
+[ "$1" = /fixture/speaker ] || exit 1
+echo 'confirm:Compare fixture codes'
+IFS= read -r answer || exit 1
+[ "$answer" = yes ] || exit 1
+echo accepted >> calls
+""")
+    helper.chmod(0o700)
+    assert source.count('["visus-pair",') == 1
+    source = source.replace('["visus-pair",', f'["{helper}",').replace('["nmcli",', '["false",')
     (tv.root / "Wireless.qml").write_text(source)
     (tv.root / "shell.qml").write_text("""import QtQuick
 import Quickshell
@@ -164,8 +176,19 @@ import Quickshell.Io
 ShellRoot {
     FloatingWindow {
         fullscreen: true; visible: true
+        Item {
+            id: cover
+            Keys.onEscapePressed: panel.forceActiveFocus()
+        }
         Wireless {
+            id: panel
             anchors.fill: parent; wifi: false; focus: true
+            property bool interrupt: true
+            onConfirmingPairChanged: if (confirmingPair && interrupt) {
+                interrupt = false
+                cover.forceActiveFocus()
+                covered.running = true
+            }
             Component.onCompleted: {
                 const device = entries[0]
                 for (const [field, changed] of [["address", "mock-second"], ["connected", true],
@@ -183,6 +206,7 @@ ShellRoot {
         }
         Process { id: ready; command: ["/bin/sh", "-c", "echo ready > ready"] }
         Process { id: removed; command: ["/bin/sh", "-c", "echo removed >> calls"] }
+        Process { id: covered; command: ["/bin/sh", "-c", "touch covered"] }
     }
 }
 """)
@@ -195,6 +219,18 @@ ShellRoot {
     await tv.wait_for(lambda: (tv.root / "calls").stat().st_size)
     assert (tv.root / "calls").read_text().strip() == "removed"
     print("Bluetooth selection changes, cancellation and fresh removal passed")
+    calls = tv.root / "calls"
+    calls.write_text("")
+    await tv.keys("Down", "Return", "Return")
+    await tv.wait_for(lambda: (tv.root / "covered").exists())
+    await tv.keys("Escape", "Return")
+    assert not calls.read_text(), "Pairing confirmation survived focus loss"
+    await tv.keys("Return", "Escape")
+    assert not calls.read_text(), "Back approved pairing"
+    await tv.keys("Return", "Return", "Return")
+    await tv.wait_for(lambda: calls.stat().st_size)
+    assert calls.read_text().strip() == "accepted"
+    print("Bluetooth pairing interruption, Back and fresh code confirmation passed")
 
 
 run(accessory, replies=None)

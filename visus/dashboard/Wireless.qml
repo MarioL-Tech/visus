@@ -29,11 +29,18 @@ FocusScope {
     readonly property bool busy: join.running || pairing.running
     readonly property bool inControl: visible && activeFocus && Window.active
     onInControlChanged: {
+        if (!inControl && pairing.running) cancelPair()
         if (!inControl && prompt && !busy) {
             // Discard the draft without reclaiming focus from another app.
             reset(false)
             notice = "Selection cancelled. Select again."
         }
+    }
+
+    function cancelPair() {
+        confirmingPair = false
+        pairing.running = false
+        notice = "Pairing cancelled"
     }
 
     function scan() {
@@ -187,6 +194,7 @@ FocusScope {
         stdinEnabled: true
         stdout: SplitParser {
             onRead: line => {
+                if (!view.inControl || !pairing.running) return
                 view.confirmingPair = line.startsWith("confirm:")
                 view.notice = view.confirmingPair ? line.slice(8) + "  Enter: yes  ·  Back: cancel" : line
             }
@@ -210,11 +218,12 @@ FocusScope {
         }
         if ([Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape].includes(event.key)) {
             if (prompt) reset()
-            else if (pairing.running) pairing.running = false
+            else if (pairing.running) cancelPair()
             else closed(false)
         } else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(event.key)) {
             if (event.isAutoRepeat) return
             if (confirmingPair) {
+                if (!inControl || !pairing.running) return
                 confirmingPair = false
                 pairing.write("yes\n")
                 notice = "Pairing…"

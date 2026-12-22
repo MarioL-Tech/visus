@@ -14,9 +14,11 @@ class PairingAgent(ServiceInterface):
         super().__init__("org.bluez.Agent1")
         self.device = device
         self.replies = replies
+        self.closed = False
+        self.pending = None
 
     def check(self, path):
-        if path != self.device:
+        if self.closed or path != self.device:
             raise DBusError("org.bluez.Error.Rejected", "Device not selected")
 
     @method()
@@ -31,8 +33,19 @@ class PairingAgent(ServiceInterface):
 
     async def confirm(self, device, prompt):
         self.check(device)
+        if self.pending is not None:
+            raise DBusError("org.bluez.Error.Rejected", "Another confirmation is pending")
         print("confirm:" + prompt, flush=True)
-        if await self.replies.readline() != b"yes\n":
+        self.pending = asyncio.create_task(self.replies.readline())
+        try:
+            reply = await self.pending
+        except asyncio.CancelledError:
+            if not self.closed:
+                raise
+            reply = None
+        finally:
+            self.pending = None
+        if self.closed or reply != b"yes\n":
             raise DBusError("org.bluez.Error.Rejected", "Pairing cancelled")
 
     @method()
@@ -43,13 +56,20 @@ class PairingAgent(ServiceInterface):
     async def RequestAuthorization(self, device: "o"):
         await self.confirm(device, "Allow pairing with this accessory?")
 
+    def close(self):
+        # This process owns one pairing attempt. Never carry a response
+        # across a BlueZ cancellation, even if the read just completed.
+        self.closed = True
+        if self.pending is not None:
+            self.pending.cancel()
+
     @method()
     def Cancel(self):
-        pass
+        self.close()
 
     @method()
     def Release(self):
-        pass
+        self.close()
 
 
 async def pair(path):

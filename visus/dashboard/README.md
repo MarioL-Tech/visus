@@ -62,6 +62,8 @@ retain their original grid or list navigation.
   check its address and confirm pairing. Compare codes when prompted. Select
   a paired device to connect or disconnect. Right opens the removal prompt;
   Back cancels. If the device details change during review, select it again.
+  Leaving the panel cancels a pending code comparison. Start pairing again
+  and compare the new code. This cannot undo a completed pairing.
   No automatic trust, incoming
   pairing agent or global discoverability is enabled. Devices requiring PIN
   entry on the TV need separate setup. Use Change output for paired speakers.
