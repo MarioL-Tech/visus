@@ -162,21 +162,34 @@ def _expired(token):
             _finish(token, False)
 
 
-def _finish(token, keep):
+def _end_preview(keep):
     global _pending
-    if not _pending or token != _pending["token"]:
-        raise ValueError("Display preview expired")
-    if keep:
-        # Never persist an output that changed during the confirmation prompt.
-        current = display()
-        for field in ("output", "mode", "scale"):
-            if current[field] != _pending["tested"][field]:
-                raise ValueError("Display changed during preview")
-        _save("output.json", _pending["profile"])
     pending, _pending = _pending, None
     pending["timer"].cancel()
     if not keep:
         _restore(pending["previous"])
+
+
+def _check_deadline():
+    # The timer can still be waiting for LOCK while a confirmation runs.
+    if time.monotonic() >= _pending["deadline"]:
+        _end_preview(False)
+        raise ValueError("Display preview expired")
+
+
+def _finish(token, keep):
+    if not _pending or token != _pending["token"]:
+        raise ValueError("Display preview expired")
+    if keep:
+        # Never persist an output that changed during the confirmation prompt.
+        _check_deadline()
+        current = display()
+        _check_deadline()
+        for field in ("output", "mode", "scale"):
+            if current[field] != _pending["tested"][field]:
+                raise ValueError("Display changed during preview")
+        _save("output.json", _pending["profile"])
+    _end_preview(keep)
 
 
 def _change(data):
@@ -210,7 +223,8 @@ def _change(data):
     token = secrets.token_hex(16)
     timer = threading.Timer(PREVIEW_SECONDS, _expired, args=(token,))
     timer.daemon = True
-    _pending = {"token": token, "timer": timer, "previous": previous, "tested": tested, "profile": profile}
+    _pending = {"token": token, "timer": timer, "previous": previous, "tested": tested,
+                "profile": profile, "deadline": time.monotonic() + PREVIEW_SECONDS}
     timer.start()
     return {**tested, "preview": token, "seconds": PREVIEW_SECONDS}
 

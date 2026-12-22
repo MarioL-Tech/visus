@@ -114,7 +114,7 @@ async def navigation(tv):
         ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", f"110,{y} 1650x8", "-"], env=tv.env)
         return ppm.count(bytes.fromhex("83f7d1")) > 1000
 
-    await tv.event("snapshot", preferences=dict(animations=False, wallpaper="solid", saver=0),
+    await tv.event("snapshot", preferences=dict(homeLayout="dock", animations=False, wallpaper="solid", saver=0),
                    remoteEnabled=True, active="")
     await tv.event("navigate", page="settings")
     await tv.keys("Right", "Right", "Return")
@@ -137,7 +137,11 @@ async def navigation(tv):
     await tv.keys("Escape", "Escape", "Return")
     await tv.wait_for(lambda: row(206))  # Same category in Settings
     assert not tv.calls.read_text(), "Back sent an unexpected command"
-    print("Network → Wi-Fi → masked editor → Back and category restoration passed")
+    await tv.keys("Return")
+    await tv.wait_for(lambda: row(265))
+    await tv.keys("Down", "Return", "Down", "Return", "Home", "Right", "Return")
+    await tv.expect("app.launch", {"id": "youtube"})  # Second Dock pin, stub only.
+    print("Network → Wi-Fi → masked editor → Back, category restoration and direct Home passed")
 
 
 async def accessory(tv):

@@ -5,6 +5,9 @@ FocusScope {
     id: view
     required property string category
     required property date now
+    required property bool coreOnline
+    property bool interrupted: false
+    onCoreOnlineChanged: if (!coreOnline) interrupted = true
     signal closed(bool goHome)
     readonly property bool promptActive: !!preview
     signal openWifi()
@@ -25,6 +28,10 @@ FocusScope {
 
     function request(action, payload) {
         if (client.running) return
+        if (action === "setDisplay") {
+            if (!coreOnline) { notice = "Waiting for Visus Core"; return }
+            interrupted = false
+        }
         client.action = action
         client.command = ["visusctl", "system." + action, JSON.stringify(payload || {})]
         client.running = true
@@ -164,6 +171,7 @@ FocusScope {
         }
     }
     function finish(keep) {
+        if (!coreOnline || (keep && interrupted)) return
         request(keep ? "confirmDisplay" : "cancelDisplay", {preview: preview})
     }
     Keys.onPressed: event => {
@@ -281,8 +289,16 @@ FocusScope {
         MouseArea { anchors.fill: parent }
         Panel {
             x: 300; y: 390; width: 1320; height: 300
-            Caption { x: 60; y: 58; font.pixelSize: Appearance.px(46); font.bold: true; text: "Keep these display settings?" }
-            Caption { x: 60; y: 172; color: Appearance.accent; text: "OK   Keep      Back   Revert      Reverting in " + view.seconds + " s" }
+            Caption {
+                x: 60; y: 58; font.pixelSize: Appearance.px(46); font.bold: true
+                text: view.interrupted ? "Display preview interrupted" : "Keep these display settings?"
+            }
+            Caption {
+                x: 60; y: 172; color: Appearance.accent
+                text: !view.coreOnline ? "Waiting for Visus Core" :
+                      view.interrupted ? "Back   Revert and try again" :
+                      "OK   Keep      Back   Revert      Reverting in " + view.seconds + " s"
+            }
         }
     }
 }

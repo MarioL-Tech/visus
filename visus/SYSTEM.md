@@ -118,6 +118,11 @@ Keep a keyboard or paired phone handy in case Back is not mapped.
 
 ## Display safety and API
 
+If the dashboard loses contact with Core during a preview, OK cannot keep
+that preview after reconnection. Press Back to request rollback, then test
+again. Core checks the 20-second deadline before and after reading the
+current output, even if the rollback timer is still waiting to run.
+
 For the single-TV setup, `system.display` returns the focused output, actual mode and scale plus advertised modes. `system.setDisplay` accepts `{output, mode, scale}` using those values or `{"mode":"auto"}`. The response includes a temporary `preview` identifier. Within 20 seconds send `{"preview":"…"}` to `system.confirmDisplay` or `system.cancelDisplay`. Only confirmation persists the selection to `~/.config/visus/output.json`; appearance is in `~/.config/visus/appearance.json`. A matching advertised mode on the same connector is restored on login/reconnection, otherwise the helper falls back to automatic mode. `Super+F` forces Full HD temporarily without reading the saved profile. If necessary remove the saved output profile as the TV user before restarting the session.
 
 Mode detection checks compositor state, not the physical signal. Timeout rollback needs Core and the compositor to remain alive. An interrupted Core process can leave an unconfirmed mode active until the next session. Verify actual signal, color/overscan, fractional scaling, TV reconnect and timeout/wake on the TV host. Test locally without changing outputs: `python3 -B -m unittest discover -s tests -p test_visus_systeminfo.py -v`.

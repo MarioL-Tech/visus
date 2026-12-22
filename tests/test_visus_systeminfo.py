@@ -54,6 +54,28 @@ class SystemSettingsTests(unittest.TestCase):
         self.assertTrue(system.handle("confirmDisplay", {"preview": result["preview"]})["automatic"])
         self.assertEqual(json.loads(display.PROFILE.read_text()), {})
 
+    def test_expired_preview_cannot_win_a_delayed_timer(self):
+        # The timer and an OK press both need the display lock. Check the
+        # deadline even if the request acquires it before the timer.
+        with patch.object(system.time, "monotonic", return_value=100) as clock:
+            for delay in (0, system.PREVIEW_SECONDS):
+                clock.return_value = 100
+                result = system.handle("setDisplay", self.selection)
+                clock.return_value += delay
+                real_display = system.display
+
+                def slow_display():
+                    state = real_display()
+                    clock.return_value = 100 + system.PREVIEW_SECONDS
+                    return state
+
+                with patch.object(system, "display", side_effect=slow_display):
+                    with self.assertRaisesRegex(ValueError, "expired"):
+                        system.handle("confirmDisplay", {"preview": result["preview"]})
+                self.assertIsNone(system._pending)
+                self.assertEqual(self.monitor["scale"], 1)
+                self.assertFalse(display.PROFILE.exists())
+
     def test_preview_expiry_reverts_and_cannot_revert_another_preview(self):
         result = system.handle("setDisplay", self.selection)
         self.assertEqual(self.monitor["scale"], 1.5)

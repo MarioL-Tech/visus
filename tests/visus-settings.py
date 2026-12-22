@@ -149,6 +149,16 @@ async def settings(tv):
     await tv.event("navigate", page="settings")
     await tv.keys("Return")
     await tv.expect("system.display", {})
+    await tv.keys("Return")
+    await tv.expect("system.setDisplay", {"mode": "auto"})
+    await tv.reconnect()
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Confirmed a preview offline"
+    await tv.event("snapshot", preferences=prefs, remoteEnabled=True, active="")
+    await tv.keys("Return")
+    assert not tv.calls.read_text(), "Confirmed a preview from the previous watch"
+    await tv.keys("Escape")
+    await tv.expect("system.cancelDisplay", {"preview": "fake-mode"})
     for key, action in [("Escape", "cancelDisplay"), ("Return", "confirmDisplay")]:
         await tv.keys("Return")
         await tv.expect("system.setDisplay", {"mode": "auto"})

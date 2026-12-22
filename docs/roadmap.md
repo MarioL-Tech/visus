@@ -534,7 +534,21 @@ all consent, account selection and real-device validation.
     negative check left the dummy consumer untouched. Fresh selection,
     editing and explicit confirmation still sent one dummy value on
     stdin. This validates the dialog, not the identity of an access point.
-  - **Validation.** All 69 Python tests passed in both repositories.
+  - **Interruption checks.** Private Wayland fixtures in both trees cover
+    reconnecting during Chrome and pairing holds, single and bulk browser
+    removal, profile reset, server removal and masked token entry. Changing
+    the selected Smart Home device details closes its old menu. A reordered
+    list still targets the same entity. Wi-Fi Back returns through Network;
+    Home leaves the keyboard directly. Mock Bluetooth checks cover a changed
+    device, an interrupted code comparison and fresh approval. The in-memory
+    agent tests also reject a queued reply after cancellation or release.
+    No real pairing or server is needed.
+  - **Keyboard still needed.** With phone access enabled, local F12 protects
+    Jellyfin server changes, profile resets, Home Assistant configuration
+    and power actions. Removing all paired browsers needs F12 twice.
+    Individual browser removal already supports a dedicated physical hold.
+    Do not substitute ordinary remote OK for a local approval.
+  - **Earlier validation.** All 69 Python tests passed in both repositories.
     The offline TV host worktree build passed. Its five changed dashboard
     components and the login script matched the source files byte for byte.
     Local previews at the largest text setting exposed a clipped URL key.

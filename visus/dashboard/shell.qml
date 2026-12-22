@@ -538,6 +538,10 @@ ShellRoot {
         message = "Starting " + description + "…"
         actionProcess.running = true
     }
+    function openSystemSettings(category) {
+        wireless.setSource("SystemSettings.qml", { category, now: Qt.binding(() => root.now),
+            coreOnline: Qt.binding(() => root.online) })
+    }
     function activate(action, localKey = false) {
         if (pendingPower !== "") {
             if ((remotePower || localKeyRequired) && !localKey) return
@@ -563,7 +567,7 @@ ShellRoot {
         }
         switch (action) {
         case "display": case "network": case "system":
-            wireless.setSource("SystemSettings.qml", { category: action, now: Qt.binding(() => root.now) })
+            openSystemSettings(action)
             break
         case "bluetooth": wireless.setSource("Wireless.qml", {wifi: false}); break
         case "smart": case "clients":
@@ -978,7 +982,7 @@ ShellRoot {
                         if (!goHome && wireless.item?.wifi === true) {
                             // Wi-Fi is a child of Network. Back returns
                             // to its first row, not the Settings grid.
-                            root.activate("network")
+                            root.openSystemSettings("network")
                             return
                         }
                         if (wireless.item && wireless.source.toString().endsWith("Remote.qml")) root.send("remote.cancel")
