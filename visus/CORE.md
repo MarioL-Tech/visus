@@ -74,7 +74,9 @@ itself or remove the requirement for local approval.
   input.text takes printable text; input.pointer takes integer dx/dy or
   click:true. These affect the focused window, not a sandboxed app.
 - volume.control takes command up/down/mute; media.control takes playpause,
-  forward, rewind, previous, next or stop. mpv uses local IPC; other clients
+  forward, rewind, previous, next or stop. During a pending Ask Actuarius
+  review, Stop (including handset Stop) cancels that request instead of
+  closing background music. Otherwise mpv uses local IPC; other clients
   use MPRIS then key fallback. Support depends on the client. Quick settings
   remembers which process and player role its transport controls describe.
   If that changes, a stale choice only dismisses the menu. A direct control

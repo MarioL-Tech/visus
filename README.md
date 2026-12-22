@@ -173,5 +173,5 @@ picker. These checks do not require a TV, a provider login or a camera.
 ### Optional Actuarius walkthrough
 
 [Run the isolated TV and private owner tour](visus/companion/films.md#walk-through-both-interfaces)
-for four TV preview frames and ten automated scenarios. This uses a separate
+for four TV preview frames and eleven automated scenarios. This uses a separate
 Relay checkout and fictional answers. The dashboard still works without it.

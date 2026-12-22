@@ -420,7 +420,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_film_focus_handoff(self):
         async with await self.tls_client() as client:
-            for reason in ("menu", "home", "settings", "photo", "dialog", "notice"):
+            for reason in ("menu", "home", "settings", "photo", "dialog", "stop", "phone-stop", "notice"):
                 with self.subTest(reason=reason):
                     link = await self.core.handle("assistant.link", {}, True)
                     headers = {"Authorization": "Bearer " + link["link"]}
@@ -438,6 +438,20 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                                 await self.core.handle("app.home", {}, True)
                         elif reason == "settings":
                             self.core.emit("smart-home", private=True)
+                        elif reason == "stop":
+                            await self.core.handle("handset.press", {"button": "stop"}, True)
+                        elif reason == "phone-stop":
+                            media = self.core.media
+                            browser = Mock(pid=4242, returncode=None)
+                            with (patch.object(media, "home") as home, patch.object(media, "parked", True),
+                                  patch.object(media.apps, "current", "spotify"),
+                                  patch.object(media.apps, "process", browser)):
+                                self.assertEqual(media.spotify_pid, browser.pid)
+                                async with media.lock:
+                                    await asyncio.wait_for(self.core.handle(
+                                        "media.control", {"command": "stop"}, False), 1)
+                                home.assert_not_awaited()
+                                self.assertEqual(media.spotify_pid, browser.pid)
                         elif reason == "photo":
                             self.core.photos.open()
                             self.core.photos.close()

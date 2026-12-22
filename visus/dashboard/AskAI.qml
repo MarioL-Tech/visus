@@ -296,7 +296,7 @@ FocusScope {
                 x: 82; anchors.verticalCenter: parent.verticalCenter
                 color: view.asking ? "#101525" : "white"
                 font.pixelSize: Appearance.px(27); font.weight: Font.DemiBold
-                text: view.waiting ? "Waiting for private review  ·  Back to cancel" : "Ask Actuarius"
+                text: view.waiting ? "Waiting for private review  ·  Back or Stop to cancel" : "Ask Actuarius"
             }
             MouseArea {
                 anchors.fill: parent

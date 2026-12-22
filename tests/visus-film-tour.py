@@ -203,7 +203,7 @@ async def walk(tv, core, tls, channel, owner, mode, target, pairing):
         await tv.keys("Return")
         await owner("ask-ready")
         mark("Ask Actuarius → one mood request")
-        if mode in ("back", "home", "focus", "window", "audience"):
+        if mode in ("back", "home", "focus", "window", "audience", "stop"):
             # The waiting pill extends beyond the idle Ask button.
             await tv.wait_for(lambda: pixels(tv, "500,961 120x40") > 1200)
             assert not core.publications
@@ -234,10 +234,13 @@ PanelWindow {
             await tv.wait_for(lambda: core.films is None)
             panel.terminate()
             await tv.wait_for(lambda: pixels(tv, "530,664 427x248") > 900)
-        elif mode == "audience":
+        elif mode in ("audience", "stop"):
             await owner("show-ready")
             assert trace.audiences == 1 and not core.publications
-            await Core.handle(core, "remote.revokeOne", {"id": devices[0]["id"]}, True)
+            if mode == "stop":
+                await Core.handle(core, "handset.press", {"button": "stop"}, True)
+            else:
+                await Core.handle(core, "remote.revokeOne", {"id": devices[0]["id"]}, True)
         result = await asyncio.wait_for(task, 30)
         assert trace.requests == 1 and not core.films and not core.assistant.key
         if mode == "approve":
@@ -264,7 +267,7 @@ PanelWindow {
 
 
 MODES = ("approve", "deny-ask", "deny-show", "logout-ask", "logout-show",
-         "back", "home", "focus", "window", "audience")
+         "back", "home", "focus", "window", "audience", "stop")
 TOOLS = os.environ["PATH"]
 
 
@@ -323,7 +326,8 @@ async def tour(tv, relay, driver, mode, preview_dir):
     async with television(tv) as (core, tls):
         await enter(tv, core)
         scenario = {"back": "hold-ask", "home": "hold-ask",
-                    "focus": "hold-ask", "window": "hold-ask", "audience": "hold-show"}.get(mode, mode)
+                    "focus": "hold-ask", "window": "hold-ask", "audience": "hold-show",
+                    "stop": "hold-show"}.get(mode, mode)
         origin = core.pairing.origin
         with relay.browser_launcher(origin=origin) as (adapter, code):
             async with private_owner(driver, code, scenario) as owner:

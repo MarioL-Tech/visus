@@ -154,7 +154,8 @@ repository and remove it after viewing.
 
 1. **Ask AI → Unwind → OK** opens local picks without contacting Relay.
 2. The browser enrolls this disposable target. **Down → Ask Actuarius → OK**
-   sends one mood; the TV waits for private review.
+   sends one mood; the TV waits for private review. Back or Stop cancels
+   the pending request without closing background music. Home exits.
 3. The browser clicks **Ask once** for one fictional answer, then reviews
    the two suggestions and shared audience before clicking **Show once**.
 4. The TV displays those exact suggestions in order. **Right → OK** opens
@@ -162,7 +163,7 @@ repository and remove it after viewing.
    An accepted receipt means Core accepted the row, not that anyone saw it.
 
 `--mode all` repeats approval and checks denial and logout at each decision,
-Back, Home, Quick settings, a competing window and a changed audience.
+Back, Stop, Home, Quick settings, a competing window and a changed audience.
 Each run gets a fresh session. Interruptions before release must not send
 cards or replay the request. Cancellation cannot recall a turn or disclosure
 already sent. Normal offline picks require none of these test services.

@@ -1347,7 +1347,7 @@ This tests neither a production enrollment nor a live provider.
 - [x] [Disposable owner walkthrough](../visus/companion/films.md#walk-through-both-interfaces):
   real Quickshell, Core and the Relay film fixture with authenticated browser
   enrollment and separate Ask and Show decisions. Automated clicks, fictional
-  answers. Ten scenarios include losing TV focus or the reviewed audience.
+  answers. Eleven scenarios include Stop, losing TV focus or the reviewed audience.
 - [ ] Bind both decisions to a production Actuarius owner session.
   Do not forward the general Core socket, share Relay credentials
   with the TV or give the AI a phone token. Separate

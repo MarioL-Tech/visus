@@ -352,6 +352,13 @@ class Core:
                 raise web.HTTPForbidden()
         if not local and name not in REMOTE:
             raise web.HTTPForbidden()
+        # Stop belongs to the pending review, even without a player. Consume
+        # it before waiting on media: don't close music parked behind Ask AI.
+        if self.films and self.films.chosen and (
+                (name == "handset.press" and data.get("button") == "stop")
+                or (name == "media.control" and data.get("command") == "stop")):
+            self.films.finish()
+            return {"ok": True}
         if local and name in ("assistant.ask", "assistant.withdraw"):
             session = self.films
             if not session or not session.id or data.get("id") != session.id:
