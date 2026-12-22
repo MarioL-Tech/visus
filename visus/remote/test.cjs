@@ -15,6 +15,7 @@ const types = { html: 'text/html', js: 'application/javascript', css: 'text/css'
 const calls = [];
 let revoked = false;
 let cancelStatus = 503;
+let photoChecks = [];
 let chunks = 0;
 let videoBytes = 0;
 async function serve(request) {
@@ -45,7 +46,10 @@ async function serve(request) {
     if (url.pathname === '/api/v1/video/status') return Response.json({ phase: 'receiving' });
     if (url.pathname === '/api/v1/photo/offer') return Response.json({ id: 'test-photo', chunk: 98304 });
     if (url.pathname === '/api/v1/photo/cancel') return new Response('{}', { status: cancelStatus });
-    if (url.pathname === '/api/v1/photo/status') return Response.json({ phase: 'receiving' });
+    if (url.pathname === '/api/v1/photo/status') {
+      const state = photoChecks.shift() ?? 'receiving';
+      return typeof state === 'number' ? new Response(null, {status: state}) : Response.json({ phase: state });
+    }
     const body = calls.at(-1)[2];
     if (body.action === 'remote.state') return Response.json({ active: 'joyn', deviceId: 'AF12-BC34-5678', volume: { percent: 63, muted: false } });
     if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
@@ -68,8 +72,8 @@ async function run() {
   const wc = win.webContents;
   const js = code => wc.executeJavaScript(code);
   const click = selector => js(`document.querySelector('${selector}').click()`);
-  async function waitFor(expression) {
-    for (let i = 0; i < 100; i++) {
+  async function waitFor(expression, attempts = 100) {
+    for (let i = 0; i < attempts; i++) {
       if (await js(expression)) return;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
@@ -275,6 +279,53 @@ async function run() {
     ['/api/v1/video/offer', 'Bearer test-token', {bytes: 98314}],
     ['/api/v1/video/status', 'Bearer test-token', {id: 'test-video'}],
     ['/api/v1/video/cancel', 'Bearer test-token', {id: 'test-video'}]
+  ]);
+  // After upload, uncertain status must not cancel the photo. The next
+  // successful check restores the message. TV Back/expiry then returns 410.
+  win.setContentSize(320, 568);
+  await waitFor('innerWidth === 320');
+  await click('#send-photo');
+  photoChecks = ['receiving', 503, 'showing', 410];
+  await chooseRedPixel();
+  await waitFor("closePhoto.textContent === 'Stop showing'");
+  await waitFor("photoStatus.textContent.includes('may still be visible')", 240);
+  assert(await js("!closePhoto.disabled && sharing.scrollWidth <= sharing.clientWidth"));
+  await waitFor("photoStatus.textContent.startsWith('Sent.')", 240);
+  await waitFor("photoStatus.textContent.includes('Photo session ended') && closePhoto.textContent === 'Close'", 240);
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  assert.equal(chunks, 2);
+  assert.deepEqual(calls.splice(0).filter(([url]) => url !== '/api/v1/action'), [
+    ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
+    ...Array(4).fill(['/api/v1/photo/status', 'Bearer test-token', {id: 'test-photo'}])
+  ]);
+  // Stop while a check is in flight. Deliver its reply late even though
+  // the browser would normally abort it. It must not close a new dialog.
+  await click('#send-photo');
+  await chooseRedPixel();
+  await waitFor("closePhoto.textContent === 'Stop showing'");
+  await js(`{
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (url !== '/api/v1/photo/status') return original(url, options);
+      window.fetch = original;
+      return new Promise(resolve => { window.lateReply = () => resolve(new Response(null, {status:410})); });
+    };
+    true;
+  }`);
+  await waitFor('!!window.lateReply', 240);
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  await click('#send-video');
+  await js('lateReply()');
+  assert(await js("sharing.open && closePhoto.textContent === 'Cancel' && !transfer"));
+  await click('#photo-close');
+  await waitFor('!sharing.open');
+  assert.equal(chunks, 3);
+  assert.deepEqual(calls.splice(0).filter(([url]) => url !== '/api/v1/action'), [
+    ['/api/v1/photo/offer', 'Bearer test-token', {width: 1, height: 1}],
+    ['/api/v1/photo/status', 'Bearer test-token', {id: 'test-photo'}],
+    ['/api/v1/photo/cancel', 'Bearer test-token', {id: 'test-photo'}]
   ]);
   revoked = true;
   await click('#check'); await expect('remote.state');

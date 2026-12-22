@@ -103,7 +103,11 @@ or protected-content support is implied.
 4. Press Back on the TV or **Stop showing** on the phone to dismiss.
    If the phone cannot confirm dismissal, press Back on the TV or reconnect
    and choose **Retry stop**. Closing the warning leaves dismissal unconfirmed.
-   The TV closes the photo automatically after five minutes.
+   The TV closes the photo automatically after five minutes. While the
+   dialog is open, it checks the session about every three seconds.
+   **Photo session ended** means the TV no longer has this session.
+   **TV status unavailable** means the photo may still be visible. The
+   sender checks again without resending the image or dismissing it.
 
 The browser prepares an RGB image up to 1920 × 1080. It sends dimensions
 first and pixels only after approval. The original file, filename and EXIF

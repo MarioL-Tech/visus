@@ -1159,6 +1159,15 @@ the local API. This did not test a paired phone or physical receiver.
 
 ## 4. Stream from personal devices to Visus
 
+**Photo dismissal feedback · local check.** The sender now checks the
+displayed photo session every three seconds while the dialog is open.
+A private loopback HTTPS test showed a generated red image on Quickshell,
+then verified TV Back and simulated expiry each cleared the picture,
+removed the file and notified the sender. Mock browser checks covered a
+failed status request, recovery without resending pixels and an old
+reply arriving after a different dialog opened. Not tested on a phone
+after backgrounding the browser.
+
 **Still slides · loopback TLS.** A sender and receiver that both support
 repeat frames now keep the same displayed picture when all RGB pixels
 match. During 5.5 seconds after the initial red frame, the packaged

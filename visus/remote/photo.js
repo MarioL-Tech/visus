@@ -261,29 +261,40 @@ async function sendFile(file) {
       if (reply.offset !== Math.min(i + chunk, size)) throw Error('Incomplete transfer.');
     }
     if (transfer !== job) return;
-    if (video) {
-      photoStatus.textContent = 'Video sent. Check playback on TV. OK pauses and Back stops.';
-      closePhoto.textContent = 'Stop video';
-      job.sent = true;
-      // Only poll while this dialog owns the clip. Never retry a chunk.
-      while (transfer === job) {
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        if (transfer !== job) return;
-        const reply = await shareRequest(job, 'status', { id });
-        if (transfer !== job) return;
-        if (reply.phase === 'closed') {
-          transfer = null;
-          photoStatus.textContent = 'TV session ended. If playback did not start, check the MP4 format.';
-          closePhoto.textContent = 'Close';
-          return;
-        }
-      }
-      return;
-    }
-    photoStatus.textContent = 'Sent. The TV closes the photo after five minutes or when you press Back.';
-    closePhoto.textContent = 'Stop showing';
+    return watchSentFile(job);
   } catch (error) {
     if (transfer !== job) return;
     await stopSharing(error.name === 'Error' ? error.message : 'Connection interrupted. Try again.');
+  }
+}
+
+// Keep only the session, not the file or pixel buffer. Never resend data.
+async function watchSentFile(job) {
+  job.sent = true;
+  const sent = job.video ? 'Video sent. Check playback on TV. OK pauses and Back stops.'
+    : 'Sent. The TV closes the photo after five minutes or when you press Back.';
+  photoStatus.textContent = sent;
+  closePhoto.textContent = job.video ? 'Stop video' : 'Stop showing';
+  while (transfer === job && sharing.open) {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    if (transfer !== job || !sharing.open) return;
+    try {
+      const { phase } = await shareRequest(job, 'status', { id: job.id });
+      if (transfer !== job || !sharing.open) return;
+      if (phase === 'closed') {
+        transfer = null;
+        photoStatus.textContent = job.video
+          ? 'TV session ended. If playback did not start, check the MP4 format.'
+          : 'Photo session ended on the TV.';
+        closePhoto.textContent = 'Close';
+        return;
+      }
+      if (!job.video && phase === 'showing') photoStatus.textContent = sent;
+    } catch (error) {
+      if (transfer !== job || !sharing.open) return;
+      if (job.video) return stopSharing(error.name === 'Error' ? error.message : 'Connection interrupted. Try again.');
+      // A missed check is not a request to dismiss a displayed photo.
+      photoStatus.textContent = 'TV status unavailable. The photo may still be visible. Press Back on the TV to dismiss it.';
+    }
   }
 }
