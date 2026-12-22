@@ -1399,11 +1399,18 @@ Core and a separate checker process passed on an isolated private IPv4
 address using both the generated LAN root and trusted server certificate.
 Packaged Ask AI → WSS → disposable Relay/Pi with simulated replies →
 review fixture → HTTPS → details and Back passed. Separate Xvfb checks
-covered the two owner dialogs. No live NUC connection or account used.
+covered the two owner dialogs.
+
+**NUC → Omnis connection verified.** With the updated Core and the
+independently trusted TV certificate, an encrypted one-time ticket passed
+through an existing authenticated SSH session to the private checker.
+The TV advertised the offer. Unwind → Down → OK reached Omnis over WSS;
+the checker declined, the offer cleared and Back twice returned Home.
+No provider, Relay account, cards or playback. This was a manual handoff,
+not an unattended pairing or a test of live recommendations.
 
 - [ ] Bind both decisions to an authenticated Actuarius owner session.
-  Verify the private ticket handoff on the NUC and Omnis. Do not forward
-  the general Core socket, share Relay credentials
+  Do not forward the general Core socket, share Relay credentials
   with the TV or give the AI a phone token. Separate
   recommendation requests, presentation, user selection and launch permission.
 - [ ] Start catalog lookup with the external Jellyfin server, read-only and
