@@ -51,7 +51,7 @@ request and restores the mood. The owner has to allow the turn privately
 and then review any suggestions before sharing. Neither action can be
 approved on the TV. No broker starts automatically on the TV host.
 
-Run `python3 -B tests/visus-picks.py` with the private Wayland test
+Run `python3 -I -B tests/visus_display.py tests/visus-picks.py` with the private Wayland test
 dependencies and grim. It checks both motion settings, four moods,
 focus restoration and cancellation with a disposable Core stub.
 
@@ -83,11 +83,11 @@ Classic uses the same Apps grid. **Quick launch** is below the media row.
 The six saved pins and their order are unchanged. Receiving still requires
 a configured remote and TV approval; stop Spotify before receiving video.
 
-Run `python3 -B tests/visus-dock.py` with grim and the private Sway test
+Run `python3 -I -B tests/visus_display.py tests/visus-dock.py` with grim and the private Sway test
 dependencies in SYSTEM.md. It uses empty fixture files and a stub Core, not real playback
 or transfers.
 
-Run `python3 -B tests/visus-library.py` with the same dependencies.
+Run `python3 -I -B tests/visus_display.py tests/visus-library.py` with the same dependencies.
 It checks empty folders, late arrivals, unsupported extensions,
 rapid movement, visible selection and exact playback requests in two
 102-file libraries. It does not test mpv or saved playback positions.
@@ -99,7 +99,7 @@ paused after handoff. No audio is played; this cannot establish audible
 continuity or hardware decoding.
 
 For real playback, pass the built system's bindings to
-`python3 -B tests/visus-playback.py "$out/etc/visus/mpv-input.conf"`.
+`python3 -I -B tests/visus_display.py tests/visus-playback.py "$out/etc/visus/mpv-input.conf"`.
 This needs Python 3.11+, aiohttp, the private Sway test tools, grim,
 FFmpeg with libx264 and mpv with wlshm. It generates an H.264 movie,
 a WAV and a damaged file. It uses software decoding and silent audio
@@ -140,7 +140,7 @@ checks the foreground Chrome process and window before typing. This cannot
 verify the origin, active tab or field inside that window. Check them before
 opening the keyboard. Cancel if a page changes or a prompt appears.
 
-Run `python3 -B tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
+Run `python3 -I -B tests/visus_display.py tests/visus-browser.py` with aiohttp, dbus-daemon, Sway,
 swaymsg, grim, Quickshell, wtype and google-chrome-stable. It uses disposable
 profiles, local fixtures and a Sway adapter for the Hyprland bindings.
 It exercises the wake helper, temporary binding failures, tab switching,
@@ -379,7 +379,7 @@ Visus does not check the login result or transfer cookies. The managed
 player has one isolated, empty signal for showing the approval screen;
 it cannot supply a URL or authorize sign-in.
 
-Run `python3 -B tests/visus-browser.py --spotify-return` with the browser
+Run `python3 -I -B tests/visus_display.py tests/visus-browser.py --spotify-return` with the browser
 test dependencies plus KWin, Hyprland, xkbcli, busctl, playerctl and mpv
 with Wayland SHM. It uses private Wayland and D-Bus sessions, F12 approval
 and a loopback dummy cookie, not an account. A silent WAV exercises
@@ -480,7 +480,7 @@ of applying a ten-second jump. Visus omits those two Quick settings
 entries for YouTube. Phone and receiver seek commands show a reminder
 instead of changing playback or pressing OK on an unknown control.
 
-Run `python3 -B tests/visus-browser.py --youtube` with the browser test
+Run `python3 -I -B tests/visus_display.py tests/visus-browser.py --youtube` with the browser test
 dependencies, KWin, Hyprland, xkbcli and grim. A local page replaces
 YouTube in a temporary Chrome profile. The test checks the TV user
 agent, left and right picture edges, native Right/OK/Back and Home
@@ -488,8 +488,8 @@ over two launches. It does not pair an account or test online playback.
 
 ## Jellyfin regression
 
-Run `python3 -B tests/visus-jellyfin.py` as a regular user with Python
-3.11+, aiohttp, unshare (user and network namespaces), ip, dbus-daemon,
+Run `python3 -I -B tests/visus_display.py tests/visus-jellyfin.py` as a regular user with Python
+3.11+, aiohttp, unshare (user, PID, mount and network namespaces), ip, dbus-daemon,
 headless Sway, wtype, grim, Mesa software OpenGL, FFmpeg with libx264,
 Jellyfin Server/Web 10.11.11 and **Visus's patched Jellyfin Desktop
 2.0.0** on PATH. Use the Desktop path from the built system's
@@ -532,7 +532,7 @@ The Visus-only Jellyfin build loads this script in a Qt WebEngine application wo
 
 The managed streaming players and Spotify Accounts handle recognized top-level prompts only. Embedded frames, redirects, YouTube and the separate Chrome sign-in window keep their own page controls. Jellyfin is unchanged.
 
-Run `xvfb-run -a electron --ozone-platform=x11 tests/visus-navigation.cjs` for the offline focus test. Recheck actual navigation on each service after browser or client upgrades.
+Run `python3 -I -B tests/visus_display.py navigation` for the offline focus test. Recheck actual navigation on each service after browser or client upgrades.
 
 For Jellyfin, test an existing signed-in profile as well as a fresh setup. A working Connect button is not a library test. On a test server with at least two libraries and two movies, start with a saved Desktop layout, launch from Visus, move right and left across My Media, open Movies with OK, then move to another title and open its details. Repeat after Home and relaunch with no mouse input. Check that the selected card stays outlined between phone keypresses, sign-in persists, and the page does not keep reloading.
 
@@ -543,7 +543,7 @@ menu for the new player. An old Search choice does not open a keyboard in
 the replacement app, and Core dismisses an unfinished search on handoff.
 This identifies the player, not a particular field inside the page.
 
-Run `python3 -B tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), grim, wtype and Electron available. It drives the Menu and OK helper in a private Wayland session and checks the rendered Q key, cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
+Run `python3 -I -B tests/visus_display.py tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), grim, wtype and Electron available. It drives the Menu and OK helper in a private Wayland session and checks the rendered Q key, cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
 
 ## Playback limitations and checks on the TV host
 

@@ -1,4 +1,6 @@
 // A blank, offline search field. Only test milestones leave this window.
+require('node:child_process').execFileSync('python3', ['-I', '-B',
+    __dirname + '/visus_display.py', '--check']);
 const {app, BrowserWindow, session} = require('electron');
 const fs = require('node:fs');
 app.whenReady().then(async () => {

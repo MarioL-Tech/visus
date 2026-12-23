@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 
+from visus_display import require_private
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = (ROOT / "machines/visus" if (ROOT / "machines/visus").exists() else ROOT / "visus") / "dashboard"
@@ -63,6 +65,7 @@ async def player(address, pid, commands=None):
 
 
 async def session(root, stack, test, replies, *, kwin=False):
+    require_private()
     env = dict(PATH=f"{root}:{os.environ['PATH']}", HOME=str(root), XDG_RUNTIME_DIR=str(root),
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", QT_QPA_PLATFORM="wayland",
                QT_QUICK_BACKEND="software", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system",
@@ -70,6 +73,7 @@ async def session(root, stack, test, replies, *, kwin=False):
     log = stack.enter_context((root / "log").open("w"))
 
     def start(*args):
+        require_private()
         process = subprocess.Popen(args, cwd=root, env=env, stdout=log, stderr=log)
         stack.callback(process.wait)
         stack.callback(process.terminate)
@@ -182,6 +186,7 @@ async def wait_for_dock(tv):
 
 
 def run(test, replies="", *, kwin=False):
+    require_private()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         try:

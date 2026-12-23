@@ -1425,13 +1425,13 @@ This is not a full TV host system build.
   unavailable devices and reconnect against an authorized test instance.
 - [ ] Run the [repository checks](../README.md#checks), browser navigation
   and phone tests, and an isolated Wayland session. Run
-  `python3 tests/visus-music.py` for music → Home → manual saver → wake.
+  `python3 -I -B tests/visus_display.py tests/visus-music.py` for music → Home → manual saver → wake.
   Add `--idle` for the one-minute Wayland idle test. Both require Python
   with dbus-next, dbus-daemon, Sway, Quickshell (qs), grim and wtype.
-  Run `python3 tests/visus-prompts.py` for prompt priority and demo Picks
+  Run `python3 -I -B tests/visus_display.py tests/visus-prompts.py` for prompt priority and demo Picks
   dismissal. Physical inputs still need testing.
 - [x] Interrupt an approved photo in the private Wayland dashboard:
-  `python3 -B tests/visus-screen.py --photo` uses the music test dependencies
+  `python3 -I -B tests/visus_display.py tests/visus-screen.py --photo` uses the music test dependencies
   plus aiohttp and OpenSSL, not a browser or a real player. Use the isolated
   loopback environment in the [test instructions](../README.md#checks).
   Home and removal of the sending browser both removed the partial file

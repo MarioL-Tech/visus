@@ -262,8 +262,8 @@ The dialog shows the target, paired browser labels, disclosure warning
 and exact plain-text film cards. Scroll to the bottom, check the text and
 audience acknowledgement, then select **Show once**. Closing, Escape,
 Decline or a 70-second timeout refuses. A changed pairing invalidates the
-grant even if the old preview is still open. Running `review.py` directly
-shows fictional data only and cannot send anything.
+grant even if the old preview is still open. The standalone preview
+is disabled; use the isolated review check below.
 
 To reproduce the optional Linux test with a trusted, locally built Relay
 checkout, follow Relay's provider test prerequisites (including the pinned
@@ -281,17 +281,14 @@ unshare --map-current-user --net --keep-caps bash -ec '
     python3 -B tests/visus-actuarius.py "${RELAY_CHECKOUT:?Set the path to a trusted checkout}"'
 ```
 
-For interactive testing add `--desktop` after the Relay path in the command
-above. This replaces the two simulated decisions with Tk windows, still
-using a disposable receiver and fictional provider. It needs a private
-local display accessible from the network namespace. The normal test
-remains headless. Neither test calls a live model.
+This command is headless only. Do not attach a desktop or add
+`--desktop`. No live model is used.
 
 For automated dialog tests with Python's tkinter, aiohttp, OpenSSL and
-Xvfb available, run:
+Xvfb available, use the [private launcher](SYSTEM.md#offline-keyboard-checks):
 
 ```sh
-VISUS_TEST_REVIEW=1 xvfb-run -a -s '-screen 0 1280x800x24' python3 -B tests/visus-review.py
+python3 -I -B tests/visus_display.py review
 ```
 
 ## Changes and events
@@ -324,7 +321,7 @@ remote image fetcher, media search or implicit action dispatcher runs here.
 Run `python3 -m unittest tests.test_visus_overlays -v` from the repository root.
 
 
-Run `python3 tests/visus-prompts.py` from either repository root with
+Run `python3 -I -B tests/visus_display.py tests/visus-prompts.py` from either repository root with
 dbus-daemon, Sway, Quickshell (`qs`) and wtype on PATH. The test uses a
 temporary home, a private bus, a headless compositor, simulated Core events
 and a stub for systemctl. It exercises interruption, Back, expiry and

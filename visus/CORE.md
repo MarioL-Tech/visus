@@ -280,7 +280,7 @@ Back, Home, sender cancellation and revocation also clear the receiver.
 There is no recording history, audio, input forwarding to the sender,
 new network listener, or automatic reconnect.
 
-Run `python3 -B tests/visus-screen.py` with the private Wayland test
+Run `python3 -I -B tests/visus_display.py tests/visus-screen.py` with the private Wayland test
 dependencies, aiohttp, openssl, Electron and grim. It uses a pinned
 temporary loopback certificate and a generated canvas, not a real desktop.
 

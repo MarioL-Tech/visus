@@ -1,7 +1,7 @@
 """One private desktop review for a trusted Actuarius owner process.
 
-No credentials, provider, listener or TV access here. Run this file directly
-for a local, fictional preview that cannot transmit anything.
+No credentials, provider, listener or TV access here. The standalone
+preview is disabled; use the isolated review fixture instead.
 """
 import asyncio
 from contextlib import contextmanager
@@ -196,9 +196,4 @@ async def authorize(mood):
 
 
 if __name__ == "__main__":
-    from actuarius import Preview
-
-    sample = Preview("https://tv.example.invalid:8789", ("1234-ABCD-EF00", "5678-DCBA-0012"),
-                     (("Snow Moon", "A gentle mystery set in a snowbound mountain village."),
-                      ("Paper Sun", "Two friends try to save a tiny cinema in this quiet comedy.")))
-    asyncio.run(review(sample, demo=True))
+    raise SystemExit("Use python3 -I -B tests/visus_display.py review")

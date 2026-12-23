@@ -8,6 +8,9 @@ import subprocess
 import sys
 from unittest.mock import patch
 
+from visus_display import require_private
+
+require_private()
 from visus_wayland import DASHBOARD, run
 
 sys.path.insert(0, str(DASHBOARD.parent / "core"))

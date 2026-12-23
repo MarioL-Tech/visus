@@ -11,6 +11,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+if "--desktop" in sys.argv:
+    from visus_display import require_x11
+    require_x11()
+
 import test_visus_core as tv
 
 

@@ -16,6 +16,9 @@ import tempfile
 import time
 from unittest.mock import patch
 
+from visus_display import require_private
+
+require_private()
 from aiohttp import web
 from visus_wayland import DASHBOARD, run, wait_for_dock
 
@@ -362,16 +365,17 @@ async def private_owner(driver, code, mode, pi, enrollment):
     # The browser has no TV runtime directory, session bus or Wayland socket.
     # Only the Relay-owned fixture reads the one-use code, from an anonymous pipe.
     with tempfile.TemporaryDirectory() as home:
-        env = dict(PATH=TOOLS, HOME=home, XDG_RUNTIME_DIR=home, TMPDIR=home,
-                   DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent", LANG="C.UTF-8")
+        env = dict(PATH=TOOLS, HOME=home, XDG_RUNTIME_DIR=home, TMPDIR=home, LANG="C.UTF-8")
         flags = []
         driver_mode = "hold-ask" if mode in REJECT_BINDING else mode
         if enrollment:
             dest = enrollment.binding
             flags.append("--fixture-start=" + ",".join((
                 enrollment.adapter_id, dest.target_id, dest.pairing_id, dest.origin)))
+        require_private()
         proc = await asyncio.create_subprocess_exec(
             "xvfb-run", "-a", "-s", "-screen 0 1280x1024x24 -nolisten tcp",
+            "python3", "-I", "-B", str(Path(__file__).with_name("visus_display.py").resolve()), "--x11",
             "electron", "--ozone-platform=x11", "--disable-gpu", "--password-store=basic",
             "--user-data-dir=" + home + "/profile", *flags, str(driver),
             f"{pi}-{driver_mode}" if pi else driver_mode,
@@ -548,8 +552,8 @@ def main():
         sys.exit("Use the disposable loopback-only film tour launcher")
     tests = args.relay.resolve() / "tests"
     driver = tests / "film_owner.cjs"
-    if not driver.is_file() or not (tests / "film_fixture.py").is_file():
-        sys.exit("Requires Relay's private film UI fixtures")
+    if not all(p.is_file() for p in (driver, tests / "film_fixture.py", tests / "display_guard.py")):
+        sys.exit("Requires Relay's guarded private film UI fixtures")
     sys.path.insert(0, str(tests))
     import film_fixture as relay
 

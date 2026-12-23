@@ -147,22 +147,17 @@ D-Bus. They need Quickshell (`qs`), Sway, `dbus-daemon`, `grim` and
 `wtype`. The two transfer checks also need aiohttp and OpenSSL;
 the photo check needs dbus-next and the screen check needs Electron. Run
 as a normal user with unprivileged user namespaces, util-linux and
-iproute2. Keep the network namespace loopback-only:
+iproute2. Follow the [mandatory display isolation checks](visus/SYSTEM.md#offline-keyboard-checks).
+Never start a display or browser outside the launcher. Skip if unavailable:
 
 ```sh
 for check in picks-text picks external-picks prompts settings wifi share-approval photo screen; do
-  unshare --map-current-user --net --keep-caps sh -ec '
-    ip link set lo up
-    if [ "$1" = external-picks ]; then
-      set -- tests/visus-picks.py --external
-    elif [ "$1" = photo ]; then
-      set -- tests/visus-screen.py --photo
-    else
-      set -- "tests/visus-$1.py"
-    fi
-    exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
-      python3 -B "$@"
-  ' -- "$check" || exit 1
+  case "$check" in
+    external-picks) set -- tests/visus-picks.py --external ;;
+    photo) set -- tests/visus-screen.py --photo ;;
+    *) set -- "tests/visus-$check.py" ;;
+  esac
+  python3 -I -B tests/visus_display.py "$@" || exit 1
 done
 ```
 

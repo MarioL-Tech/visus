@@ -129,20 +129,41 @@ Mode detection checks compositor state, not the physical signal. Timeout rollbac
 
 ## Offline keyboard checks
 
+All automated display checks, including previews, require the repository
+launcher on Linux. Use a regular user with unprivileged user, PID, mount
+and network namespaces, procfs, util-linux, Bash and iproute2. Keep the
+checkouts, tools and any retained output outside /tmp, /run/user and
+/dev/shm. Only use trusted tools on PATH. The launcher clears the desktop
+environment, uses fresh temporary filesystems, disables mount propagation
+and gives the test only loopback. Missing isolation means **skip the test**.
+Never wrap a command in an external X server or run a GUI helper directly:
+network isolation alone still shares X socket files and display locks.
+
+Run the inert check first (Python standard library and Node, no GUI packages).
+The second command repeats it and runs Tk, Sway and offline Electron
+regressions inside nested isolation, with outer socket and lock sentinels.
+It additionally needs tkinter, aiohttp, OpenSSL, Xvfb, xvfb-run, xauth,
+Electron and the dashboard tools below.
+
+```sh
+python3 -I -B tests/visus_display.py isolation-check
+python3 -I -B tests/visus_display.py isolation-check --regress
+```
+
 Use the repository root with Python 3, dbus-daemon, Sway, Quickshell
 and wtype on PATH. The following tests launch a temporary headless TV
 dashboard. They use synthetic inputs, dummy settings and stub commands.
 
-- `python3 -B tests/visus-wake-ipc.py` uses grim and a stub Core to check
+- `python3 -I -B tests/visus_display.py tests/visus-wake-ipc.py` uses grim and a stub Core to check
   the status getter and wake dispatch without keyboard injection. Add
   `--idle` to wait for the real one-minute idle delay.
-- `python3 -B tests/visus-saver.py` adds grim and checks a private Wayland
+- `python3 -I -B tests/visus_display.py tests/visus-saver.py` adds grim and checks a private Wayland
   pointer, repeated and held keys, compositor wake commands and safe
   activation after wake. It selects the second shortcut so a reset to
   the first would fail. In Classic and Dock, with animations on and off,
   it checks that rapid OK presses or Back only wake the screen and that
   a separate OK then activates the selected shortcut.
-- `python3 -B tests/visus-music.py` also needs dbus-next. A mock player
+- `python3 -I -B tests/visus_display.py tests/visus-music.py` also needs dbus-next. A mock player
   withdraws and restores playback controls in Now Playing. The test
   checks progress, paused playback, clock-only mode, phone offer
   priority, fallback artwork and that OK still opens Spotify rather
@@ -153,12 +174,12 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   focused player restores that same tile without issuing a command.
   Add `--idle` for the real one-minute saver delay.
   This does not simulate Spotify's ad policy or verify audible playback.
-- `python3 -B tests/visus-prompts.py` checks the Jellyfin address editor
+- `python3 -I -B tests/visus_display.py tests/visus-prompts.py` checks the Jellyfin address editor
   and protected prompts, including Spotify Chrome authorization.
-- `python3 -B tests/visus-settings.py` checks Home Assistant address and
+- `python3 -I -B tests/visus_display.py tests/visus-settings.py` checks Home Assistant address and
   masked token entry, cancellation and separate approval, then a synthetic
   room and device, Dock return, Settings selection and TV submenu Back.
-- `python3 -B tests/visus-wifi.py` uses a fake wireless adapter and a
+- `python3 -I -B tests/visus_display.py tests/visus-wifi.py` uses a fake wireless adapter and a
   dummy stdin consumer to check password entry and confirmation. A change
   to the network name, security type, saved status or adapter, or a
   connection in progress at confirmation, clears the draft and requires
@@ -204,7 +225,7 @@ changing selection or losing focus disarms the current request. The
 existing TV-only Core action issues the code. A phone cannot supply
 approval flags. Revoke all devices still requires local F12 twice.
 
-Run `python3 -B tests/visus-phone-approval.py` with the private Sway
+Run `python3 -I -B tests/visus_display.py tests/visus-phone-approval.py` with the private Sway
 test dependencies to exercise the dashboard with a fixture socket.
 This does not test the actual device node, group permissions or TLS.
 
@@ -216,7 +237,7 @@ fresh 2–6 second physical hold via `visus-revoke-approval` on its own
 local socket. The answer applies only to the same focused ID. Moving,
 losing focus, leaving or pressing Back cancels confirmation. Local F12
 twice also works. The pairing, sign-in and sharing helpers cannot
-confirm removal. Use `python3 -B tests/visus-revoke.py` for the
+confirm removal. Use `python3 -I -B tests/visus_display.py tests/visus-revoke.py` for the
 private Wayland test with disposable IDs and a simulated hold socket.
 
 ## Physical photo and video confirmation
@@ -225,7 +246,7 @@ For an incoming offer, tap OK, wait for the hold instruction and use
 the same physical hold as pairing. The separate `visus-share-approval`
 helper only accepts the sharing reply. Back declines, F12 accepts, and
 losing focus or replacing the offer cancels a pending check. Run
-`python3 -B tests/visus-share-approval.py` for the private socket test.
+`python3 -I -B tests/visus_display.py tests/visus-share-approval.py` for the private socket test.
 
 ## Physical Jellyfin server confirmation
 
@@ -234,7 +255,7 @@ The Applications editor uses `visus-jellyfin-approval` and the separate
 is sent to this helper. Only a fresh Jellyfin reply while the same address
 is under review can save or clear it. A changed draft, opening the keyboard,
 Back, loss of focus or watch interruption disarms the check. Local F12
-remains available. Test with `python3 -B tests/visus-prompts.py` in the
+remains available. Test with `python3 -I -B tests/visus_display.py tests/visus-prompts.py` in the
 private Wayland fixture, never against a real server or account.
 
 ## Physical Chrome sign-in confirmation

@@ -3,11 +3,13 @@ import asyncio
 import json
 import os
 import secrets
-import socket
 import subprocess
 import sys
 import urllib.request
 
+from visus_display import require_private
+
+require_private()
 from aiohttp import ClientError, ClientSession
 from visus_wayland import DASHBOARD, run
 
@@ -195,12 +197,4 @@ async def check(tv):
 if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["--video"]):
         sys.exit("Usage: visus-jellyfin.py [--video]")
-    network = os.readlink("/proc/self/ns/net")
-    if "VISUS_TEST_PARENT_NET" not in os.environ:
-        os.environ["VISUS_TEST_PARENT_NET"] = network
-        os.execvp("unshare", ["unshare", "--map-current-user", "--net", "--keep-caps",
-                              sys.executable, "-B", *sys.argv])
-    if os.environ["VISUS_TEST_PARENT_NET"] == network or [name for _, name in socket.if_nameindex()] != ["lo"]:
-        sys.exit("Requires a private network namespace")
-    subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
     run(check, replies=None)

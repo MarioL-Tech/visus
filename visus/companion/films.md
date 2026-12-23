@@ -209,21 +209,25 @@ the private preview. No production enrollment, model or TV is involved.
 ## Walk through both interfaces
 
 Run from the Visus repository root on Linux. Use a trusted Relay checkout
-with the film owner fixture (tested at `6d956f5`), its dependencies cached
+with a matching isolation-guarded film owner fixture, its dependencies cached
 and its debug binary freshly built. For this test use a regular user,
-unprivileged user and network namespaces, Bash, util-linux, iproute2,
+the [display isolation prerequisites](../SYSTEM.md#offline-keyboard-checks),
 Python 3.11+ with aiohttp, OpenSSL, dbus-daemon, Sway, Quickshell (`qs`),
 wtype, grim, Electron, Xvfb, xvfb-run and xauth on PATH.
 
 ```sh
 relay=/path/to/atrium-relay
 (cd "$relay" && cargo build --locked --offline) || exit 1
-preview=$(mktemp -d)
+preview=$(mktemp -d "$HOME/film-preview.XXXXXXXX")
 bash tests/visus-film-tour.sh "$relay" --preview-dir "$preview/tv"
 echo "Four fictional TV frames: $preview/tv"
 bash tests/visus-film-tour.sh "$relay" --mode all
+# One synthetic Start approval inside an extra socket/lock sentinel sandbox:
+python3 -I -B tests/visus_display.py isolation-check --film-start "$relay"
 ```
 
+Keep both checkouts and previews outside the launcher's temporary
+filesystems. Never run the browser, compositor or owner driver directly.
 This is an automated walkthrough, not a live account connection. The
 launcher starts a separate loopback network, a headless TV and a private
 owner browser on a different display. The owner fixture signs in via a

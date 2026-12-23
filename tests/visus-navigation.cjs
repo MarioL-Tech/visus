@@ -1,4 +1,6 @@
-// xvfb-run -a electron --ozone-platform=x11 tests/visus-navigation.cjs
+// Run from the repository root: python3 -I -B tests/visus_display.py navigation
+require('node:child_process').execFileSync('python3', ['-I', '-B',
+    __dirname + '/visus_display.py', '--check']);
 const {app, BrowserWindow} = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");

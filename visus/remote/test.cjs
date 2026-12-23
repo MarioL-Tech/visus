@@ -1,4 +1,7 @@
-// Run with: xvfb-run -a electron --ozone-platform=x11 test.cjs
+// Run from the repository root: python3 -I -B tests/visus_display.py remote
+require('node:child_process').execFileSync('python3', ['-I', '-B',
+    __dirname + (require('node:path').basename(require('node:path').resolve(__dirname, '../..')) === 'machines'
+        ? '/../../../tests/visus_display.py' : '/../../tests/visus_display.py'), '--check']);
 // Isolated Chromium session, HTTPS intercepted in memory; no TV or external network.
 const { app, BrowserWindow, session } = require('electron');
 const assert = require('node:assert/strict');

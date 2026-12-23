@@ -10,16 +10,18 @@ fi
 for tool in python3 openssl dbus-daemon sway qs grim wtype electron xvfb-run Xvfb xauth unshare setpriv ip; do
   command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 2; }
 done
-relay=$(realpath "$1")
+if [[ $1 != --isolated ]]; then
+  relay=$(realpath "$1")
+  shift
+  cd "$(dirname "$0")/.."
+  exec python3 -I -B tests/visus_display.py films "$relay" "$@"
+fi
 shift
 cd "$(dirname "$0")/.."
-home=$(mktemp -d)
-trap 'rm -rf "$home"' EXIT
-env -i PATH="$PATH" HOME="$home" LANG=C.UTF-8 VISUS_TEST_PARENT_NET="$(readlink /proc/self/ns/net)" \
-  unshare --map-current-user --net --keep-caps bash -ec '
-    ip link set lo up
-    exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all "$@"
-  ' -- bash -ec '
+python3 -I -B tests/visus_display.py --check
+relay=$(realpath -e "$1")
+shift
+exec bash -ec '
     relay=$1
     for arg in "$@"; do
       if [[ "$arg" == --proposal || "$arg" == --proposal=* ]]; then

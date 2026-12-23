@@ -8,6 +8,9 @@ import subprocess
 import sys
 from unittest.mock import Mock, patch
 
+from visus_display import require_private
+
+require_private()
 import aiohttp
 from aiohttp import web
 from visus_wayland import DASHBOARD, player, run

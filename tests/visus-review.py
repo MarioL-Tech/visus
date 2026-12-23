@@ -2,12 +2,14 @@
 import asyncio
 from contextlib import asynccontextmanager
 import json
-import os
 import ssl
 import time
 import unittest
 from unittest.mock import patch
 
+from visus_display import require_x11
+
+require_x11()
 import test_visus_core as tv
 import review
 
@@ -136,6 +138,4 @@ class Trial(tv.CoreTest):
 
 
 if __name__ == "__main__":
-    if not os.getenv("VISUS_TEST_REVIEW"):
-        raise SystemExit("Use a disposable display; see OVERLAYS.md")
     unittest.main(defaultTest=["Trial.test_private_display", "Trial.test_review"])

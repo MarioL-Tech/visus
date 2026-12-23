@@ -12,6 +12,9 @@ import sys
 import time
 from unittest.mock import patch
 
+from visus_display import require_private
+
+require_private()
 from aiohttp import web
 from visus_wayland import DASHBOARD, run
 

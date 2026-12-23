@@ -157,10 +157,11 @@ or commercial casting. There is no cloud relay or TV media library import.
 
 ## Local smoke test
 
-With Electron and Xvfb available, run:
+With Electron, Xvfb and the [isolation prerequisites](../SYSTEM.md#offline-keyboard-checks),
+run from the repository root, never by launching Electron or Xvfb directly:
 
 ```sh
-xvfb-run -a -s '-screen 0 1280x1024x24' electron --ozone-platform=x11 --force-device-scale-factor=1 test.cjs
+python3 -I -B tests/visus_display.py remote
 ```
 
 The test uses an isolated browser session with mock HTTPS responses. It checks
