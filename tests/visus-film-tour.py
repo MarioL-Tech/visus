@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
+import secrets
 import shlex
 import signal
 import socket
@@ -264,11 +265,10 @@ async def details(tv, core, trace):
     mark("explicit second-card OK → details only; Back restored selection then dismissed")
 
 
-async def walk(tv, core, channel, owner, mode, target, pairing):
+async def walk(tv, core, channel, owner, mode, start):
     devices = (await core.pairing.local("status"))["devices"]
     assert len(devices) == 1
     trace = Trace(channel, devices[0]["id"], tv.mood)
-    start = handoff.Start(stand_in(tv.root, core.pairing.origin, target, pairing))
     task = asyncio.create_task(start.run(trace, now_ms=lambda: time.time_ns() // 1000000))
     try:
         await tv.wait_for(lambda: core.films and core.films.id)
@@ -352,23 +352,38 @@ PanelWindow {
 
 MODES = ("approve", "deny-ask", "deny-show", "logout-ask", "logout-show",
          "back", "home", "focus", "window", "audience", "stop")
+REJECT_BINDING = ("wrong-adapter", "wrong-channel", "lost-channel")
+START_ONLY = ("deny-start", "logout-start", *REJECT_BINDING)
 TOOLS = os.environ["PATH"]
 
 
 @asynccontextmanager
-async def private_owner(driver, code, mode, pi):
+async def private_owner(driver, code, mode, pi, enrollment):
     # The browser has no TV runtime directory, session bus or Wayland socket.
     # Only the Relay-owned fixture reads the one-use code, from an anonymous pipe.
     with tempfile.TemporaryDirectory() as home:
         env = dict(PATH=TOOLS, HOME=home, XDG_RUNTIME_DIR=home, TMPDIR=home,
                    DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent", LANG="C.UTF-8")
+        flags = []
+        driver_mode = "hold-ask" if mode in REJECT_BINDING else mode
+        if enrollment:
+            dest = enrollment.binding
+            flags.append("--fixture-start=" + ",".join((
+                enrollment.adapter_id, dest.target_id, dest.pairing_id, dest.origin)))
         proc = await asyncio.create_subprocess_exec(
             "xvfb-run", "-a", "-s", "-screen 0 1280x1024x24 -nolisten tcp",
             "electron", "--ozone-platform=x11", "--disable-gpu", "--password-store=basic",
-            "--user-data-dir=" + home + "/profile", str(driver), f"{pi}-{mode}" if pi else mode,
+            "--user-data-dir=" + home + "/profile", *flags, str(driver),
+            f"{pi}-{driver_mode}" if pi else driver_mode,
             cwd=home, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=256)
-        stages = ["enrolled", "ask-ready"]
+        stages = ["enrolled"]
+        if enrollment:
+            stages.append("start-ready")
+            if mode not in ("deny-start", "logout-start"):
+                stages.append("started")
+        if mode not in START_ONLY:
+            stages.append("ask-ready")
         if mode in ("approve", "deny-show", "logout-show", "hold-show"):
             if pi:
                 stages.append("proposing")
@@ -387,6 +402,8 @@ async def private_owner(driver, code, mode, pi):
                     if actual != (stage + "\n").encode():
                         mark("expected " + stage + ("; cancelled" if actual == b"cancelled\n" else "; not confirmed"))
                         raise RuntimeError("Unexpected owner stage")
+                    if enrollment and stage == "started":
+                        enrollment.confirmed = True
                     mark("private owner: " + stage)
                     if stage == expected:
                         return
@@ -398,6 +415,7 @@ async def private_owner(driver, code, mode, pi):
             await until("enrolled")
             yield until
             assert not stages and await asyncio.wait_for(proc.wait(), 8) == 0
+            assert not await asyncio.wait_for(proc.stdout.read(1), 2)
         finally:
             if proc.returncode is None:
                 try:
@@ -407,7 +425,76 @@ async def private_owner(driver, code, mode, pi):
                 await proc.wait()
 
 
-async def tour(tv, relay, driver, mode, preview_dir, pi, worker):
+class TrialStart:
+    """One disposable browser, enrollment, local binding and exact channel."""
+    def __init__(self, adapter_id, binding, channel):
+        self.adapter_id = adapter_id
+        self.binding = binding
+        self.channel = channel
+        self.confirmed = False
+        self.spent = False
+
+    def claim(self, adapter_id, binding, channel):
+        if not self.confirmed or self.spent:
+            return None
+        self.spent = True
+        if (adapter_id != self.adapter_id or binding is not self.binding or channel is not self.channel
+                or channel.current(binding.target_id, binding.pairing_id, binding.origin) is not True):
+            return None
+        return handoff.Start(binding)
+
+
+async def private_start(tv, core, relay, owner, mode, enrollment):
+    def unissued():
+        assert not core.actions and not core.films and not core.assistant.key
+        assert not (tv.root / "attempts").exists()
+        assert not core.publications and not core.selected and not core.overlays.current
+
+    unissued()
+    await owner("start-ready")
+    unissued()
+    channel = enrollment.channel
+    assert enrollment.claim(enrollment.adapter_id, enrollment.binding, channel) is None
+    if mode in ("deny-start", "logout-start"):
+        await owner("cancelled" if mode == "deny-start" else "logged-out")
+        await asyncio.wait_for(channel.wait_closed(), 3)
+        assert not enrollment.confirmed and not enrollment.spent
+        unissued()
+        return None
+
+    await owner("started")
+    assert enrollment.confirmed and not enrollment.spent
+    unissued()
+    adapter = enrollment.adapter_id
+    binding = enrollment.binding
+    if mode == "lost-channel":
+        channel.close()
+    if mode == "wrong-channel":
+        # Same public IDs on an entirely different socket are insufficient.
+        left, right = socket.socketpair()
+        with left, right:
+            other = relay.Channel(left, binding.target_id, binding.pairing_id, binding.origin)
+            try:
+                assert other.current(binding.target_id, binding.pairing_id, binding.origin)
+                start = enrollment.claim(adapter, binding, other)
+            finally:
+                other.close()
+    else:
+        candidate = "0" * 32 if mode == "wrong-adapter" else adapter
+        start = enrollment.claim(candidate, binding, channel)
+    # A duplicate confirmation cannot create a second Start or repair a mismatch.
+    assert enrollment.claim(adapter, binding, channel) is None
+    if mode in REJECT_BINDING:
+        assert start is None
+        channel.close()
+        await owner("cancelled")
+        unissued()
+    else:
+        assert start is not None
+    return start
+
+
+async def tour(tv, relay, driver, mode, preview_dir, pi, worker, visible_start):
     tv.pi = pi
     tv.mood = 2 if pi == "pi2" else 1
     tv.mood_box = f"{98 + 432 * tv.mood},664 427x248"
@@ -421,19 +508,40 @@ async def tour(tv, relay, driver, mode, preview_dir, pi, worker):
                     "stop": "hold-show"}.get(mode, mode)
         origin = core.pairing.origin
         options = {"pi": True} if pi else {}
+        binding = stand_in(tv.root, origin, relay.TARGET, relay.PAIR)
+        if visible_start:
+            adapter_id = secrets.token_hex(16)
+            assert adapter_id not in (relay.TARGET, relay.PAIR, "0" * 32)
+            options["start"] = adapter_id
         with patch.dict(os.environ, worker), relay.browser_launcher(origin=origin, **options) as (adapter, code):
-            async with private_owner(driver, code, scenario, pi) as owner:
-                channel = relay.Channel(adapter, relay.TARGET, relay.PAIR, origin)
-                await walk(tv, core, channel, owner, mode, relay.TARGET, relay.PAIR)
+            channel = relay.Channel(adapter, relay.TARGET, relay.PAIR, origin)
+            enrollment = TrialStart(adapter_id, binding, channel) if visible_start else None
+            try:
+                async with private_owner(driver, code, scenario, pi, enrollment) as owner:
+                    if enrollment:
+                        start = await private_start(tv, core, relay, owner, mode, enrollment)
+                        if start is None:
+                            await offline(tv)
+                            assert not core.actions and not (tv.root / "attempts").exists()
+                            mark(mode + " → zero issuance, offline picks available")
+                            return
+                    else:
+                        start = handoff.Start(binding)
+                    await walk(tv, core, channel, owner, mode, start)
+            finally:
+                channel.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("relay", type=Path, help="trusted checkout with freshly built synthetic fixture")
-    parser.add_argument("--mode", choices=(*MODES, "all"), default="approve")
+    parser.add_argument("--mode", choices=(*MODES, *START_ONLY, "all"), default="approve")
+    parser.add_argument("--start", action="store_true", help="require the disposable private Start UI")
     parser.add_argument("--proposal", choices=("pi1", "pi2"), help="offline Pi sandbox and fake provider")
     parser.add_argument("--preview-dir", type=Path, help="new directory for four synthetic TV frames only")
     args = parser.parse_args()
+    if args.mode in START_ONLY and not args.start:
+        parser.error("This scenario requires --start")
     parent = os.getenv("VISUS_TEST_PARENT_NET")
     if (not __debug__ or not parent or parent == os.readlink("/proc/self/ns/net")
             or socket.if_nameindex() != [(1, "lo")] or not os.getuid()):
@@ -454,9 +562,11 @@ def main():
                 sys.exit("Requires trusted offline Pi and sandbox paths")
             worker[key] = os.environ[key]
         mark(args.proposal + " · synthetic provider only")
-    for mode in MODES if args.mode == "all" else (args.mode,):
+    modes = MODES + START_ONLY if args.start else MODES
+    for mode in modes if args.mode == "all" else (args.mode,):
         mark(mode)
-        run(lambda tv: tour(tv, relay, driver, mode, args.preview_dir, args.proposal, worker), replies=None)
+        run(lambda tv: tour(tv, relay, driver, mode, args.preview_dir, args.proposal, worker, args.start),
+            replies=None)
 
 
 if __name__ == "__main__":

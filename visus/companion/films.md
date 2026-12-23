@@ -270,3 +270,32 @@ proposal and audience stages, compares the ordered release with Core
 and checks the visible plain-text labels and both explanations in a
 temporary, instrumented copy of the dashboard. Each explanation requires
 its own OK. Denying Show must leave the TV without a row or receipt.
+
+### Optional private Start walkthrough
+
+This requires a **Start-capable** Relay fixture and matching owner driver.
+Use a reviewed test checkout and its corresponding debug binary. The
+default tour does not require this extension.
+
+```sh
+bash tests/visus-film-tour.sh "$relay" --start --mode all
+bash tests/visus-film-tour.sh "$relay" --start --proposal pi1
+bash tests/visus-film-tour.sh "$relay" --start --proposal pi2
+bash tests/visus-film-tour.sh "$relay" --start --proposal pi2 --mode deny-show
+```
+
+In the private browser, **Enroll once** identifies the disposable destination.
+It does not issue a ticket. **Start once** is a separate decision for that
+adapter, TV and pairing. The automated test observes the browser's confirmed
+Start, then checks the exact local binding and live channel before requesting
+one ticket through the stand-in. Only then can the TV request a mood.
+**Ask once** permits the fictional proposal, and **Show once** releases the
+reviewed pair. Neither enrollment nor Start replaces either review.
+
+With `--start`, `--mode all` adds five zero-issuance cases to the normal
+eleven: deny Start, log out before Start, substitute the adapter ID,
+substitute a different channel carrying the same public IDs, or lose the
+channel just after confirmation. A second claim cannot restart the attempt.
+Logout during Ask or Show must withdraw the connected offer. The browser
+driver's stage output is test synchronization only, never production
+authorization. No adapter ID or Start message is added to the film wire.
