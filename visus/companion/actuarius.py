@@ -135,27 +135,41 @@ async def _post_cards(origin, tls, grant, cards, can_dispatch):
     return "unknown"
 
 
-def link_headers(link, origin):
-    # Never use the supplied ticket to choose the destination or TLS trust.
-    address = ipaddress.IPv4Address(origin.removeprefix("https://").split(":")[0])
+def private_address(host):
+    address = ipaddress.IPv4Address(host)
     networks = ("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12", "100.64.0.0/10")
     if str(address) != "127.0.0.1" and not any(address in ipaddress.ip_network(net) for net in networks):
         raise ValueError("Expected a private Visus address")
+
+
+def link_headers(link, origin):
+    # Never use the supplied ticket to choose the destination or TLS trust.
+    private_address(origin.removeprefix("https://").split(":")[0])
     if (not isinstance(link, dict) or set(link) != {"link", "origin", "expiresIn"}
-            or link["origin"] != origin or link["expiresIn"] != 90
+            or link["origin"] != origin or type(link["expiresIn"]) is not int or link["expiresIn"] != 90
             or not isinstance(link["link"], str) or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", link["link"])):
         raise ValueError("Invalid Visus link or destination")
     return {"Authorization": "Bearer " + link["link"]}
 
 
-async def private_link(pipe, origin, certificate):
-    """Consume one owner-supplied link; never derive trust from the pipe."""
-    if not stat.S_ISFIFO(os.fstat(pipe.fileno()).st_mode):
-        raise ValueError("A private pipe is required")
+def tv_trust(origin, certificate):
+    """Use only the independently configured TV certificate or dedicated root."""
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_verify_locations(cafile=certificate)
     tls.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     check_target(origin, tls)
+    return tls
+
+
+async def private_link(pipe, origin, certificate):
+    """Consume one owner-supplied link; never derive trust from the pipe."""
+    tls = tv_trust(origin, certificate)
+    return await read_ticket(pipe, origin), tls
+
+
+async def read_ticket(pipe, origin):
+    if not stat.S_ISFIFO(os.fstat(pipe.fileno()).st_mode):
+        raise ValueError("A private pipe is required")
     reader = asyncio.StreamReader(limit=1024)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), pipe)
@@ -171,7 +185,7 @@ async def private_link(pipe, origin, certificate):
         link_headers(link, origin)
     except (ValueError, RecursionError):
         raise ValueError("Invalid Visus link") from None
-    return link, tls
+    return link
 
 
 async def refuse_redirect(*_):

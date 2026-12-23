@@ -125,6 +125,55 @@ or account data in the prompt. The model must never see tickets or audience
 labels. Only private review of the exact cards and audience may release
 them. The synthetic browser driver and debug binary are not substitutes.
 
+### Restricted ticket handoff (off by default)
+
+Nothing installs a key, changes sshd, enables a listener or starts a process
+automatically. [The owner library](handoff.py) requires a trusted local
+caller, not a TV, model or CLI argument, to supply one immutable `Binding`
+from an enrollment. It contains the target and pairing IDs, canonical private
+IPv4 HTTPS origin with port, independently verified TV certificate, dedicated
+SSH known-hosts and identity paths and trusted absolute SSH executable.
+Use protected, stable paths on the private computer, outside the checkout
+and store for trust and credentials. Use the same IP for SSH and HTTPS.
+No automatic host learning, inherited config, agent, forwarding, multiplexing
+or retry. The TLS context trusts only the configured TV leaf or dedicated root.
+
+After private enrollment and one explicit **Start**, construct one
+`handoff.Start(binding)` and await its `run(channel, now_ms=trusted_clock)`.
+Never recreate it on failure, reconnect or refresh. The existing channel
+must already authenticate this binding, invalidate it on owner loss, and be
+closed by the caller on exit. The adapter checks it before requesting a ticket
+and again before WSS. Relay and the provider never receive the ticket.
+The default walkthrough models Start after enrollment with a disposable
+stand-in for SSH, not a human decision or proof of host configuration.
+
+**Separate provisioning and review required before any real use:**
+
+- Pin the TV SSH host key independently of the TV HTTPS certificate. Bind
+  one dedicated public key to the TV session user and an immutable forced
+  command invoking an absolute Python with `-IB` and [issue_link.py](issue_link.py),
+  no arguments. The only accepted original command is `visus-film-link`.
+  The helper uses the session UID's runtime directory and a fixed installed
+  client. Its stdout must be a private pipe; verify this before enabling it.
+  An sshd using socket pairs instead needs a reviewed pipe wrapper, not
+  removal of the output guard. Never use a terminal, file or recording proxy.
+- Enforce key restrictions at the server: no shell or subsystem, PTY, agent,
+  X11, TCP or Unix socket forwarding, tunnels, user rc, client environment
+  overrides or user-controlled startup scripts. A forced command alone cannot
+  prevent forwarding-only connections. Verify the effective server policy
+  separately; do not grant an unrestricted login or forward Core.
+- The new privilege is repeatable issuance when idle, not general remote
+  control. Core checks local `assistant.link` with `{"ifIdle":true}` atomically:
+  no replacement of a live ticket, invitation or connected session. A ticket
+  holder is trusted to enforce private review. It can receive a mood and
+  request a display grant; the TV cannot attest that review happened.
+- Revoke issuer access, terminate existing issuance connections, and run
+  **TV-local** `visusctl assistant.cancel` to revoke outstanding authority.
+  Removing a key alone cannot recall a ticket. If handoff fails after issue,
+  discard the response and let the slot expire (at most 90 seconds) or
+  cancel locally. Never send a global cancel from a failed start: it could
+  invalidate another owner's request. Revocation cannot retract sent data.
+
 ### Transport regression
 
 From the repository root with Python 3.11+, aiohttp and OpenSSL:

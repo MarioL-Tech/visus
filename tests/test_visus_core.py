@@ -580,6 +580,152 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(data["url"].encode() in output + error)
             self.assertTrue(handle.await_args.args == ("app.server", data, True))
 
+    async def test_handoff_forced_command(self):
+        import issue_link
+
+        with (patch.object(sys, "argv", ["issue_link"]) as argv,
+              patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": "visus-film-link"}, clear=True),
+              patch("issue_link.subprocess.run") as run, patch("issue_link.os.write") as write,
+              patch("issue_link.os.fstat", return_value=Mock(st_mode=0o010600)) as fd):
+            for command in ("", "sh", "visus-film-link ", "visus-film-link; echo", "assistant.cancel",
+                            "visus-film-link\n", "visus-film-link --forward"):
+                with patch.dict(os.environ, SSH_ORIGINAL_COMMAND=command):
+                    self.assertNotEqual(issue_link.issue(), 0)
+            for name in ("SSH_TTY", "SSH_AUTH_SOCK", "DISPLAY"):
+                with patch.dict(os.environ, {name: "fixture"}):
+                    self.assertNotEqual(issue_link.issue(), 0)
+            argv.append("anything")
+            self.assertNotEqual(issue_link.issue(), 0)
+            argv.pop()
+            fd.return_value.st_mode = 0o100600
+            self.assertNotEqual(issue_link.issue(), 0)
+            run.assert_not_called()
+            write.assert_not_called()
+            fd.return_value.st_mode = 0o010600
+            for status, raw in ((1, b"failure\n"), (0, b"two\nlines\n"), (0, b"x" * 1024 + b"\n")):
+                run.return_value = Mock(returncode=status, stdout=raw)
+                self.assertNotEqual(issue_link.issue(), 0)
+            write.assert_not_called()
+
+    async def test_handoff_exclusive(self):
+        from visus_handoff import stand_in
+        import handoff
+
+        (self.root / "visus").mkdir()
+        await web.UnixSite(await self.runner(True), str(self.root / "visus/core.sock")).start()
+        async with await self.tls_client() as client:
+            binding = stand_in(self.root, self.pair.origin, "1" * 32, "2" * 32)
+            for value in (False, 1, None):
+                with self.assertRaises(ValueError):
+                    await self.core.handle("assistant.link", {"ifIdle": value}, True)
+            with self.assertRaises(web.HTTPForbidden):
+                await self.core.handle("assistant.link", {"ifIdle": True}, False)
+            for action in ("assistant.invite", "assistant.link"):
+                await self.core.handle(action, {}, True)
+                before = vars(self.core.assistant).copy()
+                with self.assertRaises(ValueError):
+                    await handoff._ticket(binding)
+                self.assertTrue(before == vars(self.core.assistant))
+                self.core.assistant.deadline = 0
+            results = await asyncio.gather(handoff._ticket(binding), handoff._ticket(binding), return_exceptions=True)
+            self.assertEqual(sum(isinstance(item, ValueError) for item in results), 1)
+            (ticket, _), = [item for item in results if isinstance(item, tuple)]
+            path = "/api/v1/assistant/link"
+            headers = {"Authorization": "Bearer " + ticket["link"]}
+            async with client.ws_connect(path, headers=headers) as broker:
+                session = self.core.films
+                with self.assertRaises(ValueError):
+                    await handoff._ticket(binding)
+                self.assertIs(self.core.films, session)
+                await self.core.handle("assistant.ask", {"id": session.id, "mood": 1}, True)
+                await broker.receive_json(timeout=2)
+                await broker.send_str("invite")
+                grant = await broker.receive_json(timeout=2)
+                await self.core.handle("assistant.cancel", {}, True)
+                self.assertEqual((await broker.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
+                response = await client.post("/api/v1/assistant/picks",
+                    headers={"Authorization": "Bearer " + grant["token"]},
+                    json={"cards": [{"title": "Snow Moon", "reason": "A gentle mystery."}]})
+                self.assertEqual(response.status, 401)
+            for end in ("cancel", "expiry"):
+                link, _ = await handoff._ticket(binding)
+                if end == "cancel":
+                    await self.core.handle("assistant.cancel", {}, True)
+                else:
+                    self.core.assistant.deadline = 0
+                response = await client.get(path, headers={"Authorization": "Bearer " + link["link"]})
+                self.assertEqual(response.status, 401)
+            self.assertIsNone(self.core.overlays.current)
+
+    async def test_handoff_loss(self):
+        from dataclasses import replace
+        from visus_handoff import stand_in
+        import handoff
+
+        (self.root / "visus").mkdir()
+        await web.UnixSite(await self.runner(True), str(self.root / "visus/core.sock")).start()
+        async with await self.tls_client():
+            attempts = self.root / "attempts"
+            lost = asyncio.Event()
+            binding = stand_in(self.root, self.pair.origin, "1" * 32, "2" * 32)
+            channel = Mock()
+            channel.current.side_effect = lambda *ids: not lost.is_set() and ids == (
+                binding.target_id, binding.pairing_id, binding.origin)
+            channel.wait_closed = lost.wait
+            channel.exchange = AsyncMock()
+            channel.send = AsyncMock()
+
+            async def begin(start):
+                return await start.run(channel, now_ms=lambda: 0)
+
+            foreign = replace(binding, target_id="3" * 32)
+            self.assertEqual(await begin(handoff.Start(foreign)), "withdrawn")
+            with self.assertRaises(FileNotFoundError):
+                await begin(handoff.Start(replace(binding, certificate=str(self.root / "missing"))))
+            for host in ("https://example.invalid:22", "https://203.0.113.1:22",
+                         "https://127.0.0.1:22/extra", "https://user@127.0.0.1:22"):
+                with self.assertRaises(ValueError):
+                    replace(binding, origin=host).command()
+            for field in ("known_hosts", "identity", "ssh"):
+                with self.assertRaises(ValueError):
+                    replace(binding, **{field: "/tmp/example -R"}).command()
+            self.assertFalse(attempts.exists())
+            for outcome in ("host-denied", "stall", "lost"):
+                binding = stand_in(self.root, self.pair.origin, "1" * 32, "2" * 32, outcome=outcome)
+                start = handoff.Start(binding)
+                if outcome == "stall":
+                    task = asyncio.create_task(begin(start))
+                    async with asyncio.timeout(3):
+                        while not attempts.exists():
+                            await asyncio.sleep(.01)
+                    lost.set()
+                    self.assertEqual(await asyncio.wait_for(task, 2), "withdrawn")
+                    lost.clear()
+                else:
+                    with self.assertRaises(ValueError if outcome == "host-denied" else ConnectionError):
+                        await begin(start)
+                with self.assertRaises(RuntimeError):
+                    await begin(start)
+                self.assertEqual(attempts.read_text(), "start\n")
+                attempts.unlink()
+                self.assertIsNone(self.core.films)
+                self.assertEqual(bool(self.core.assistant.key), outcome == "lost")
+            # Ambiguous transport loss: no global cleanup that could cancel
+            # someone else's ticket. Only local revocation or expiry frees it.
+            await self.core.handle("assistant.cancel", {}, True)
+            self.assertFalse(self.core.assistant.key)
+            # A matching transport pin cannot substitute for TV TLS trust.
+            binding = stand_in(self.root, self.pair.origin, "1" * 32, "2" * 32)
+            self.allow_failed_handshake()
+            with patch.object(actuarius, "tv_trust", return_value=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)):
+                with self.assertRaises(ConnectionError):
+                    await begin(handoff.Start(binding))
+            self.assertIsNone(self.core.films)
+            self.assertEqual(attempts.read_text(), "start\n")
+            await self.core.handle("assistant.cancel", {}, True)
+            channel.exchange.assert_not_awaited()
+            channel.send.assert_not_awaited()
+
     async def test_private_film_pipe(self):
         runtime = self.root / "visus"
         runtime.mkdir()
@@ -651,6 +797,23 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                         proc.kill()
                         await proc.wait()
 
+    def allow_failed_handshake(self):
+        # A refused TV certificate also resets the test server transport.
+        loop = asyncio.get_running_loop()
+        previous = loop.get_exception_handler()
+
+        def handshake_error(loop, context):
+            if (context.get("message") == "Error on transport creation for incoming connection"
+                    and isinstance(context.get("exception"), ConnectionResetError)):
+                return
+            if previous:
+                previous(loop, context)
+            else:
+                loop.default_exception_handler(context)
+
+        loop.set_exception_handler(handshake_error)
+        self.addCleanup(loop.set_exception_handler, previous)
+
     async def test_film_link_trust(self):
         async with await self.tls_client():
             cert = self.root / "cert"
@@ -673,22 +836,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await attempt(self.pair.origin, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
                               {**link, "link": "invalid"})
-            # The expected failed TLS negotiation also resets the server
-            # transport. Suppress only that asyncio debug diagnostic.
-            loop = asyncio.get_running_loop()
-            previous = loop.get_exception_handler()
-
-            def handshake_error(loop, context):
-                if (context.get("message") == "Error on transport creation for incoming connection"
-                        and isinstance(context.get("exception"), ConnectionResetError)):
-                    return
-                if previous:
-                    previous(loop, context)
-                else:
-                    loop.default_exception_handler(context)
-
-            loop.set_exception_handler(handshake_error)
-            self.addCleanup(loop.set_exception_handler, previous)
+            self.allow_failed_handshake()
             with self.assertRaises(ConnectionError):
                 await attempt(self.pair.origin, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
             self.assertTrue(self.core.assistant.key)

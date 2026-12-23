@@ -27,8 +27,10 @@ def frame(raw, base, expected, extra):
     return data
 
 
-async def run_once(channel, *, link, origin, tls, target_id, pairing_id, now_ms):
-    """Synthetic channel only. See films.md for the required transport guarantees."""
+async def run_once(channel, *, origin, target_id, pairing_id, now_ms, link=None, tls=None, acquire=None):
+    """See films.md for transport guarantees. Only a synthetic channel exists today."""
+    if acquire is not None and (link is not None or tls is not None):
+        raise ValueError("Choose only one ticket source")
     if not identifier(target_id) or not identifier(pairing_id) or target_id == pairing_id:
         raise ValueError("Invalid TV binding")
     base = dict(v="atrium.films.draft1", request_id="films-" + secrets.token_hex(16),
@@ -146,8 +148,14 @@ async def run_once(channel, *, link, origin, tls, target_id, pairing_id, now_ms)
                 await finish("film.cancel")
 
     async def connect():
+        nonlocal link, tls
         if not active():
             return "withdrawn"
+        if acquire is not None:
+            # Keep the existing channel loss watcher active during handoff.
+            link, tls = await acquire()
+            if not active():
+                return "withdrawn"
         return await actuarius._broker(None, link, origin, tls, request)
 
     closed = asyncio.create_task(channel.wait_closed())

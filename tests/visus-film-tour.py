@@ -22,8 +22,8 @@ VISUS = DASHBOARD.parent
 sys.path[:0] = [str(VISUS / "core"), str(VISUS / "companion")]
 from server import Core
 from transport import application
-import actuarius
-import films
+import handoff
+from visus_handoff import stand_in
 
 
 def mark(stage):
@@ -187,35 +187,12 @@ async def details(tv, core, trace):
     mark("explicit second-card OK → details only; Back restored selection then dismissed")
 
 
-async def connect_tv(tv, origin):
-    # Exercise the actual owner-local client. The private host receives
-    # only a single ticket, never a forwarded Core control socket.
-    read, write = os.pipe()
-    with os.fdopen(read, "rb") as pipe:
-        with os.fdopen(write, "wb") as output:
-            sender = await asyncio.create_subprocess_exec(
-                str(tv.root / "visusctl"), "assistant.link", stdout=output,
-                stderr=asyncio.subprocess.DEVNULL, env=tv.env)
-        try:
-            async with asyncio.timeout(5):
-                link, tls = await actuarius.private_link(pipe, origin, tv.root / "cert")
-                if await sender.wait():
-                    raise RuntimeError("Link not issued")
-                return link, tls
-        finally:
-            if sender.returncode is None:
-                sender.kill()
-                await sender.wait()
-
-
 async def walk(tv, core, channel, owner, mode, target, pairing):
     devices = (await core.pairing.local("status"))["devices"]
     assert len(devices) == 1
     trace = Trace(channel, devices[0]["id"])
-    link, tls = await connect_tv(tv, core.pairing.origin)
-    task = asyncio.create_task(films.run_once(
-        trace, link=link, origin=core.pairing.origin, tls=tls, target_id=target,
-        pairing_id=pairing, now_ms=lambda: time.time_ns() // 1000000))
+    start = handoff.Start(stand_in(tv.root, core.pairing.origin, target, pairing))
+    task = asyncio.create_task(start.run(trace, now_ms=lambda: time.time_ns() // 1000000))
     try:
         await tv.wait_for(lambda: core.films and core.films.id)
         assert core.actions == ["assistant.link"]
@@ -282,6 +259,7 @@ PanelWindow {
             await offline(tv)
         assert core.actions.count("assistant.ask") == 1
         assert core.actions.count("assistant.link") == 1
+        assert (tv.root / "attempts").read_text() == "start\n"
         assert set(core.actions[1:]) <= {"assistant.ask", "assistant.withdraw", "overlay.event", "overlay.dismiss"}
         assert not core.media.active and not (tv.root / "calls").read_bytes()
         mark("no playback or replay")

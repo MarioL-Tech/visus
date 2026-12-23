@@ -371,7 +371,12 @@ class Core:
                 raise ValueError()
             return {}
         if local and name in ("assistant.invite", "assistant.link", "assistant.cancel"):
-            if data:
+            # A restricted issuer must never supersede an owner's existing
+            # ticket or presentation. Check and issue without yielding.
+            if name == "assistant.link" and set(data) == {"ifIdle"} and data["ifIdle"] is True:
+                if self.assistant.deadline > asyncio.get_running_loop().time():
+                    raise web.HTTPConflict()
+            elif data:
                 raise ValueError("No parameters expected")
             if name == "assistant.cancel":
                 if self.films:
