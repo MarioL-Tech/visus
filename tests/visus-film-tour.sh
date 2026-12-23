@@ -18,6 +18,19 @@ trap 'rm -rf "$home"' EXIT
 env -i PATH="$PATH" HOME="$home" LANG=C.UTF-8 VISUS_TEST_PARENT_NET="$(readlink /proc/self/ns/net)" \
   unshare --map-current-user --net --keep-caps bash -ec '
     ip link set lo up
-    exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
-      python3 -B tests/visus-film-tour.py "$@"
+    exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all "$@"
+  ' -- bash -ec '
+    relay=$1
+    for arg in "$@"; do
+      if [[ "$arg" == --proposal || "$arg" == --proposal=* ]]; then
+        cd "$relay"
+        source worker/discover.sh
+        discover_sandbox
+        discover_pi
+        export ATRIUM_BWRAP="$(command -v "${ATRIUM_BWRAP:-bwrap}")"
+        cd - >/dev/null
+        break
+      fi
+    done
+    exec python3 -B tests/visus-film-tour.py "$@"
   ' -- "$relay" "$@"

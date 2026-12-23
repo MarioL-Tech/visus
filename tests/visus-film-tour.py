@@ -52,6 +52,62 @@ class TourCore(Core):
         self.publications += 1
 
 
+PI_CARDS = {
+    "pi1": [("Evening Ferry", "A gentle trip between tiny island gardens."),
+            ("Café by the Lake", "A baker and a painter share a summer studio.")],
+    "pi2": [("Clock Nine", "A missing hour unites three unlikely detectives."),
+            ("Platform Zero", "A stationmaster follows a trail of unsigned letters.")],
+}
+
+
+def observed_shell(tv):
+    # Copy only the dashboard manifest. Observe visible Qt text, not just
+    # Core's publication; no provider data or owner display enters this test.
+    folder = tv.root / "dashboard"
+    for line in (VISUS / "session.nix").read_text().splitlines():
+        if line.strip().startswith("./dashboard/"):
+            name = line.strip().removeprefix("./dashboard/")
+            dest = folder / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((DASHBOARD / name).read_bytes())
+    shell = folder / "shell.qml"
+    observer = """
+    Timer {
+        interval: 60; repeat: true; running: overlays.picking
+        property int reported: -2
+        onTriggered: {
+            const labels = []
+            function visit(item) {
+                if (!item.visible || !item.opacity) return
+                if (item.textFormat === Text.PlainText && item.text && !item.truncated
+                        && item.contentWidth > 0 && item.contentHeight > 0
+                        && item.contentWidth <= item.width + 1 && item.contentHeight <= item.height + 1)
+                    labels.push({text: item.text, x: item.mapToItem(overlays.contentItem, 0, 0).x})
+                for (const child of item.children) visit(child)
+            }
+            visit(overlays.contentItem)
+            const cards = overlays.current.components
+            if (cards.length !== 2) return
+            const left = labels.find(l => l.text === cards[0].text)
+            const right = labels.find(l => l.text === cards[1].text)
+            if (!left || !right || left.x >= right.x) return
+            const i = cards.findIndex(c => labels.some(l => l.text === c.reason))
+            if (i >= 0 && labels.filter(l => l.text === cards[i].text).length !== 2) return
+            if (reported !== i) {
+                reported = i
+                console.log("fixture-label-match", i)
+            }
+        }
+    }
+"""
+    shell.write_text(shell.read_text().replace("ShellRoot {", "ShellRoot {" + observer, 1))
+    return shell
+
+
+async def rendered(tv, index):
+    await tv.wait_for(lambda: f"fixture-label-match {index}" in (tv.root / "log").read_text())
+
+
 @asynccontextmanager
 async def television(tv):
     runtime = tv.root / "visus"
@@ -77,7 +133,8 @@ async def television(tv):
             core.pairing.issue()
             core.pairing.redeem(core.pairing.code)
             tv.start("wtype", "-s", "180000")
-            tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
+            shell = observed_shell(tv) if tv.pi else DASHBOARD / "shell.qml"
+            tv.start("qs", "--path", str(shell))
             await tv.wait_for(lambda: bool(core.subscribers))
             core.emit("preferences", preferences=dict(homeLayout="dock", animations=False,
                                                        wallpaper="solid", saver=0, timeout=0))
@@ -90,9 +147,11 @@ async def television(tv):
 
 class Trace:
     """Observe the adapter's existing exchange, never another owner review."""
-    def __init__(self, channel, label):
+    def __init__(self, channel, label, mood):
         self.channel = channel
         self.label = label
+        self.mood = mood
+        self.asked = asyncio.Event()
         self.requests = 0
         self.audiences = 0
         self.cards = None
@@ -105,11 +164,14 @@ class Trace:
         frame = json.loads(raw)
         if frame["type"] == "film.request":
             self.requests += 1
-            assert self.requests == 1 and frame["mood"] == 1
+            assert self.requests == 1 and frame["mood"] == self.mood
         else:
             assert frame["type"] == "film.audience" and frame["browsers"] == [self.label]
             self.audiences += 1
             assert self.audiences == 1
+            # The real adapter can answer faster than the browser paints
+            # the audience stage. Observe that stage before forwarding.
+            await self.asked.wait()
         reply = await self.channel.exchange(raw)
         data = json.loads(reply)
         if data["type"] == "film.release":
@@ -140,9 +202,9 @@ def preview(tv, name):
 async def enter(tv, core):
     await tv.keys("Down", "Down", "Right", "Right", "Return")
     await tv.wait_for(lambda: pixels(tv, "98,664 427x248") > 900)
-    await tv.keys("Right")
-    await tv.wait_for(lambda: pixels(tv, "530,664 427x248") > 900)
-    mark("Ask AI → Unwind")
+    await tv.keys(*(["Right"] * tv.mood))
+    await tv.wait_for(lambda: pixels(tv, tv.mood_box) > 900)
+    mark("Ask AI → Keep me guessing" if tv.mood == 2 else "Ask AI → Unwind")
     preview(tv, "01-offline")
     await offline(tv)
     assert not core.actions
@@ -153,7 +215,7 @@ async def offline(tv):
     await tv.keys("Return")
     await tv.wait_for(lambda: pixels(tv, "210,255 360x500") > 4000)
     await tv.keys("Escape")
-    await tv.wait_for(lambda: pixels(tv, "530,664 427x248") > 900)
+    await tv.wait_for(lambda: pixels(tv, tv.mood_box) > 900)
 
 
 async def details(tv, core, trace):
@@ -173,12 +235,27 @@ async def details(tv, core, trace):
     assert not core.selected and not detail()
     preview(tv, "03-choices")
     mark("two approved titles and reasons matched; first card focused")
+    expected = []
+    if tv.pi:
+        assert [(c["title"], c["reason"]) for c in trace.cards] == PI_CARDS[tv.pi]
+        await rendered(tv, -1)
+        await tv.keys("Return")
+        await tv.wait_for(detail)
+        await rendered(tv, 0)
+        expected.append("pick0")
+        await tv.wait_for(lambda: core.selected == expected)
+        await tv.keys("Escape")
+        await tv.wait_for(lambda: card(0) and not detail())
     await tv.keys("Right")
     await tv.wait_for(lambda: card(1))
-    assert not core.selected and not detail()
+    assert core.selected == expected and not detail()
     await tv.keys("Return")
     await tv.wait_for(detail)
-    await tv.wait_for(lambda: core.selected == ["pick1"])
+    expected.append("pick1")
+    await tv.wait_for(lambda: core.selected == expected)
+    if tv.pi:
+        await rendered(tv, 1)
+        mark("ordered TV labels and both explanations matched private fixture")
     preview(tv, "04-details")
     await tv.keys("Escape")
     await tv.wait_for(lambda: card(1) and not detail())
@@ -190,7 +267,7 @@ async def details(tv, core, trace):
 async def walk(tv, core, channel, owner, mode, target, pairing):
     devices = (await core.pairing.local("status"))["devices"]
     assert len(devices) == 1
-    trace = Trace(channel, devices[0]["id"])
+    trace = Trace(channel, devices[0]["id"], tv.mood)
     start = handoff.Start(stand_in(tv.root, core.pairing.origin, target, pairing))
     task = asyncio.create_task(start.run(trace, now_ms=lambda: time.time_ns() // 1000000))
     try:
@@ -204,6 +281,9 @@ async def walk(tv, core, channel, owner, mode, target, pairing):
         await tv.keys("Return")
         await owner("ask-ready")
         mark("Ask Actuarius → one mood request")
+        if mode in ("approve", "deny-show", "logout-show", "audience", "stop"):
+            await owner("asked")
+            trace.asked.set()
         if mode in ("back", "home", "focus", "window", "audience", "stop"):
             # The waiting pill extends beyond the idle Ask button.
             await tv.wait_for(lambda: pixels(tv, "500,961 120x40") > 1200)
@@ -234,7 +314,7 @@ PanelWindow {
             await tv.wait_for(lambda: pixels(tv, "940,510 8x8", "180e4a") == 64)
             await tv.wait_for(lambda: core.films is None)
             panel.terminate()
-            await tv.wait_for(lambda: pixels(tv, "530,664 427x248") > 900)
+            await tv.wait_for(lambda: pixels(tv, tv.mood_box) > 900)
         elif mode in ("audience", "stop"):
             await owner("show-ready")
             assert trace.audiences == 1 and not core.publications
@@ -251,6 +331,7 @@ PanelWindow {
         else:
             assert result in ("withdrawn", "declined")
             assert not trace.cards and not trace.receipts and not core.publications
+            assert not core.selected and not core.overlays.current
             await owner("logged-out" if mode.startswith("logout") else "cancelled")
             mark(mode + " → no disclosure")
         if mode == "home":
@@ -275,7 +356,7 @@ TOOLS = os.environ["PATH"]
 
 
 @asynccontextmanager
-async def private_owner(driver, code, mode):
+async def private_owner(driver, code, mode, pi):
     # The browser has no TV runtime directory, session bus or Wayland socket.
     # Only the Relay-owned fixture reads the one-use code, from an anonymous pipe.
     with tempfile.TemporaryDirectory() as home:
@@ -284,11 +365,13 @@ async def private_owner(driver, code, mode):
         proc = await asyncio.create_subprocess_exec(
             "xvfb-run", "-a", "-s", "-screen 0 1280x1024x24 -nolisten tcp",
             "electron", "--ozone-platform=x11", "--disable-gpu", "--password-store=basic",
-            "--user-data-dir=" + home + "/profile", str(driver), mode,
+            "--user-data-dir=" + home + "/profile", str(driver), f"{pi}-{mode}" if pi else mode,
             cwd=home, env=env, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL, start_new_session=True, limit=256)
         stages = ["enrolled", "ask-ready"]
         if mode in ("approve", "deny-show", "logout-show", "hold-show"):
+            if pi:
+                stages.append("proposing")
             stages.extend(["asked", "show-ready"])
         if mode == "approve":
             stages.extend(["shown", "accepted"])
@@ -300,7 +383,9 @@ async def private_owner(driver, code, mode):
             async with asyncio.timeout(25):
                 while stages:
                     stage = stages.pop(0)
-                    if await proc.stdout.readline() != (stage + "\n").encode():
+                    actual = await proc.stdout.readline()
+                    if actual != (stage + "\n").encode():
+                        mark("expected " + stage + ("; cancelled" if actual == b"cancelled\n" else "; not confirmed"))
                         raise RuntimeError("Unexpected owner stage")
                     mark("private owner: " + stage)
                     if stage == expected:
@@ -322,7 +407,10 @@ async def private_owner(driver, code, mode):
                 await proc.wait()
 
 
-async def tour(tv, relay, driver, mode, preview_dir):
+async def tour(tv, relay, driver, mode, preview_dir, pi, worker):
+    tv.pi = pi
+    tv.mood = 2 if pi == "pi2" else 1
+    tv.mood_box = f"{98 + 432 * tv.mood},664 427x248"
     if preview_dir and mode == "approve":
         preview_dir.mkdir(mode=0o700)
         tv.preview = preview_dir
@@ -332,16 +420,18 @@ async def tour(tv, relay, driver, mode, preview_dir):
                     "focus": "hold-ask", "window": "hold-ask", "audience": "hold-show",
                     "stop": "hold-show"}.get(mode, mode)
         origin = core.pairing.origin
-        with relay.browser_launcher(origin=origin) as (adapter, code):
-            async with private_owner(driver, code, scenario) as owner:
+        options = {"pi": True} if pi else {}
+        with patch.dict(os.environ, worker), relay.browser_launcher(origin=origin, **options) as (adapter, code):
+            async with private_owner(driver, code, scenario, pi) as owner:
                 channel = relay.Channel(adapter, relay.TARGET, relay.PAIR, origin)
                 await walk(tv, core, channel, owner, mode, relay.TARGET, relay.PAIR)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("relay", type=Path, help="trusted checkout with freshly built synthetic fixture")
     parser.add_argument("--mode", choices=(*MODES, "all"), default="approve")
+    parser.add_argument("--proposal", choices=("pi1", "pi2"), help="offline Pi sandbox and fake provider")
     parser.add_argument("--preview-dir", type=Path, help="new directory for four synthetic TV frames only")
     args = parser.parse_args()
     parent = os.getenv("VISUS_TEST_PARENT_NET")
@@ -357,9 +447,16 @@ def main():
 
     if not hasattr(relay, "browser_launcher") or not relay.BINARY.is_file():
         sys.exit("Requires browser_launcher and a fresh Relay fixture binary")
+    worker = {}
+    if args.proposal:
+        for key in ("ATRIUM_PI_ROOT", "ATRIUM_BWRAP"):
+            if not os.path.isabs(os.environ.get(key, "")):
+                sys.exit("Requires trusted offline Pi and sandbox paths")
+            worker[key] = os.environ[key]
+        mark(args.proposal + " · synthetic provider only")
     for mode in MODES if args.mode == "all" else (args.mode,):
         mark(mode)
-        run(lambda tv: tour(tv, relay, driver, mode, args.preview_dir), replies=None)
+        run(lambda tv: tour(tv, relay, driver, mode, args.preview_dir, args.proposal, worker), replies=None)
 
 
 if __name__ == "__main__":

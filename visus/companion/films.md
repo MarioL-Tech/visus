@@ -248,3 +248,25 @@ Back, Stop, Home, Quick settings, a competing window and a changed audience.
 Each run gets a fresh session. Interruptions before release must not send
 cards or replay the request. Cancellation cannot recall a turn or disclosure
 already sent. Normal offline picks require none of these test services.
+
+### Optional offline Pi proposals
+
+The default tour still uses the fixed fictional turn. With a trusted
+Relay checkout supporting sandboxed proposals (tested with the fixture
+sources at `43bef249`), opt in separately for either mood:
+
+```sh
+bash tests/visus-film-tour.sh "$relay" --proposal pi1
+bash tests/visus-film-tour.sh "$relay" --proposal pi2
+bash tests/visus-film-tour.sh "$relay" --proposal pi2 --mode deny-show
+```
+
+These modes use Relay's local package discovery for Pi 1.10.0 and
+Bubblewrap inside the isolated launcher. They require the cached Nix
+runtime and a working sandbox. There is no unsandboxed fallback, account
+lookup or real inference. The private browser checks the exact fictional
+pair for Unwind or Keep me guessing. The tour waits for the private
+proposal and audience stages, compares the ordered release with Core
+and checks the visible plain-text labels and both explanations in a
+temporary, instrumented copy of the dashboard. Each explanation requires
+its own OK. Denying Show must leave the TV without a row or receipt.
