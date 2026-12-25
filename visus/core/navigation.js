@@ -27,10 +27,10 @@
     let target;
     function draw() {
         if (!target || target !== document.activeElement || !target.isConnected) {
-            ring.remove();
-            target = null;
+            clear();
             return;
         }
+        if (streaming && target !== watched) watchPoster(target);
         const poster = streaming && target.matches(posterSelector) ? tile(target) : target;
         // The fixed ring is not clipped by the provider's scrollport.
         // Hide it, but keep the selection so OK can reveal it safely.
@@ -50,7 +50,11 @@
             width: rect.width + "px", height: rect.height + "px"
         });
     }
-    function clear() { target = null; ring.remove(); }
+    function clear() {
+        shelfChanges.disconnect();
+        watched = target = null;
+        ring.remove();
+    }
     function available(el) {
         return !el.matches(":disabled,[aria-disabled=true]") &&
             !el.closest("[inert],[aria-hidden=true]") &&
@@ -316,6 +320,59 @@
         return true;
     }
 
+    // The ring is fixed to the screen. Inserting a shelf can move the
+    // focused poster without firing a scroll, resize or focus event.
+    let watched, destination, shelfEntry;
+    function watchPoster(el) {
+        shelfChanges.disconnect();
+        watched = null;
+        if (!el.matches(posterSelector) || el.closest(dialogs)) return;
+        watched = el;
+        destination = el.href;
+        shelfEntry = window.navigation?.currentEntry;
+        // Only watch direct changes along this card's path, not the
+        // whole catalog, previews or our ring on the document element.
+        for (let node = el.parentElement; node && node !== document.documentElement; node = node.parentElement)
+            shelfChanges.observe(node, {childList:true});
+    }
+    const shelfChanges = new MutationObserver(records => {
+        if (!watched || watched !== target) return;
+        const blocked = () => document.fullscreenElement || modalOpen() || playerActive() ||
+            window.visusConsentPending?.() || window.visusLoginActive?.();
+        if (watched === document.activeElement) {
+            // Only reveal a previously visible card displaced by an
+            // insertion above it, not one hidden by a manual scroll.
+            if (ring.isConnected && records.some(r => [...r.addedNodes].some(n =>
+                    n.compareDocumentPosition(watched) & Node.DOCUMENT_POSITION_FOLLOWING)) &&
+                    available(watched) && !hit(watched, bounds(watched)) && !blocked())
+                selectCard(watched, column);
+            draw();
+            return;
+        }
+        // Never take focus from a provider-selected control or a prompt.
+        const old = watched, href = destination;
+        clear();
+        if (document.activeElement !== document.body || shelfEntry !== window.navigation?.currentEntry || blocked()) return;
+        const removed = records.find(r => [...r.removedNodes].some(n => n.contains(old)));
+        if (!removed) return;
+        const added = records.filter(r => r.target === removed.target).flatMap(r => [...r.addedNodes]);
+        const cards = catalogTargets()?.cards.filter(el => added.some(n => n.contains(el)));
+        if (!cards?.length) return;
+        const same = cards.filter(el => el.href === href);
+        if (same.length === 1) {
+            selectCard(same[0]);
+            return;
+        }
+        // A whole new section at the same slot has no matching title.
+        // Keep the column, but don't treat its new link as confirmed.
+        const row = removed.removedNodes[0];
+        if (same.length || removed.removedNodes.length !== 1 || !row.matches?.("section") ||
+                removed.addedNodes.length !== 1 || !removed.addedNodes[0].matches?.("section") ||
+                added.length !== 1) return;
+        const index = [...row.querySelectorAll(posterSelector)].indexOf(old);
+        if (index >= 0 && selectCard(cards[Math.min(index, cards.length - 1)])) destination = null;
+    });
+
     // Use the site's visible navigation. Keep the last poster while
     // exploring a left-hand menu, without activating any of its links.
     function moveShelf({cards, targets}, current, key) {
@@ -458,6 +515,16 @@
         // Leave its native focus trap in charge, not the catalog below.
         if (joyn && current?.matches("cmp-banner")) return;
         if (streaming) {
+            // Virtualized shelves can reuse the focused anchor for a different
+            // title. Compare at keydown, even before a mutation callback runs.
+            if (key === "Enter" && watched && current === watched && current.href !== destination &&
+                    !document.fullscreenElement && !playerActive() && !modalOpen()) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!event.repeat && current.matches(posterSelector) && available(current) &&
+                        selectCard(current)) destination = current.href;
+                return;
+            }
             // After a wheel scroll or layout change, Enter would follow the
             // hidden link. Reveal it first and require a fresh press.
             if (key === "Enter" && current === target && current?.matches("a[href]") &&

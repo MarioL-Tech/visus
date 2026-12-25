@@ -197,6 +197,12 @@ known. Left from the first poster enters a visible left navigation menu
 when Visus recognizes its links. Up/Down stays in that menu and Right
 returns to the poster. OK activates the site's focused link.
 
+If a catalog refreshes while you browse, the outline follows the
+selected poster when Visus can still identify it. If the site reuses
+that link for a different title, or replaces the whole shelf and Visus
+keeps your column, the first OK only highlights the new choice.
+Check the title, release OK and press again to open it.
+
 If scrolling hides a D-pad-selected link, its outline disappears.
 OK first tries to reveal it without opening it. Release OK and press
 again to follow the visible link. A newly opened modal blocks activation

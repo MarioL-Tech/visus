@@ -1171,6 +1171,79 @@ app.whenReady().then(async () => {
         await key("ArrowRight", "show");
         await key("ArrowRight", "show");
         await key("ArrowLeft", "movie");
+        // A shelf changes without a scroll, resize or navigation event.
+        // OK on a recycled link must not follow the new URL by surprise.
+        await js(`{
+            const row = ids => '<section style="display:flex;gap:12px">' +
+                ids.map(id => '<a id="film'+id+'" style="width:160px;height:85px" href="${prefix}'+id+'">Film '+id+'</a>').join("") + '</section>';
+            document.body.innerHTML = '<main id="shelves">' + row([1,2,3]) + row([4,5,6]) + '</main>';
+            window.rebuild = ids => document.querySelector("#shelves section:last-child").outerHTML = row(ids);
+            window.insertRow = ids => document.querySelector("#shelves").insertAdjacentHTML("afterbegin", row(ids));
+            window.visits = [];
+            document.querySelector("#shelves").onclick = e => {
+                e.preventDefault();
+                window.visits.push(e.target.pathname);
+                const home = document.body.innerHTML;
+                history.pushState({}, "", "/details");
+                document.body.innerHTML = '<button id="info">Details</button>';
+                window.addEventListener("popstate", () => document.body.innerHTML = home, {once:true});
+            };
+            document.querySelector("#film1").focus();
+        }`);
+        page.focus();
+        page.debugger.attach();
+        await browserKey("ArrowRight", 39, "film2");
+        await browserKey("ArrowDown", 40, "film5");
+        const paintShelf = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        const rendered = async id => {
+            await paintShelf();
+            return js(`(() => {
+                const link = document.activeElement;
+                const ring = document.documentElement.querySelector(":scope > div[aria-hidden=true]");
+                if (!ring || link.id !== "${id}") return false;
+                const a = link.getBoundingClientRect(), b = ring.getBoundingClientRect();
+                return a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height &&
+                    link.contains(document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2));
+            })()`);
+        };
+        assert(await rendered("film5"));
+        await js("window.insertRow([7,8])");
+        assert(await rendered("film5"), "Ring stayed on the wrong shelf after insertion");
+        await js("window.rebuild([5,6,4])");
+        assert(await rendered("film5"), "Focus lost on reordered shelf");
+        await browserKey("ArrowRight", 39, "film6");
+        await js(`document.querySelector("#film6").href = "${prefix}9";
+                  document.querySelector("#film6").textContent = "Film 9"`);
+        await browserKey("Enter", 13, "film6");
+        assert.deepEqual(await js("window.visits"), [], "Recycled poster opened without fresh intent");
+        assert(await rendered("film6"));
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyDown", autoRepeat:true, text:"\r"});
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+        assert.deepEqual(await js("window.visits"), [], "Held OK opened a replacement");
+        await browserKey("Enter", 13, "");
+        assert.deepEqual(await js("window.visits"), [prefix + "9"]);
+        await browserKey("Escape", 27, "film6");
+        assert(await rendered("film6"));
+        assert.equal(await js("document.activeElement.pathname"), prefix + "9");
+        await js("window.rebuild([10,11,12])");
+        assert(await rendered("film11"), "Replacement lost the selected column");
+        await browserKey("Enter", 13, "film11");
+        assert.deepEqual(await js("window.visits"), [prefix + "9"]);
+        await js(`document.querySelector("#shelves").style.cssText = "height:265px;overflow:auto;overflow-anchor:none";
+            window.insertRow([13,14])`);
+        assert(await rendered("film11"), "Insertion pushed the selection out of the scrollport");
+        await js(`window.rebuild([15,16,17]); document.querySelector("#film2").focus()`);
+        await paintShelf();
+        assert.equal(await js("document.activeElement.id"), "film2", "Explicit focus was stolen");
+        await browserKey("ArrowRight", 39, "film3");
+        assert(await rendered("film3"));
+        await js(`history.pushState({}, "", "/other");
+            document.querySelector("#film3").parentElement.outerHTML =
+                '<section><a href="${prefix}3" id="related">Related</a></section>'`);
+        await paintShelf();
+        assert(await js("document.activeElement === document.body"), "Shelf recovery crossed a route change");
+        page.debugger.detach();
+        console.log(host, "dynamic shelf, recycled OK, Back and focus ownership passed");
         // A provider sidebar, a shorter middle shelf and an asynchronous detail route.
         await js(`{
             const row = ids => '<section style="display:flex;gap:14px;width:345px;overflow:auto">' +

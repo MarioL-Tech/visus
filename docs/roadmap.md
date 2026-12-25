@@ -1037,6 +1037,19 @@ buttons against the background link. Hiding it restores the opener even
 when Chromium keeps focus on its hidden child for one layout pass.
 Both copies passed with synthetic provider pages.
 
+**Changing catalog rows.** The offline Electron fixture reproduced a
+stationary outline after a shelf insertion, lost focus on a rebuilt row
+and OK following a recycled poster link to a different film. On all four
+synthetic catalogs, the outline now follows the focused poster, including
+an insertion inside a nested scroll area. A synchronous redraw can recover
+a unique matching URL within the replacement. For a one-for-one section
+replacement without that URL, Visus tries the previous column instead.
+An unfamiliar destination needs a fresh OK. Held OK stayed inert, the
+next press opened once and Back restored the new title. Site-directed
+focus and a new history entry took precedence. This does not establish
+identity for duplicate URLs, delayed replacements or changes in a site's
+click handler behind an unchanged URL.
+
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
   focus after the on-screen keyboard. Add offline fixtures for regressions.
