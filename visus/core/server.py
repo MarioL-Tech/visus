@@ -69,7 +69,7 @@ class Core:
                 event in ("navigate", "smart-home", "power")
                 or (event == "overlay" and self.overlays.focused)
                 or (event == "photo" and fields.get("photo"))):
-            self.films.finish()
+            self.films.finish(quiet=True)
         for queue, local in tuple(self.subscribers.items()):
             if private and not local:
                 continue
@@ -114,7 +114,7 @@ class Core:
             raise web.HTTPConflict()
         # No await between the final authorization check and consumption.
         if self.films:
-            self.films.finish()
+            self.films.finish(quiet=True)
         else:
             self.assistant.cancel()
         self.overlay("show", row)
@@ -197,7 +197,7 @@ class Core:
             self.handset.buttons = []
         self.last_active = self.media.active
         if self.last_active and self.films and self.films.chosen:
-            self.films.finish()
+            self.films.finish(quiet=True)
         self.last_spotify = self.media.spotify_pid
         self.emit("active", active=self.last_active, spotifyPid=self.last_spotify, fullBrowser=self.media.apps.full_browser)
 
@@ -357,7 +357,7 @@ class Core:
         if self.films and self.films.chosen and (
                 (name == "handset.press" and data.get("button") == "stop")
                 or (name == "media.control" and data.get("command") == "stop")):
-            self.films.finish()
+            self.films.finish(quiet=True)
             return {"ok": True}
         if local and name in ("assistant.ask", "assistant.withdraw"):
             session = self.films
@@ -366,7 +366,7 @@ class Core:
             if name == "assistant.ask":
                 await session.choose(data)
             elif set(data) == {"id"}:
-                session.finish()
+                session.finish(quiet=True)
             else:
                 raise ValueError()
             return {}

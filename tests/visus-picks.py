@@ -128,6 +128,87 @@ async def picks(tv):
     print("Ask AI: offline moods, details, broker opt-in, Back and Home cancellation passed")
 
 
+async def return_hint(tv):
+    """Check the rendered footer and focus without a broker or owner."""
+    sys.path.insert(0, str(DASHBOARD.parent / "core"))
+    from overlays import assistant_row
+
+    def crop(box):
+        return subprocess.check_output(["grim", "-t", "ppm", "-g", box, "-"], env=tv.env).split(b"\n", 3)[3]
+
+    def focused(box):
+        return crop(box).count(bytes.fromhex("83f7d1"))
+
+    def footer():
+        # Only the solid glyphs, not the artwork behind the text.
+        return tuple(m.start() for m in re.finditer(bytes.fromhex("b7c8df"), crop("110,954 920x58")))
+
+    async def ask(name):
+        await tv.event("films", filmOffer=name)
+        await tv.keys("Down", "Return")
+        await tv.expect("assistant.ask", {"id": name, "mood": 1})
+        await tv.wait_for(lambda: focused("500,961 120x40") > 1200)
+
+    tv.start("wtype", "-s", "90000")
+    await tv.event("snapshot", preferences=dict(homeLayout="dock", animations=False,
+                   wallpaper="solid", textSize=100, saver=0, timeout=0), active="", spotifyPid=0)
+    await wait_for_dock(tv)
+    await tv.keys("Down", "Down", "Right", "Right", "Return", "Right")
+    await tv.wait_for(lambda: focused("530,664 427x248") > 900)
+    idle = footer()
+    assert len(idle) > 200
+
+    await ask("back")
+    await tv.keys("Escape")
+    await tv.expect("assistant.withdraw", {"id": "back"})
+    await tv.wait_for(lambda: footer() == idle)
+    await ask("stop")
+    await tv.event("films", filmOffer="", filmQuiet=True)
+    assert footer() == idle
+
+    await ask("loss")
+    await tv.event("films", filmOffer="")  # older Core: no presentation flag
+    ended = footer()
+    assert len(ended) > 200 and ended != idle
+    await tv.keys("Right")
+    assert footer() == idle and focused("962,664 427x248") > 900
+    await tv.keys("Left")
+    await ask("timeout")
+    await tv.event("films", filmOffer="", filmQuiet=False)
+    assert footer() == ended
+    await tv.wait_for(lambda: footer() == idle)
+
+    await ask("withdrawn")
+    await tv.event("films", filmOffer="")
+    assert footer() == ended
+    await tv.keys("Return")
+    await tv.wait_for(lambda: focused("210,255 360x500") > 4000)
+    await tv.keys("Escape")
+    await tv.wait_for(lambda: footer() == idle)
+    assert not tv.calls.read_text(), "Offline OK retried a request"
+
+    await ask("old")
+    await tv.event("films", filmOffer="")
+    assert footer() == ended
+    await ask("replacement")
+    await asyncio.sleep(4.1)  # pass the previous hint's deadline
+    assert focused("500,961 120x40") > 1200
+    # Even an older Core clearing before Picks without a suppression
+    # flag must not leave the return hint behind the focused row.
+    await tv.event("films", filmOffer="")
+    assert footer() == ended
+    ref = dict(id="approved", revision=1)
+    row = dict(assistant_row(dict(cards=[dict(title="Snow Moon", reason="A comedy.")])),
+               **ref, remainingMs=30000)
+    await tv.event("overlay", layers=dict(overlay=row))
+    await tv.wait_for(lambda: focused("780,255 360x500") > 4000)
+    await tv.keys("Escape")
+    await tv.expect("overlay.dismiss", ref)
+    await tv.event("overlay", layers={})
+    assert footer() == idle and not tv.calls.read_text()
+    print("Ask AI footer: quiet Back/Stop, neutral loss, expiry, navigation, offline OK and fresh Picks passed")
+
+
 async def external(tv):
     # Synthetic Core rows in the real dashboard. Never inspect a host display.
     sys.path.insert(0, str(DASHBOARD.parent / "core"))
@@ -195,4 +276,7 @@ async def external(tv):
         print("External Picks passed", size, count)
 
 
-run(external if sys.argv[1:] == ["--external"] else picks)
+if sys.argv[1:] == ["--return-hint"]:
+    run(return_hint)
+else:
+    run(external if sys.argv[1:] == ["--external"] else picks)

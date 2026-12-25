@@ -85,14 +85,15 @@ class FilmSession:
             self.timer.cancel()
         self.timer = asyncio.get_running_loop().call_later(seconds, self.finish)
 
-    def finish(self):
+    def finish(self, *, quiet=False):
         if self.core.films is not self:
             return
         if self.timer:
             self.timer.cancel()
         self.core.films = None
         self.core.assistant.cancel()
-        self.core.emit("films", private=True, filmOffer="")
+        # Presentation only. Never put an owner decision or reason on the TV.
+        self.core.emit("films", private=True, filmOffer="", filmQuiet=quiet)
         if self.ws.prepared and not self.ws.closed:
             asyncio.create_task(self.ws.close())
 
@@ -403,6 +404,13 @@ def application(core, assets, local=False):
                     break
                 if not local and event["event"] == "ha":
                     event = {**event, "state": phone_fields(event["state"])}
+                # Never apply a queued clear (or offer) to a newer session.
+                if local and event["event"] == "films":
+                    if event["filmOffer"] != (core.films.id if core.films else ""):
+                        continue
+                    if ws:
+                        # The footer is for the dashboard's private watch pipe only.
+                        event = {"event": "films", "filmOffer": event["filmOffer"]}
                 # The private receiver may have closed or replaced its file
                 # while this event waited. Keep initial snapshots complete,
                 # but never replay old prompts, senders or image paths.

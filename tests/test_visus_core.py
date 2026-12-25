@@ -192,6 +192,58 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(event["active"], "")
                 self.assertEqual(receiver.snapshot(), waiting)
 
+    async def test_private_film_footer(self):
+        sock = str(self.root / "watch.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        async with await self.tls_client() as phone, aiohttp.ClientSession(
+            "http://localhost", connector=aiohttp.UnixConnector(path=sock)
+        ) as owner:
+            self.pair.issue()
+            phone.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+            async with (phone.ws_connect("/api/v1/events") as browser,
+                        owner.ws_connect("/api/v1/events") as local,
+                        owner.get("/api/v1/watch") as tv):
+                async def watch():
+                    return json.loads(await asyncio.wait_for(tv.content.readline(), 2))
+
+                self.assertNotIn("filmQuiet", await watch())
+                self.assertNotIn("filmQuiet", await local.receive_json(timeout=2))
+                for action in ("loss", "back", "stop", "phone-stop", "picks"):
+                    async with owner.ws_connect("/api/v1/assistant/films") as broker:
+                        offer = (await watch())["filmOffer"]
+                        self.assertEqual(await local.receive_json(timeout=2), {"event": "films", "filmOffer": offer})
+                        await self.core.handle("assistant.ask", {"id": offer, "mood": 1}, True)
+                        self.assertEqual(await broker.receive_json(timeout=2), {"mood": 1})
+                        # A delayed private clear cannot silence a different live request.
+                        self.core.emit("films", private=True, filmOffer="", filmQuiet=True)
+                        self.core.emit("barrier", private=True)
+                        self.assertEqual(await watch(), {"event": "barrier"})
+                        self.assertEqual(await local.receive_json(timeout=2), {"event": "barrier"})
+                        if action == "back":
+                            await self.core.handle("assistant.withdraw", {"id": offer}, True)
+                        elif action == "stop":
+                            await self.core.handle("handset.press", {"button": "stop"}, True)
+                        elif action == "phone-stop":
+                            response = await phone.post("/api/v1/action", json={
+                                "action": "media.control", "data": {"command": "stop"}})
+                            self.assertEqual(await response.json(), {"ok": True})
+                        elif action == "picks":
+                            self.core.present_picks({"cards": [{"title": "Snow Moon", "reason": "A comedy."}]})
+                        if action != "loss":
+                            self.assertEqual((await broker.receive(timeout=2)).type, aiohttp.WSMsgType.CLOSE)
+                    cleared = await watch()
+                    self.assertEqual(await local.receive_json(timeout=2), {"event": "films", "filmOffer": ""})
+                    self.assertEqual(cleared["filmOffer"], "")
+                    self.assertIs(cleared.get("filmQuiet", False), action != "loss")
+                    self.assertNotIn("filmQuiet", await self.core.snapshot())
+                # Only the actual Picks row is public, never the film events.
+                self.core.emit("barrier")
+                for receive in (watch, lambda: browser.receive_json(timeout=2), lambda: local.receive_json(timeout=2)):
+                    event = await receive()
+                    self.assertEqual(event["layers"]["overlay"]["type"], "picks")
+                    self.assertNotIn("filmQuiet", json.dumps(event))
+                    self.assertEqual(await receive(), {"event": "barrier"})
+
     async def test_queued_film_rows(self):
         import time
         sock = str(self.root / "watch.sock")

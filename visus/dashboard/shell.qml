@@ -27,6 +27,9 @@ ShellRoot {
     property string filmOffer: ""
     property string filmRequest: ""
     onFilmOfferChanged: filmRequest = ""
+    function filmEnded() {
+        if (filmRequest && wireless.item?.sessionEnded) wireless.item.sessionEnded()
+    }
     function withdrawFilm() {
         const id = filmRequest
         if (!id) return
@@ -334,7 +337,10 @@ ShellRoot {
             filmOffer = e.filmOffer ?? ""
             online = true
         }
-        if (e.event === "films") filmOffer = e.filmOffer ?? ""
+        if (e.event === "films") {
+            if (!e.filmOffer && e.filmQuiet !== true) filmEnded()
+            filmOffer = e.filmOffer ?? ""
+        }
         if (e.preferences) Appearance.apply(e.preferences)
         if (e.photo !== undefined) photo = e.photo
         if (e.shortcuts) pinned = e.shortcuts
@@ -387,6 +393,7 @@ ShellRoot {
         }
         onExited: {
             root.fullBrowser = false
+            root.filmEnded()
             root.withdrawFilm()
             root.online = false
             root.withdrawMedia()

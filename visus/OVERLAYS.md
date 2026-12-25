@@ -199,6 +199,10 @@ Delivery still requires verified HTTPS. Back
 (`assistant.withdraw` with that ID), Stop, Home, timeout or disconnect ends
 the request and invalidates any unused grant. This cannot recall data
 already sent to a provider or retract displayed cards. Do not retry.
+Only the dashboard's private Unix watch can receive the optional
+`filmQuiet` flag on offer removal. It suppresses a transient footer for
+local cancellation, focus handoff or accepted Picks, never conveys an
+owner decision and is not part of snapshots, WebSockets or the film wire.
 Never forward the general Core socket or the Relay owner session between
 machines. Keep provider credentials and the decision UI on the private host.
 
