@@ -280,12 +280,20 @@ FocusScope {
         }
         Panel {
             y: 380; width: 1760; height: 104; scale: 1; highlighted: view.field === 2
-            Caption { anchors.centerIn: parent; text: "Save and connect" }
+            Caption {
+                anchors.centerIn: parent
+                text: view.localKeyRequired ? "Save and connect   ·   F12" : "Save and connect"
+            }
             MouseArea { anchors.fill: parent; onClicked: { view.focusField(2); view.activate() } }
         }
         Panel {
             visible: !!view.snapshot.url; y: 510; width: 1760; height: 104; scale: 1; highlighted: view.field === 3
-            Caption { anchors.centerIn: parent; text: view.forgetting ? "Press again to forget credentials and favorites" : "Forget server" }
+            Caption {
+                anchors.centerIn: parent
+                text: view.forgetting
+                      ? "Press " + (view.localKeyRequired ? "F12" : "OK") + " again to forget credentials and favorites"
+                      : (view.localKeyRequired ? "Forget server   ·   F12" : "Forget server")
+            }
             MouseArea { anchors.fill: parent; onClicked: { if (view.field !== 3) view.focusField(3); view.activate() } }
         }
     }
@@ -313,7 +321,9 @@ FocusScope {
         x: 95; y: 937; width: 1720; color: Appearance.accent
         visible: view.keyboardField < 0
         text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
-              view.notice || (view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
+              view.notice || (view.editing && view.localKeyRequired ?
+              "↑ ↓   Field      OK   Keyboard      F12 on TV keyboard   Confirm      Back   Cancel" :
+              view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
               view.device ? "↑ ↓   Action      OK   Apply      Back   Devices" :
               view.rooms.length > 1 ? "← →   Rooms" : "")
     }
