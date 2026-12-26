@@ -40,7 +40,8 @@ class Trial:
                              verified_output=destination if output else None, private=private, headphones=headphones)
 
     def display(self, action="status", data=None):
-        with patch.object(overlays, "time", Mock(monotonic=lambda: self.now / 1000)):
+        clock = Mock(monotonic=lambda: self.now / 1000, clock_gettime_ns=lambda kind: self.now * 1_000_000)
+        with patch.object(overlays, "time", clock):
             return self.layers.handle(action, data or {})["overlay"]
 
     def unchanged(self):

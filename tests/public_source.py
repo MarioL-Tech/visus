@@ -130,7 +130,8 @@ def check():
         image = p.suffix in (".jpg", ".png")
         if not image and p.suffix not in {".nix", ".py", ".qml", ".md", ".js", ".cjs", ".html",
                             ".css", ".svg", ".webmanifest", ".lua", ".sh", ".patch"} and name not in {
-                                ".gitignore", "flake.lock", "visus/companion/films.example.json"}:
+                                ".gitignore", "flake.lock", "visus/companion/films.example.json",
+                                "visus/picks-clock.cpp"}:
             failures["unreviewed type"] += 1
             continue
         try:

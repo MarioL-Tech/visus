@@ -3,7 +3,7 @@ import asyncio
 import subprocess
 import sys
 
-from visus_wayland import DASHBOARD, run
+from visus_wayland import DASHBOARD, picks_layers, run
 
 
 REPLIES = """
@@ -86,7 +86,7 @@ sys.exit(0 if len(sys.argv) == 1 and visus_g20s.request("jellyfin") else 1)
         ref = dict(id=identifier, revision=1)
         layer = dict(ref, type="picks", position="center", focus=True, remainingMs=duration,
                      components=[dict(kind="recommendation", id="film", text="Fixture")])
-        await event("overlay", layers={"overlay": layer})
+        await event("overlay", layers=picks_layers(layer))
         return ref
 
     async def interrupted(identifier):

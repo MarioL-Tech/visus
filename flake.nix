@@ -6,7 +6,7 @@
   outputs =
     { nixpkgs, ... }:
     let
-      # Only the standalone tools use this pin. Modules use the host's pkgs.
+      # Standalone tools and test clock. Modules use the host's pkgs.
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
       python = pkgs.python3.withPackages (ps: [
         ps.aiohttp
@@ -32,7 +32,10 @@
       };
     in
     {
-      packages.x86_64-linux = tools // { default = tools.visusctl; };
+      packages.x86_64-linux = tools // {
+        default = tools.visusctl;
+        visus-picks-clock = pkgs.callPackage ./visus/picks-clock.nix { };
+      };
       devShells.x86_64-linux.default = pkgs.mkShellNoCC {
         packages = [
           python

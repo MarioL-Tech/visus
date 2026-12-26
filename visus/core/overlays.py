@@ -134,15 +134,31 @@ class Overlays:
         # notices and status reads must not invalidate that input.
         self.focus_generation = 0
         self.deadline = 0
+        self.picks_until_ns = 0
+
+    def _restart(self, candidate, now, *, updating=False):
+        if candidate["type"] == "picks":
+            # Validate an update and start its new lifetime at the same instant.
+            boot = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            require(not updating or boot < self.picks_until_ns, "Expired or stale overlay")
+            self.picks_until_ns = boot + candidate["duration"] * 1_000_000
+        else:
+            self.deadline = now + candidate["duration"] / 1000
+        self.current = candidate
+
+    def _remaining(self, now):
+        if self.current["type"] == "picks":
+            return (self.picks_until_ns - time.clock_gettime_ns(time.CLOCK_BOOTTIME)) / 1_000_000_000
+        return self.deadline - now
 
     @property
     def focused(self):
-        return bool(self.current and self.current["focus"] and time.monotonic() < self.deadline)
+        return bool(self.current and self.current["focus"] and self._remaining(time.monotonic()) > 0)
 
     def handle(self, action: str, data: dict) -> dict:
         require(isinstance(data, dict))
         now = time.monotonic()
-        if now >= self.deadline:
+        if self.current and self._remaining(now) <= 0:
             self.current = None
         event = None
         if action == "status":
@@ -153,12 +169,11 @@ class Overlays:
                 # An explicit update must name the current dialog and revision.
                 require(not candidate["focus"], "Another dialog is active")
             else:
-                self.current = candidate
+                self._restart(candidate, now)
                 if candidate["focus"]:
                     self.focus_generation += 1
                 self.identifier = secrets.token_hex(8)
                 self.revision = 1
-                self.deadline = now + candidate["duration"] / 1000
         else:
             require(self.current and data.get("id") == self.identifier
                     and type(data.get("revision")) is int and data["revision"] == self.revision,
@@ -178,9 +193,8 @@ class Overlays:
                 else:
                     require(not ({"type", "focus"} & patch.keys()))
                     candidate.update(patch)
-                self.current = validate(candidate)
+                self._restart(validate(candidate), now, updating=True)
                 self.revision += 1
-                self.deadline = now + self.current["duration"] / 1000
             elif action == "event":
                 fields(data, keys | {"component", "value"})
                 require(self.current["focus"])
@@ -204,8 +218,13 @@ class Overlays:
                 raise ValueError("Unknown overlay action")
         snapshot = None
         if self.current:
-            snapshot = {**deepcopy(self.current), "id": self.identifier, "revision": self.revision,
-                        "remainingMs": max(1, round((self.deadline - now) * 1000))}
+            remaining = self._remaining(now)
+            if remaining <= 0:
+                self.current = None
+                require(event is None, "Expired or stale overlay")
+            else:
+                snapshot = {**deepcopy(self.current), "id": self.identifier, "revision": self.revision,
+                            "remainingMs": max(1, round(remaining * 1000))}
         return {"overlay": snapshot, **({"event": event} if event else {})}
 
     @staticmethod

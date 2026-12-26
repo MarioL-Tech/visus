@@ -4,6 +4,8 @@ import QtQuick
 Rectangle {
     id: view
     required property var overlay
+    // Offline Ask AI has no Core deadline.
+    property var acceptsInput: () => true
     signal selected(string component)
     signal dismissed()
     readonly property var items: overlay?.components ?? []
@@ -23,7 +25,7 @@ Rectangle {
     onOverlayChanged: { index = 0; more = false; details = false }
 
     function choose(i) {
-        if (!cards[i]) return
+        if (!acceptsInput() || !cards[i]) return
         index = i
         more = false
         if (!details) {
@@ -32,6 +34,7 @@ Rectangle {
         }
     }
     function keyPress(event) {
+        if (!acceptsInput()) return
         switch (event.key) {
         case Qt.Key_Home: dismissed(); break
         case Qt.Key_Backspace: case Qt.Key_Escape: case Qt.Key_Back:
@@ -52,6 +55,18 @@ Rectangle {
         }
     }
 
+    component PickTarget: MouseArea {
+        anchors.fill: parent
+        property var pressedRow: null
+        signal activated()
+        onPressed: pressedRow = view.acceptsInput() ? view.overlay : null
+        onCanceled: pressedRow = null
+        onClicked: {
+            const row = pressedRow
+            pressedRow = null
+            if (row && row === view.overlay && view.acceptsInput()) activated()
+        }
+    }
     component Copy: Text {
         color: "#eff6ff"; font.pixelSize: Appearance.px(28)
         textFormat: Text.PlainText; elide: Text.ElideRight
@@ -191,7 +206,7 @@ Rectangle {
     Item {
         x: parent.width - 154; y: 64; width: 84; height: 84
         Glyph { anchors.centerIn: parent; width: 42; name: "close"; tint: "#b1cfe5" }
-        MouseArea { anchors.fill: parent; onClicked: view.dismissed() }
+        PickTarget { onActivated: view.dismissed() }
     }
 
     Row {
@@ -271,7 +286,7 @@ Rectangle {
                         border.width: card.chosen ? 6 : 1
                         border.color: card.chosen ? "#83f7d1" : "#38ffffff"
                     }
-                    MouseArea { anchors.fill: parent; onClicked: view.choose(card.index) }
+                    PickTarget { onActivated: view.choose(card.index) }
                 }
                 Copy {
                     visible: view.cinematic
@@ -298,7 +313,7 @@ Rectangle {
             color: view.more ? "#0e2031" : "#ddf2ff"
             text: view.hasMore ? view.items[view.items.length - 1].text : ""
         }
-        MouseArea { anchors.fill: parent; onClicked: view.selected(view.items[view.items.length - 1].id) }
+        PickTarget { onActivated: view.selected(view.items[view.items.length - 1].id) }
     }
     Centered {
         y: 958; width: 1660; color: "#bdd3ed"
@@ -315,7 +330,7 @@ Rectangle {
         visible: reveal > 0 && (view.cinematic || view.details)
         enabled: view.details; opacity: reveal
         anchors.fill: parent; color: "#ce030814"
-        MouseArea { anchors.fill: parent; onClicked: view.details = false }
+        PickTarget { onActivated: view.details = false }
         Rectangle {
             anchors.centerIn: parent
             width: view.cinematic ? 1390 : 1660

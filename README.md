@@ -155,9 +155,11 @@ iproute2. Follow the [mandatory display isolation checks](visus/SYSTEM.md#offlin
 Never start a display or browser outside the launcher. Skip if unavailable:
 
 ```sh
-for check in picks-text picks external-picks prompts settings wifi share-approval photo screen; do
+clock=$(nix build --no-link --print-out-paths .#visus-picks-clock) || exit 1
+for check in picks-text picks external-picks picks-expiry prompts settings wifi share-approval photo screen; do
   case "$check" in
-    external-picks) set -- tests/visus-picks.py --external ;;
+    external-picks) set -- tests/visus-picks.py --external --picks-clock "$clock" ;;
+    picks-expiry|prompts|settings) set -- "tests/visus-$check.py" --picks-clock "$clock" ;;
     photo) set -- tests/visus-screen.py --photo ;;
     *) set -- "tests/visus-$check.py" ;;
   esac
@@ -168,6 +170,9 @@ done
 The film checks use local artwork, fictional suggestions and simulated
 broker events. External Picks uses `swaymsg` on the test compositor only,
 checking 720p, 1080p and 4K, motion preferences and Back from details.
+Use a matching Qt build for Quickshell and the clock. The expiry check
+injects sleep-inclusive time without suspending the machine. See
+[Picks expiry and compatibility](visus/OVERLAYS.md) before upgrading.
 The photo check interrupts a generated image while a
 mock music player runs on the private bus. The screen check uses disposable pairings, a temporary
 loopback TLS certificate and generated canvas pixels, not a desktop

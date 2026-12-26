@@ -87,7 +87,7 @@ class Core:
             raise web.HTTPConflict(content_type="application/json",
                                    text=json.dumps({"error": "Controls changed. Check the TV and tap again."}))
 
-    def emit(self, event, private=False, **fields):
+    def emit(self, event, private=False, *, retired_picks=None, **fields):
         # A competing panel can close before the owner finishes reviewing.
         # Cancel at focus handoff, not only if it is still open at delivery.
         if self.films and self.films.chosen and (
@@ -100,7 +100,11 @@ class Core:
                 continue
             if queue.full():
                 queue.get_nowait()
-            queue.put_nowait({"event": event, **fields})
+            message = {"event": event, **fields}
+            if retired_picks and local:
+                # Internal queue metadata, stripped before serialization.
+                message["_retired_picks"] = retired_picks
+            queue.put_nowait(message)
 
     def favorites(self):
         try:
@@ -149,13 +153,18 @@ class Core:
         # Drop their notices without emitting or queuing a replacement.
         if action == "show" and self.prompt_active():
             action, data = "status", {}
+        previous = self.overlays.current
         result = self.overlays.handle(action, data)
         if result["overlay"] and result["overlay"]["id"] == self.handset.menu_id:
             result["handset"] = self.handset.buttons
             if self.handset.buttons in (["field"], ["address"]):
                 result["target"] = self.handset.target
         if action != "status":
-            self.emit("overlay", layers=result)
+            if action == "dismiss" and previous["type"] == "picks":
+                retired = {"id": self.overlays.identifier, "revision": self.overlays.revision}
+                self.emit("overlay", layers=result, retired_picks=retired)
+            else:
+                self.emit("overlay", layers=result)
         return result
 
     def notify(self, kind, message):

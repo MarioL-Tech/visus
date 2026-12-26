@@ -166,10 +166,30 @@ Use the repository root with Python 3, dbus-daemon, Sway, Quickshell
 and wtype on PATH. The following tests launch a temporary headless TV
 dashboard. They use synthetic inputs, dummy settings and stub commands.
 
+For Core Picks tests, build the read-only Qt clock with the same Qt as
+Quickshell. From the standalone flake use
+`clock=$(nix build --no-link --print-out-paths .#visus-picks-clock)`.
+For another checkout, call `picks-clock.nix` with that seat's package set.
+The session launcher supplies this exact directory to Quickshell; it is
+not a system-wide QML import path. Neither the Python tools check nor the
+offline mood shelf tests that import. For any private Wayland fixture that
+renders Core Picks, put `--picks-clock "$clock"` after its own arguments.
+After the isolation check, run:
+
+```sh
+python3 -IB tests/visus_display.py tests/visus-picks.py --external --picks-clock "$clock"
+python3 -IB tests/visus_display.py tests/visus-picks-expiry.py --picks-clock "$clock"
+python3 -IB tests/visus_display.py tests/visus-picks-expiry.py --absent
+```
+
+The expiry fixture uses a fictional watch, injected elapsed times and a
+private Wayland keyboard and pointer, not actual suspend. The last case
+omits the clock and checks that another confirmation can still open.
+
 - `python3 -I -B tests/visus_display.py tests/visus-wake-ipc.py` uses grim and a stub Core to check
   the status getter and wake dispatch without keyboard injection. Add
   `--idle` to wait for the real one-minute idle delay.
-- `python3 -I -B tests/visus_display.py tests/visus-saver.py` adds grim and checks a private Wayland
+- `python3 -I -B tests/visus_display.py tests/visus-saver.py --picks-clock "$clock"` adds grim and checks a private Wayland
   pointer, repeated and held keys, compositor wake commands and safe
   activation after wake. It selects the second shortcut so a reset to
   the first would fail. In Classic and Dock, with animations on and off,
@@ -186,9 +206,9 @@ dashboard. They use synthetic inputs, dummy settings and stub commands.
   focused player restores that same tile without issuing a command.
   Add `--idle` for the real one-minute saver delay.
   This does not simulate Spotify's ad policy or verify audible playback.
-- `python3 -I -B tests/visus_display.py tests/visus-prompts.py` checks the Jellyfin address editor
+- `python3 -I -B tests/visus_display.py tests/visus-prompts.py --picks-clock "$clock"` checks the Jellyfin address editor
   and protected prompts, including Spotify Chrome authorization.
-- `python3 -I -B tests/visus_display.py tests/visus-settings.py` checks Home Assistant address and
+- `python3 -I -B tests/visus_display.py tests/visus-settings.py --picks-clock "$clock"` checks Home Assistant address and
   masked token entry, cancellation and separate approval, then a synthetic
   room and device, Dock return, Settings selection and TV submenu Back.
 - `python3 -I -B tests/visus_display.py tests/visus-wifi.py` uses a fake wireless adapter and a
@@ -267,7 +287,7 @@ The Applications editor uses `visus-jellyfin-approval` and the separate
 is sent to this helper. Only a fresh Jellyfin reply while the same address
 is under review can save or clear it. A changed draft, opening the keyboard,
 Back, loss of focus or watch interruption disarms the check. Local F12
-remains available. Test with `python3 -I -B tests/visus_display.py tests/visus-prompts.py` in the
+remains available. Test with `python3 -I -B tests/visus_display.py tests/visus-prompts.py --picks-clock "$clock"` in the
 private Wayland fixture, never against a real server or account.
 
 ## Physical Home Assistant Save confirmation

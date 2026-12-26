@@ -3,7 +3,7 @@ import asyncio
 import json
 import subprocess
 
-from visus_wayland import run
+from visus_wayland import picks_layers, run
 
 REPLIES = """
 case "$1" in
@@ -68,9 +68,9 @@ async def settings(tv):
         ref = dict(id=name, revision=1)
         layer = dict(ref, type="picks", position="center", focus=True, remainingMs=10000,
                      components=[dict(kind="recommendation", id="film", text="Fixture")])
-        await tv.event("overlay", layers={"overlay": layer})
+        await tv.event("overlay", layers=picks_layers(layer))
         await tv.expect("overlay.dismiss", ref)
-        await tv.event("overlay", layers={})
+        await tv.event("overlay", layers={"overlay": None})
 
     prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0, textSize=100)
     await tv.event("snapshot", preferences=prefs, remoteEnabled=True, active="")

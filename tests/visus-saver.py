@@ -1,9 +1,8 @@
 """Private Sway, real Quickshell and synthetic remote input. No live Core."""
 import asyncio
-import struct
 import subprocess
 
-from visus_wayland import DASHBOARD, run
+from visus_wayland import DASHBOARD, picks_layers, run, virtual_pointer
 
 
 async def saver(tv):
@@ -32,7 +31,10 @@ async def saver(tv):
     # A local Smart Home shortcut can wake the TV while native keys
     # from the same burst are still arriving. The settings loader owns
     # focus before the canvas gets a chance to filter those keys.
+    setups = 0
+
     async def wake_into_settings():
+        nonlocal setups
         await start()
         marker = tv.calls.parent / "smart-loaded"
         marker.unlink(missing_ok=True)
@@ -47,12 +49,13 @@ async def saver(tv):
         assert not tv.calls.read_text(), "Wake burst sent a command"
         await tv.keys("Return")  # Enter setup; not the Home tile underneath.
         assert not tv.calls.read_text(), "Wake dismissed Smart Home"
-        ref = dict(id="setup", revision=1)
-        await tv.event("overlay", layers={"overlay": dict(ref, type="picks", position="center",
+        setups += 1
+        ref = dict(id=f"setup-{setups}", revision=1)
+        await tv.event("overlay", layers=picks_layers(dict(ref, type="picks", position="center",
                        focus=True, remainingMs=5000, components=[dict(kind="recommendation",
-                       id="card", text="Fixture")])})
+                       id="card", text="Fixture")])))
         await tv.expect("overlay.dismiss", ref)
-        await tv.event("overlay", layers={})
+        await tv.event("overlay", layers={"overlay": None})
         await tv.keys("Escape", "Escape", "Return")
         await tv.expect("app.launch", {"id": "youtube"})
 
@@ -101,42 +104,15 @@ async def saver(tv):
 
     # The first Dock icon is at (215, 865) at 1080p. A motion followed
     # immediately by a click must not activate it. Confirm the hit target.
-    # Keep one virtual pointer attached. Short-lived wlrctl processes can
-    # disappear before Qt has bound a pointer on a headless Wayland seat.
-    reader, writer = await asyncio.open_unix_connection(tv.calls.parent / tv.env["WAYLAND_DISPLAY"])
-
-    def request(obj, opcode, payload):
-        writer.write(struct.pack("=II", obj, ((len(payload) + 8) << 16) | opcode) + payload)
-
-    request(1, 1, struct.pack("=I", 2))  # wl_display.get_registry
-    interface = b"zwlr_virtual_pointer_manager_v1\0"
-    while True:
-        obj, header = struct.unpack("=II", await asyncio.wait_for(reader.readexactly(8), 2))
-        data = await reader.readexactly((header >> 16) - 8)
-        if obj == 2 and data[8:8+len(interface)] == interface:
-            request(2, 0, data[:8] + interface.ljust((len(interface) + 3) & ~3, b"\0") + struct.pack("=II", 1, 3))
-            break
-    request(3, 0, struct.pack("=II", 0, 4))  # create_virtual_pointer on default seat
-    await writer.drain()
-    await asyncio.sleep(.35)
-
-    def move(x):
-        request(4, 1, struct.pack("=IIIII", 1, x, 865, 1920, 1080))
-        request(4, 4, b"")
-
-    def click():
-        for state in (1, 0):
-            request(4, 2, struct.pack("=III", 2, 272, state))
-            request(4, 4, b"")
-
-    move(210)
+    writer, move, click = await virtual_pointer(tv.calls.parent, tv.env)
+    move(210, 865)
     await asyncio.sleep(.2)
     for key in ("Escape", "Return"):
         await start()
         await tv.keys(key)
         await awake()
     await start()
-    move(215)
+    move(215, 865)
     await tv.wait_for(lambda: not clock())
     click()
     await awake()

@@ -38,9 +38,33 @@ PanelWindow {
     WlrLayershell.keyboardFocus: interactive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     mask: Region { item: osd.picking ? picks : osd.chrome ? chromeBoard : osd.sidebar ? drawer : osd.interactive ? panel : null }
 
+    // Load only the packaged clock. Failure disables Core Picks, not the
+    // rest of the dashboard or the separate offline Ask AI component.
+    readonly property var picksClock: {
+        const path = Quickshell.env("VISUS_PICKS_CLOCK")
+        if (!path) return null
+        const clock = Qt.createComponent("file://" + path + "/Clock.qml", Component.PreferSynchronous)
+        return clock.status === Component.Ready ? clock.createObject(osd) : null
+    }
+    // Keep only the identity and original cutoff across watch reconnects.
+    property var lease: null
+    function livePicks() {
+        if (!picking) return false
+        const now = picksClock?.nowMs() ?? -1
+        if (Number.isSafeInteger(now) && now >= 0 && now < lease.until) return true
+        lease.until = 0
+        sync(null)
+        return false
+    }
     function sync(snapshot) {
         const next = snapshot?.overlay ?? null
         if (!next) {
+            const retired = snapshot?.retiredPicks
+            if (retired) {
+                if (lease?.id !== retired.id || lease.revision > retired.revision) return
+                lease = {id: retired.id, revision: retired.revision, until: 0}
+                if (!picking) return
+            }
             expiry.stop()
             draft.clear()
             target = []
@@ -49,8 +73,27 @@ PanelWindow {
             rows = []
             return
         }
+        if (picking) livePicks()
+        if (next.type === "picks") {
+            const until = snapshot.picksUntilBootMs
+            const now = picksClock?.nowMs() ?? -1
+            const known = lease?.id === next.id
+            if (known && next.revision < lease.revision) return
+            const sameRevision = known && next.revision === lease.revision
+            if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(until) ||
+                    until <= now || !Number.isInteger(next.duration) || until - now > next.duration ||
+                    (sameRevision && until !== lease.until)) {
+                if (known && picking) {
+                    lease.until = 0
+                    sync(null)
+                }
+                return
+            }
+            if (!sameRevision) lease = {id: next.id, revision: next.revision, until}
+        }
         if (promptActive) {
             // Discard the matching revision, never defer a panel until after OK.
+            if (next.type === "picks") lease.until = 0
             action("overlay.dismiss", {id: next.id, revision: next.revision})
             return
         }
@@ -79,8 +122,11 @@ PanelWindow {
         columnIndex = keep ? Math.min(columnIndex, result[selected].choices.length - 1) : 0
         rows = result
         current = next
-        expiry.interval = next.remainingMs
-        expiry.restart()
+        expiry.stop()
+        if (next.type !== "picks") {
+            expiry.interval = next.remainingMs
+            expiry.restart()
+        }
     }
     function signInOK(id) {
         if (!interactive || current?.id !== id || promptActive) return
@@ -91,7 +137,9 @@ PanelWindow {
         return { id: current.id, revision: current.revision }
     }
     function dismiss() {
+        if (picking && !livePicks()) return
         const data = identity()
+        if (picking) lease.until = 0
         sync(null) // Never trap input if the service is unreachable.
         action("overlay.dismiss", data)
     }
@@ -127,6 +175,8 @@ PanelWindow {
         columnIndex = Math.max(0, Math.min(rows[selected].choices.length - 1, columnIndex + dx))
     }
     Timer { id: expiry; onTriggered: osd.sync(null) }
+    // The timer is only a wake-up. Its own clock may pause during suspend.
+    Timer { running: osd.picking; interval: 50; repeat: true; onTriggered: osd.livePicks() }
     // The local draft never enters a Visus event, Core request or argv.
     TextInput {
         id: draft
@@ -208,8 +258,10 @@ PanelWindow {
             anchors.fill: parent
             visible: osd.picking
             overlay: osd.picking ? osd.current : null
+            acceptsInput: () => osd.livePicks()
             onDismissed: osd.dismiss()
             onSelected: component => {
+                if (!osd.livePicks()) return
                 const data = osd.identity()
                 data.component = component
                 osd.action("overlay.event", data)

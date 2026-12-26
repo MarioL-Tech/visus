@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 
-from visus_wayland import DASHBOARD, run, wait_for_dock
+from visus_wayland import DASHBOARD, picks_layers, run, wait_for_dock
 
 
 async def picks(tv):
@@ -200,11 +200,11 @@ async def return_hint(tv):
     ref = dict(id="approved", revision=1)
     row = dict(assistant_row(dict(cards=[dict(title="Snow Moon", reason="A comedy.")])),
                **ref, remainingMs=30000)
-    await tv.event("overlay", layers=dict(overlay=row))
+    await tv.event("overlay", layers=picks_layers(row))
     await tv.wait_for(lambda: focused("780,255 360x500") > 4000)
     await tv.keys("Escape")
     await tv.expect("overlay.dismiss", ref)
-    await tv.event("overlay", layers={})
+    await tv.event("overlay", layers={"overlay": None})
     assert footer() == idle and not tv.calls.read_text()
     print("Ask AI footer: quiet Back/Stop, neutral loss, expiry, navigation, offline OK and fresh Picks passed")
 
@@ -249,7 +249,7 @@ async def external(tv):
                        wallpaper="solid", textSize=text, saver=0, timeout=0), active="", spotifyPid=0)
         ref = dict(id="print" + str(count), revision=1)
         row = dict(assistant_row(dict(cards=cards[:count])), **ref, remainingMs=30000)
-        await tv.event("overlay", layers=dict(overlay=row))
+        await tv.event("overlay", layers=picks_layers(row))
         await tv.wait_for(lambda: focused(0))
         assert subprocess.check_output(["grim", "-t", "ppm", "-"], env=tv.env).split(b"\n", 2)[1] == \
             f"{size} {size*9//16}".encode()
@@ -272,7 +272,7 @@ async def external(tv):
         assert len(signatures) == count
         await tv.keys("Escape")
         await tv.expect("overlay.dismiss", ref)
-        await tv.event("overlay", layers={})
+        await tv.event("overlay", layers={"overlay": None})
         print("External Picks passed", size, count)
 
 

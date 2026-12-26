@@ -1363,6 +1363,15 @@ received no stale title, a reduced time for a current row, and only the
 selection IDs for a superseded revision followed by its replacement.
 This does not recall bytes already written to a socket.
 
+**Picks across sleep.** With 125 ms awake and 31 seconds asleep, Core
+previously reported 29,875 ms left and accepted a selection. Paired clock
+tests now reject it, retain 19,875 ms after a shorter ten-second sleep,
+and reject the exact cutoff. The guarded dashboard checks the same
+absolute deadline across Details, reconnect and keyboard or pointer input,
+including local More. See [the fixture](../tests/visus-picks-expiry.py)
+and [clock setup](../visus/SYSTEM.md#offline-keyboard-checks). The tests
+do not establish physical suspend behavior or what the TV displays first.
+
 **External Picks text.** The 120-character test title was clipped even
 in details. The external detail panel now grows to fit wrapped plain
 text. [The isolated rendering test](../tests/visus-picks-text.py)
@@ -1542,7 +1551,7 @@ This is not a full TV host system build.
   `python3 -I -B tests/visus_display.py tests/visus-music.py` for music → Home → manual saver → wake.
   Add `--idle` for the one-minute Wayland idle test. Both require Python
   with dbus-next, dbus-daemon, Sway, Quickshell (qs), grim and wtype.
-  Run `python3 -I -B tests/visus_display.py tests/visus-prompts.py` for prompt priority and demo Picks
+  Run `python3 -I -B tests/visus_display.py tests/visus-prompts.py --picks-clock "$clock"` for prompt priority and demo Picks
   dismissal. Physical inputs still need testing.
 - [x] Interrupt an approved photo in the private Wayland dashboard:
   `python3 -I -B tests/visus_display.py tests/visus-screen.py --photo` uses the music test dependencies

@@ -99,6 +99,29 @@ Use `focus: true`, center position,
 and no meter. Selection emits the component ID; it never launches media.
 Replace the components via a revision-checked update to show another page.
 
+Picks count time asleep, including in Details and on the optional More button.
+An assistant row starts with 30 seconds; local rows keep their configured
+duration. Only a successful update of a live revision starts a new lifetime.
+Status, selection and reconnection never do. Other overlays still use awake
+monotonic time. The separate offline Ask AI shelf is not a Core overlay.
+
+Only the private Unix `visusctl watch` stream adds `layers.picksUntilBootMs`
+for a live Picks row. This is the original Linux CLOCK_BOOTTIME deadline
+for that ID and revision, rounded down to whole milliseconds. Compare it
+only on the same boot, never to wall time or another machine's clock.
+An expired, superseded or dismissed row has `overlay: null`; when retiring a
+specific row, `layers.retiredPicks` names its ID and revision. Clear only that
+ID through that revision, not a newer page or another panel. An untagged
+clear or watch loss still clears the panel. Selection IDs in `layers.event`
+are not permission to update a successor. The movie-night example stops
+when its row is gone. Neither field is part of WebSockets or POST responses.
+
+Update Core and dashboard together. With an old Core, invalid deadline
+or unavailable local clock, the new dashboard refuses Core Picks. An old
+dashboard still has only a relative timer. The new one rechecks before
+display and input and periodically while visible. This cannot recall
+bytes or frames already submitted, or guarantee the first frame on wake.
+
 Only the local Core socket accepts raw picks, edits or direct dismissal. A
 new row cannot interrupt an existing focused overlay, active pairing code or
 phone power prompt. This is not a private channel: paired remotes can see
@@ -325,7 +348,8 @@ remote image fetcher, media search or implicit action dispatcher runs here.
 Run `python3 -m unittest tests.test_visus_overlays -v` from the repository root.
 
 
-Run `python3 -I -B tests/visus_display.py tests/visus-prompts.py` from either repository root with
+After [clock setup and isolation checks](SYSTEM.md#offline-keyboard-checks), run
+`python3 -I -B tests/visus_display.py tests/visus-prompts.py --picks-clock "$clock"` from either repository root with
 dbus-daemon, Sway, Quickshell (`qs`) and wtype on PATH. The test uses a
 temporary home, a private bus, a headless compositor, simulated Core events
 and a stub for systemctl. It exercises interruption, Back, expiry and

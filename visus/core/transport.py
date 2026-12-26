@@ -254,6 +254,33 @@ def same_user(request):
     return struct.unpack("3i", cred)[1] == os.getuid()
 
 
+def overlay_event(overlays, message, *, watch):
+    """Revalidate queued Picks immediately before writing. Never substitute a successor."""
+    layers = message.get("layers")
+    queued = layers and layers.get("overlay")
+    retired = message.get("_retired_picks")
+    if not retired and not (queued and queued["type"] == "picks"):
+        return message
+
+    # Subscribers can share nested objects with each other and the POST response.
+    event = message.copy()
+    event.pop("_retired_picks", None)
+    event["layers"] = layers.copy()
+    if queued:
+        ref = {"id": queued["id"], "revision": queued["revision"]}
+        current = overlays.handle("status", {})["overlay"]
+        if current and (current["id"], current["revision"]) == (ref["id"], ref["revision"]):
+            if watch:
+                event["layers"]["picksUntilBootMs"] = overlays.picks_until_ns // 1_000_000
+        else:
+            current = None
+            retired = ref
+        event["layers"]["overlay"] = current
+    if watch and retired:
+        event["layers"]["retiredPicks"] = retired
+    return event
+
+
 def application(core, assets, local=False):
     pairing = core.pairing
 
@@ -428,16 +455,7 @@ def application(core, assets, local=False):
                         event = {**event, "photo": current_photo}
                     elif event["photo"] != current_photo:
                         continue
-                # Waiting in a subscriber queue must not restart a Picks
-                # timeout or expose a dismissed row. Keep the event and
-                # selection metadata, but never substitute a newer row.
-                layers = event.get("layers")
-                queued = layers and layers.get("overlay")
-                if queued and queued["type"] == "picks":
-                    current = core.overlays.handle("status", {})["overlay"]
-                    if current and (current["id"], current["revision"]) != (queued["id"], queued["revision"]):
-                        current = None
-                    event = {**event, "layers": {**layers, "overlay": current}}
+                event = overlay_event(core.overlays, event, watch=local and not ws)
                 if ws:
                     await response.send_json(event)
                 else:

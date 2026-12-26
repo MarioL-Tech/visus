@@ -24,7 +24,7 @@ except ModuleNotFoundError as exc:
     raise unittest.SkipTest("Requires aiohttp") from exc
 from server import Core
 from media import resolve_file
-from transport import application, tls_config
+from transport import application, overlay_event, tls_config
 sys.path.insert(0, str(VISUS / "companion"))
 import actuarius
 
@@ -266,8 +266,98 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("filmQuiet", json.dumps(event))
                     self.assertEqual(await receive(), {"event": "barrier"})
 
-    async def test_queued_film_rows(self):
-        import time
+    @patch("overlays.time")
+    async def test_picks_elapsed_lifetime(self, clock):
+        boot = 800_000_987_654
+        queue = asyncio.Queue()
+        self.core.subscribers[queue] = True
+        layers = self.core.overlays
+
+        def advance(awake, asleep):
+            clock.monotonic.return_value = 100 + awake / 1000
+            clock.clock_gettime_ns.return_value = boot + (awake + asleep) * 1_000_000
+
+        for awake, asleep, left in ((125, 0, 29875), (125, 10000, 19875), (125, 29775, 100),
+                                   (125, 29875, 0), (125, 31000, 0), (30000, 0, 0), (31125, 0, 0)):
+            advance(0, 0)
+            self.core.present_picks({"cards": [{"title": "Snow Moon", "reason": "A comedy."}]})
+            original = queue.get_nowait()
+            snapshot = await self.core.snapshot()
+            ref = {"id": layers.identifier, "revision": 1}
+            event = dict(ref, component="pick0")
+            advance(awake, asleep)
+            self.assertEqual(layers.focused, bool(left))
+            for message in (original, snapshot, await self.core.snapshot()):
+                before = json.dumps(message)
+                private = overlay_event(layers, message, watch=True)["layers"]
+                public = overlay_event(layers, message, watch=False)["layers"]
+                self.assertEqual(before, json.dumps(message))
+                self.assertEqual(set(public), {"overlay"})
+                self.assertEqual(private["overlay"], public["overlay"])
+                if left:
+                    self.assertEqual(private["picksUntilBootMs"], 830000)
+                    self.assertEqual(private["overlay"]["remainingMs"], left)
+                else:
+                    self.assertIsNone(private["overlay"])
+                    self.assertNotIn("Snow Moon", json.dumps(private))
+                    self.assertNotIn("picksUntilBootMs", private)
+            if left:
+                self.assertEqual(self.core.overlay("event", event)["event"], event)
+                queue.get_nowait()
+                self.core.overlay("dismiss", ref)
+                queue.get_nowait()
+            else:
+                with self.assertRaises(ValueError):
+                    self.core.overlay("event", event)
+
+        # A local More is actionable only on its own live revision.
+        advance(0, 0)
+        row = dict(type="picks", focus=True, duration=1500, components=[
+            dict(kind="recommendation", id="film", text="Snow Moon"),
+            dict(kind="button", id="more", text="More")])
+        result = self.core.overlay("show", row)
+        posted = json.dumps(result)
+        ref = dict(id=layers.identifier, revision=1)
+        selected = dict(ref, component="more")
+        advance(125, 1275)
+        live = overlay_event(layers, queue.get_nowait(), watch=True)["layers"]
+        self.assertEqual(live["picksUntilBootMs"], 801500)
+        self.assertEqual(json.dumps(result), posted)
+        self.assertEqual(self.core.overlay("event", selected)["event"], selected)
+        queued = queue.get_nowait()
+        self.core.overlay("update", dict(ref, patch={"duration": 90000}))
+        fresh = queue.get_nowait()
+        advance(125, 1375)
+        stale = overlay_event(layers, queued, watch=True)["layers"]
+        self.assertEqual(stale, {"overlay": None, "event": selected, "retiredPicks": ref})
+        self.assertEqual(overlay_event(layers, queued, watch=False)["layers"],
+                         {"overlay": None, "event": selected})
+        self.assertEqual(overlay_event(layers, fresh, watch=True)["layers"]["picksUntilBootMs"], 891400)
+        with self.assertRaises(ValueError):
+            self.core.overlay("event", selected)
+        ref["revision"] = 2
+        self.assertEqual(self.core.overlay("dismiss", ref), {"overlay": None})
+        dismissed = queue.get_nowait()
+        self.core.overlay("show", row)
+        self.assertEqual(overlay_event(layers, dismissed, watch=True)["layers"],
+                         {"overlay": None, "retiredPicks": ref})
+        self.assertEqual(overlay_event(layers, dismissed, watch=False),
+                         {"event": "overlay", "layers": {"overlay": None}})
+        successor = dict(id=layers.identifier, revision=1)
+        advance(125, 2875)
+        for action, data in (("event", dict(successor, component="more")),
+                             ("update", dict(successor, patch={"duration": 90000})), ("dismiss", successor)):
+            with self.assertRaises(ValueError):
+                self.core.overlay(action, data)
+        self.core.overlay("show", {"type": "confirmation", "text": "Test?"})
+        advance(250, 35000)
+        self.assertTrue(layers.focused)
+        self.assertEqual(self.core.overlay("status", {})["overlay"]["remainingMs"], 29875)
+
+    @patch("overlays.time")
+    async def test_queued_film_rows(self, clock):
+        clock.monotonic.return_value = 100
+        clock.clock_gettime_ns.return_value = 800_000_000_000
         sock = str(self.root / "watch.sock")
         await web.UnixSite(await self.runner(True), sock).start()
         row = {"cards": [{"title": "Snow Moon", "reason": "A quiet evening."}]}
@@ -281,16 +371,18 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 # Both events are queued. Simulate time passing before
                 # either subscriber can start writing to its socket.
                 self.core.present_picks(row)
-                self.core.overlays.deadline = 0
+                clock.clock_gettime_ns.return_value += 31_000_000_000
                 for stream in (tv, browser):
                     expired = await stream.receive_json(timeout=2)
                     self.assertIsNone(expired["layers"]["overlay"])
                     self.assertNotIn("Snow Moon", json.dumps(expired))
 
                 self.core.present_picks(row)
-                self.core.overlays.deadline = time.monotonic() + 5
+                clock.clock_gettime_ns.return_value += 25_000_000_000
                 for stream in (tv, browser):
-                    current = (await stream.receive_json(timeout=2))["layers"]["overlay"]
+                    public = (await stream.receive_json(timeout=2))["layers"]
+                    self.assertEqual(set(public), {"overlay"})
+                    current = public["overlay"]
                     self.assertEqual(current["components"][0]["text"], "Snow Moon")
                     self.assertTrue(0 < current["remainingMs"] <= 5000)
                 ref = {"id": current["id"], "revision": 1}

@@ -4,8 +4,11 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
+import sys
 import tempfile
+import time
 from types import SimpleNamespace
 
 from visus_display import require_private
@@ -13,6 +16,55 @@ from visus_display import require_private
 
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD = (ROOT / "machines/visus" if (ROOT / "machines/visus").exists() else ROOT / "visus") / "dashboard"
+
+# Consume this shared trailing option before the fixture parses its own flags.
+# Never inherit a clock path from the desktop or modify Qt's module paths.
+PICKS_CLOCK = None
+if len(sys.argv) >= 3 and sys.argv[-2] == "--picks-clock":
+    require_private()
+    PICKS_CLOCK = Path(sys.argv[-1]).resolve(strict=True)
+    if PICKS_CLOCK.parent != Path("/nix/store") or not PICKS_CLOCK.name.endswith("-visus-picks-clock"):
+        raise SystemExit("Expected the packaged Picks clock")
+    del sys.argv[-2:]
+
+
+def picks_layers(row):
+    duration = row["remainingMs"]
+    until = time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000 + duration
+    return dict(overlay=dict(row, duration=duration), picksUntilBootMs=until)
+
+
+async def virtual_pointer(root, env):
+    require_private()
+    # Keep one virtual pointer attached. Short-lived wlrctl processes can
+    # disappear before Qt has bound a pointer on a headless Wayland seat.
+    reader, writer = await asyncio.open_unix_connection(root / env["WAYLAND_DISPLAY"])
+
+    def request(obj, opcode, payload):
+        writer.write(struct.pack("=II", obj, ((len(payload) + 8) << 16) | opcode) + payload)
+
+    request(1, 1, struct.pack("=I", 2))  # wl_display.get_registry
+    interface = b"zwlr_virtual_pointer_manager_v1\0"
+    while True:
+        obj, header = struct.unpack("=II", await asyncio.wait_for(reader.readexactly(8), 2))
+        data = await reader.readexactly((header >> 16) - 8)
+        if obj == 2 and data[8:8+len(interface)] == interface:
+            request(2, 0, data[:8] + interface.ljust((len(interface) + 3) & ~3, b"\0") + struct.pack("=II", 1, 3))
+            break
+    request(3, 0, struct.pack("=II", 0, 4))  # create_virtual_pointer on default seat
+    await writer.drain()
+    await asyncio.sleep(.35)
+
+    def move(x, y):
+        request(4, 1, struct.pack("=IIIII", 1, x, y, 1920, 1080))
+        request(4, 4, b"")
+
+    def click():
+        for state in (1, 0):
+            request(4, 2, struct.pack("=III", 2, 272, state))
+            request(4, 4, b"")
+
+    return writer, move, click
 
 
 async def player(address, pid, commands=None):
@@ -70,6 +122,8 @@ async def session(root, stack, test, replies, *, kwin=False):
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", QT_QPA_PLATFORM="wayland",
                QT_QUICK_BACKEND="software", DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/no-system",
                DBUS_SESSION_BUS_ADDRESS=f"unix:path={root}/bus", LANG="C.UTF-8")
+    if PICKS_CLOCK:
+        env["VISUS_PICKS_CLOCK"] = str(PICKS_CLOCK)
     log = stack.enter_context((root / "log").open("w"))
 
     def start(*args):
