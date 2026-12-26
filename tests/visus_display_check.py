@@ -1,4 +1,5 @@
 """Disposable outer sentinels. First run without --regress: no GUI programs."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import socket
@@ -15,6 +16,7 @@ LOCK = Path("/tmp/.X0-lock")
 
 
 def sentinels():
+    guard.require_private()
     X.mkdir()
     LOCK.write_text("sentinel")
     sockets = []
@@ -93,27 +95,57 @@ def negative():
         print("Direct Python, shell, Node and partial namespace refusals passed")
 
 
-def outer(regress=False, relay=None):
+@contextmanager
+def checked_sentinels():
+    """Check the disposable outer display even if a nested command fails."""
     sockets = sentinels()
-    fingerprint = [(p.stat().st_dev, p.stat().st_ino) for p in (LOCK, X / "X0")]
-    negative()
-    env = dict(os.environ, DISPLAY=":0", XAUTHORITY="/tmp/outer", WAYLAND_SOCKET=str(sockets[0].fileno()),
-               WAYLAND_DISPLAY="outer", PULSE_SERVER="outer", DBUS_SESSION_BUS_ADDRESS="outer",
-               SSH_AUTH_SOCK="outer")
-    subprocess.run([*LAUNCH, "isolation-probe"], env=env, pass_fds=(sockets[0].fileno(),), check=True)
-    if regress:
-        for test in (["review"], ["tests/visus-picks-text.py"], ["remote"], ["navigation"]):
-            subprocess.run([*LAUNCH, *test], env=env, check=True, timeout=150)
-    if relay:
-        subprocess.run(["bash", "tests/visus-film-tour.sh", relay, "--start"],
-                       env=env, check=True, timeout=150)
-    assert LOCK.read_text() == "sentinel"
-    assert fingerprint == [(p.stat().st_dev, p.stat().st_ino) for p in (LOCK, X / "X0")]
-    for sock in sockets:
-        with socket.socket(socket.AF_UNIX) as client:
-            client.connect(sock.getsockname())
-            sock.accept()[0].close()
-    print("Outer lock and both socket sentinels intact")
+
+    def fingerprint():
+        return [(s.st_dev, s.st_ino) for s in (LOCK.lstat(), (X / "X0").lstat())]
+
+    before = fingerprint()
+
+    def verify():
+        guard.require_private()
+        assert before == fingerprint(), "Outer lock or socket replaced"
+        assert LOCK.read_text() == "sentinel", "Outer lock changed"
+        for sock in sockets:
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(2)
+                sock.settimeout(2)
+                client.connect(sock.getsockname())
+                sock.accept()[0].close()
+        print("Outer lock and both socket sentinels intact", flush=True)
+
+    try:
+        yield sockets
+    except BaseException as original:
+        try:
+            verify()
+        except BaseException as error:
+            # Keep the child traceback and exit status, even on a double failure.
+            original.add_note(f"Outer sentinel check also failed: {error!r}")
+        raise
+    else:
+        verify()
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def outer(regress=False, relay=None):
+    with checked_sentinels() as sockets:
+        negative()
+        env = dict(os.environ, DISPLAY=":0", XAUTHORITY="/tmp/outer", WAYLAND_SOCKET=str(sockets[0].fileno()),
+                   WAYLAND_DISPLAY="outer", PULSE_SERVER="outer", DBUS_SESSION_BUS_ADDRESS="outer",
+                   SSH_AUTH_SOCK="outer")
+        subprocess.run([*LAUNCH, "isolation-probe"], env=env, pass_fds=(sockets[0].fileno(),), check=True)
+        if regress:
+            for test in (["review"], ["tests/visus-picks-text.py"], ["remote"], ["navigation"]):
+                subprocess.run([*LAUNCH, *test], env=env, check=True, timeout=150)
+        if relay:
+            subprocess.run(["bash", "tests/visus-film-tour.sh", relay, "--start"],
+                           env=env, check=True, timeout=150)
 
 
 if __name__ == "__main__":
