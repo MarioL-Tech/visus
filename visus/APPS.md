@@ -203,6 +203,10 @@ that link for a different title, or replaces the whole shelf and Visus
 keeps your column, the first OK only highlights the new choice.
 Check the title, release OK and press again to open it.
 
+If the row disappears while loading, release OK. When the titles
+return, use an arrow to highlight a card, then press OK. Visus
+doesn't guess which copy of a repeated title to select across the gap.
+
 If scrolling hides a D-pad-selected link, its outline disappears.
 OK first tries to reveal it without opening it. Release OK and press
 again to follow the visible link. A newly opened modal blocks activation

@@ -1050,6 +1050,17 @@ focus and a new history entry took precedence. This does not establish
 identity for duplicate URLs, delayed replacements or changes in a site's
 click handler behind an unchanged URL.
 
+**Slow refresh while holding OK.** After a poster disappeared, Chromium
+clicked a newly focused Retry button during the loading screen. Links
+in the next row received repeats too, without native clicks. The existing
+keydown handler now consumes catalog repeats from that poster press even
+after its outline is gone. It doesn't wait for the row or pick a duplicate.
+The synthetic browser test separates removal and insertion by rendered
+frames. It checks no focus, focus on Retry, and focus on a new link with
+either the same URL or another URL. Release, Right and a fresh OK must
+activate exactly the highlighted occurrence once. This covers Chromium
+autorepeat, not hardware that sends separate presses.
+
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
   focus after the on-screen keyboard. Add offline fixtures for regressions.

@@ -1242,6 +1242,62 @@ app.whenReady().then(async () => {
                 '<section><a href="${prefix}3" id="related">Related</a></section>'`);
         await paintShelf();
         assert(await js("document.activeElement === document.body"), "Shelf recovery crossed a route change");
+        // Keep a real Enter key down across separate paints. A provider may
+        // put focus on a new card even though the viewer never moved there.
+        const pressOK = autoRepeat => page.debugger.sendCommand("Input.dispatchKeyEvent",
+            {...ok, type:"keyDown", autoRepeat, text:"\r"});
+        for (const redirect of ["", "duplicate", "other", "retry"]) {
+            await js(`{
+                const card = (id, number) => '<a id="'+id+'" style="display:inline-block;width:160px;height:85px" ' +
+                    'href="${prefix}'+number+'">'+id+'</a>';
+                document.body.innerHTML = '<main id="slow"><section>' +
+                    card("first", 21) + card("original", 22) + '</section></main>';
+                window.visits = [];
+                const main = document.querySelector("#slow");
+                window.delivered = [];
+                main.onkeydown = e => {
+                    if (e.key === "Enter") window.delivered.push([e.target.id, e.repeat]);
+                };
+                main.onclick = event => {
+                    event.preventDefault();
+                    window.visits.push(event.target.id);
+                    if (event.target.id === "original") {
+                        main.innerHTML = "<p>Loading</p><button id=retry>Retry</button>";
+                        if ("${redirect}" === "retry") main.querySelector("button").focus();
+                    }
+                };
+                window.completeRow = () => {
+                    main.innerHTML = '<section>' + card("duplicate", 22) + card("other", 23) +
+                        card("last", 22) + '</section>';
+                    const id = "${redirect}";
+                    if (id && id !== "retry") document.getElementById(id).focus();
+                };
+                document.querySelector("#first").focus();
+            }`);
+            await browserKey("ArrowRight", 39, "original");
+            assert(await rendered("original"));
+            await pressOK(false);
+            await paintShelf();
+            assert.equal(await js("document.activeElement.id"), redirect === "retry" ? "retry" : "");
+            assert(!await hasRing());
+            await pressOK(true);
+            assert.deepEqual(await js("window.visits"), ["original"], "Held OK activated Retry");
+            await js("window.completeRow()");
+            await paintShelf();
+            assert.equal(await js("document.activeElement.id"), redirect === "retry" ? "" : redirect);
+            assert(!await hasRing(), "Gap guessed a duplicate destination");
+            await pressOK(true);
+            await pressOK(true);
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+            assert.deepEqual(await js("window.visits"), ["original"], "Held OK opened a replacement: " + redirect);
+            assert.deepEqual(await js("window.delivered"), [["original", false]], "Repeats reached the new row");
+            const next = redirect === "other" ? "last" : redirect === "duplicate" ? "other" : "duplicate";
+            await browserKey("ArrowRight", 39, next);
+            assert(await rendered(next));
+            await browserKey("Enter", 13, next);
+            assert.deepEqual(await js("window.visits"), ["original", next]);
+        }
+        console.log(host, "held OK across loading, duplicate destinations and fresh selection passed");
         page.debugger.detach();
         console.log(host, "dynamic shelf, recycled OK, Back and focus ownership passed");
         // A provider sidebar, a shorter middle shelf and an asynchronous detail route.

@@ -506,7 +506,12 @@
                 Math.min(r.bottom, innerHeight) - Math.max(0, r.top) >= innerHeight * .6;
         });
     }
+    // A catalog can remove the poster and focus Retry or a different
+    // title before OK is released. Remember only where this Enter
+    // sequence began. A fresh keydown never inherits the previous press.
+    let posterPress = false;
     window.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.repeat) posterPress = false;
         if (window.visusLoginActive?.()) return;
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
         const key = event.key;
@@ -515,6 +520,15 @@
         // Leave its native focus trap in charge, not the catalog below.
         if (joyn && current?.matches("cmp-banner")) return;
         if (streaming) {
+            if (key === "Enter" && (posterPress || (watched && current === watched)) &&
+                    !document.fullscreenElement && !modalOpen() && !playerActive()) {
+                if (!event.repeat) posterPress = true;
+                else if (posterPress) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return;
+                }
+            }
             // Virtualized shelves can reuse the focused anchor for a different
             // title. Compare at keydown, even before a mutation callback runs.
             if (key === "Enter" && watched && current === watched && current.href !== destination &&
