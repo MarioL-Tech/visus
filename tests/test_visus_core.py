@@ -2950,80 +2950,39 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(spawn.call_args.kwargs["env"]["LC_ALL"], "C.UTF-8")
             spawn.return_value.communicate.assert_awaited_once_with("Grüße aus Wien".encode())
 
-    async def test_stale_search_menu_and_draft(self):
+    async def test_no_generic_search_or_draft_dispatch(self):
         media = self.core.media
         menu = self.core.handset
-        with patch("handset.input_event", new_callable=AsyncMock) as send:
-            media.apps.current = "joyn"
-            media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
-            menu.menu()
-            media.apps.process = Mock(pid=4243, returncode=None, wait=AsyncMock())
-            self.core.publish_active()
-            await self.menu_choice("Search keyboard")
-            self.assertIsNone(menu.typing_for)
-            self.assertIsNone(self.core.overlay("status", {})["overlay"])
-
-            menu.menu()
-            await self.menu_choice("Search keyboard")
-            self.assertIs(menu.typing_for, media.apps.process)
-            data = {"id": menu.menu_id, "revision": 1, "text": "Fixture"}
-            media.apps.process = Mock(pid=4244, returncode=None, wait=AsyncMock())
-            self.core.publish_active()
-            self.assertIsNone(self.core.overlay("status", {})["overlay"])
-            self.assertIsNone(menu.typing_for)
-            self.assertIsNone(menu.menu_id)
-            with self.assertRaises(ValueError):
-                await self.core.handle("handset.type", data, True)
+        with patch("handset.input_event") as send, patch("media.run") as helper:
+            for app in ("netflix", "joyn", "prime", "disney", "spotify", "youtube", "jellyfin"):
+                media.apps.current = app
+                media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+                await self.core.handle("input.key", {"key": "Menu"}, False)
+                self.assertNotIn("keyboard", menu.buttons)
+                self.assertNotIn("type", menu.buttons)
+                self.assertIn("playpause", menu.buttons)
+                self.assertEqual("tab" in menu.buttons, app != "jellyfin")
+                data = {"id": menu.menu_id, "revision": 1, "text": "Fixture"}
+                for local, error in ((True, ValueError), (False, web.HTTPForbidden)):
+                    with self.assertRaises(error):
+                        await self.core.handle("handset.type", data, local)
+                await self.core.handle("handset.press", {"button": "menu"}, True)
+                with self.assertRaises(ValueError):
+                    await self.core.handle("handset.type", data, True)
             send.assert_not_awaited()
-            menu.menu()
-            await self.menu_choice("Search keyboard")
-            data["id"] = menu.menu_id
-            await self.core.handle("handset.type", data, True)
-            send.assert_awaited_once_with("text", {"text": "Fixture"})
+            helper.assert_not_awaited()
 
-    async def test_search_does_not_type_into_parked_spotify(self):
-        media = self.core.media
-        media.apps.current = "spotify"
-        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
-        self.core.handset.menu()
-        await self.menu_choice("Search keyboard")
-        data = {"id": self.core.handset.menu_id, "revision": 1, "text": "Fixture"}
-        with patch("handset.input_event", new_callable=AsyncMock) as send:
-            async with media.lock:
-                typing = asyncio.create_task(self.core.handle("handset.type", data, True))
-                await asyncio.sleep(0)
-                self.assertFalse(typing.done())
-                media.parked = True
-            with self.assertRaises(ValueError):
-                await asyncio.wait_for(typing, 1)
-            send.assert_not_awaited()
-            self.core.publish_active()
-            self.assertIsNone(self.core.overlay("status", {})["overlay"])
-
-    async def test_web_keyboard_bound_to_open_client(self):
-        with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
-                side_effect=self.fake_client), patch("handset.input_event", new_callable=AsyncMock) as send:
-            await self.core.handle("app.launch", {"id": "joyn"}, False)
-            await self.core.handle("input.key", {"key": "Menu"}, False)
-            await self.menu_choice("Search keyboard")
-            menu = self.core.handset
-            data = {"id": menu.menu_id, "revision": 1, "text": "München"}
-            with self.assertRaises(web.HTTPForbidden):
-                await self.core.handle("handset.type", data, False)
-            with self.assertRaises(ValueError):
-                await self.core.handle("handset.type", {**data, "text": "a\nb"}, True)
-            send.assert_not_awaited()
-            await self.core.handle("handset.type", data, True)
-            send.assert_awaited_once_with("text", {"text": "München"})
-            with self.assertRaises(ValueError):
-                await self.core.handle("handset.type", data, True)
-            await self.core.handle("input.key", {"key": "Menu"}, False)
-            await self.menu_choice("Search keyboard")
-            data["id"] = menu.menu_id
-            await self.core.handle("app.launch", {"id": "spotify"}, False)
-            with self.assertRaises(ValueError):
-                await self.core.handle("handset.type", data, True)
-            self.assertEqual(send.await_count, 1)
+    async def test_retired_action_rejected_by_tv_socket(self):
+        sock = str(self.root / "control.sock")
+        await web.UnixSite(await self.runner(True), sock).start()
+        async with aiohttp.ClientSession("http://localhost", connector=aiohttp.UnixConnector(path=sock)) as tv:
+            with patch("handset.input_event") as send, patch("media.run") as helper:
+                response = await tv.post("/api/v1/action", json={
+                    "action": "handset.type", "data": {"id": "obsolete", "revision": 1, "text": "Fixture"}})
+                self.assertEqual(response.status, 400)
+                self.assertNotIn("Fixture", await response.text())
+                send.assert_not_awaited()
+                helper.assert_not_awaited()
 
     async def test_handset_volume_target(self):
         cec = self.core.hardware["cec"] = AsyncMock()

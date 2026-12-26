@@ -4,6 +4,7 @@ let
   dashboardSource = pkgs.lib.fileset.toSource {
     root = ./dashboard;
     fileset = pkgs.lib.fileset.unions [
+      ./dashboard/AddressKeyboard.qml
       ./dashboard/AppIcon.qml
       ./dashboard/AppSettings.qml
       ./dashboard/Appearance.qml
@@ -25,7 +26,6 @@ let
       ./dashboard/QuickSidebar.qml
       ./dashboard/Remote.qml
       ./dashboard/RemoteTest.qml
-      ./dashboard/SearchKeyboard.qml
       ./dashboard/SecretKeyboard.qml
       ./dashboard/SettingsBackdrop.qml
       ./dashboard/SmartHome.qml

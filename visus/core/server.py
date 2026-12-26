@@ -212,13 +212,11 @@ class Core:
         # Clear an old keyboard before another app or Home receives input.
         chrome_lost = self.handset.buttons in (["field"], ["address"]) and (
             not self.media.apps.full_browser or self.media.apps.process is not self.handset.menu_browser)
-        search_lost = self.handset.buttons == ["type"] and self.handset.menu_player != self.media.control_target
-        if chrome_lost or search_lost:
+        if chrome_lost:
             layer = self.overlays.handle("status", {})["overlay"]
             if layer and layer["id"] == self.handset.menu_id:
                 self.overlay("dismiss", {"id": layer["id"], "revision": layer["revision"]})
             self.handset.menu_id = None
-            self.handset.typing_for = None
             self.handset.buttons = []
         self.last_active = self.media.active
         if self.last_active and self.films and self.films.chosen:
@@ -517,9 +515,6 @@ class Core:
                 elif name in ("app.launch", "media.play") and self.media.apps.active == "spotify":
                     self.notify("system", "Could not switch players · Stop Spotify and try again")
                 raise
-        if name == "handset.type":
-            await self.handset.type_text(data)
-            return {"ok": True}
         if name == "handset.browser":
             await self.handset.browser_key(data["key"])
             return {"ok": True}

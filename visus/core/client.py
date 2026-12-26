@@ -38,7 +38,7 @@ def main():
             sys.stdout.flush()
         return 0
     payload = sys.argv[2] if len(sys.argv) > 2 else ""
-    if not payload and action in {"app.server", "ha.configure", "ha.control", "ha.favorite", "handset.type"}:
+    if not payload and action in {"app.server", "ha.configure", "ha.control", "ha.favorite"}:
         payload = sys.stdin.readline(131073)
     body = json.dumps({"action": action, "data": json.loads(payload or "{}")})
     client.request("POST", "/api/v1/action", body, {"Content-Type": "application/json"})

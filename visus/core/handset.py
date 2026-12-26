@@ -12,7 +12,6 @@ class Handset:
         self.core = core
         self.path = config / "handset.json"
         self.menu_id = None
-        self.typing_for = None
         self.menu_browser = None
         self.menu_player = None
         self.enter_window = None
@@ -50,8 +49,9 @@ class Handset:
                 choices = [("Address or search", "address"), pointer] + scroll + fields + [
                     tab, ("Close browser", "home")]
         elif self.core.media.active:
-            web = self.core.media.active in CLIENTS and self.core.media.active not in ("youtube", "jellyfin")
-            choices += [("Play / pause", "playpause"), ("Search keyboard", "keyboard") if web else ("Stop", "stop")]
+            choices.append(("Play / pause", "playpause"))
+            if self.core.media.active in ("mpv", "youtube", "jellyfin"):
+                choices.append(("Stop", "stop"))
             if self.core.media.active != "youtube":
                 choices += [("−10 seconds", "rewind"), ("+10 seconds", "forward")]
         elif self.core.media.spotify_pid:
@@ -83,7 +83,6 @@ class Handset:
         self.menu_browser = self.core.media.apps.process if browser else None
         self.menu_player = self.core.media.control_target
         self.enter_window = enter_window
-        self.typing_for = None
         self.buttons = [button for _, button in choices]
         self.core.emit("overlay", layers=self.core.overlay("status", {}))
 
@@ -106,34 +105,6 @@ class Handset:
                 await self.core.playback("media.control", {"command": button}, target=self.menu_player)
         else:
             await self.press(button)
-
-    def keyboard(self):
-        app = self.core.media.active
-        if (self.menu_player != self.core.media.control_target or self.core.media.apps.full_browser
-                or app not in CLIENTS or app in ("youtube", "jellyfin")):
-            return
-        self.typing_for = self.core.media.apps.process
-        result = self.core.overlays.handle("show", {
-            "type": "ui", "text": "Search keyboard", "focus": True, "duration": 120000,
-        })
-        self.menu_id = result["overlay"]["id"]
-        self.buttons = ["type"]
-        self.core.emit("overlay", layers=self.core.overlay("status", {}))
-
-    async def type_text(self, data):
-        # Never submit the form automatically or replay text into another app.
-        text = data["text"]
-        if (self.buttons != ["type"] or not self.menu_id or data["id"] != self.menu_id
-                or not isinstance(text, str) or not text.isprintable() or not 1 <= len(text) <= 128):
-            raise ValueError()
-        async with self.core.media.lock:
-            if (self.menu_player != self.core.media.control_target or not self.core.media.active
-                    or self.core.media.apps.process is not self.typing_for):
-                raise ValueError()
-            self.core.overlay("dismiss", {"id": data["id"], "revision": data["revision"]})
-            self.menu_id = None
-            self.typing_for = None
-            await input_event("text", {"text": text})
 
     async def tv(self, action):
         result = await self.core.hardware["cec"].handle(action, {})
@@ -276,8 +247,6 @@ class Handset:
         elif button == "pointer":
             if await run("hyprctl", "eval", "visusTogglePointer()") != "ok":
                 raise RuntimeError("Could not switch pointer mode")
-        elif button == "keyboard":
-            self.keyboard()
         elif button == "saver" and not self.core.media.active:
             self.core.emit("saver", private=True)
         elif button in ("ok", "back"):

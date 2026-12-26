@@ -346,9 +346,8 @@ FocusScope {
             font.pixelSize: Appearance.px(32); fontSizeMode: Text.Fit; minimumPixelSize: 22
             text: serverHold.address || "Clear the saved address and choose a server in Jellyfin"
         }
-        SearchKeyboard {
+        AddressKeyboard {
             id: addressBoard
-            addressMode: true
             visible: view.editingAddress
             onCancel: {
                 view.editingAddress = false

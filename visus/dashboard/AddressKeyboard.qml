@@ -1,47 +1,38 @@
 import QtQuick
 
-// Non-secret search text or a server address. The caller handles review
+// Local server address only. The caller handles review
 // and authorization. Never forward the draft as an overlay event.
 Rectangle {
     id: board
     signal submit(string text)
     signal cancel()
-    property bool addressMode: false
     property bool capitals: false
     property string query: ""
-    property int selected: 10
-    readonly property int limit: addressMode ? 512 : 128
+    property int selected: 0
+    readonly property int limit: 512
     readonly property string letters: "qwertzuiopasdfghjklyxcvbnm"
-    readonly property var keys: addressMode
-        ? ["https://", "http://", ".", ":", "/", "-", "_", "~", "[", "]"]
+    readonly property var keys: ["https://", "http://", ".", ":", "/", "-", "_", "~", "[", "]"]
             .concat(("1234567890" + (capitals ? letters.toUpperCase() : letters)).split(""))
             .concat(["Shift", "Erase", "Clear", "Done"])
-        : ("1234567890" + "qwertzuiop" + "asdfghjklö" + "yxcvbnmüäß").split("")
-            .concat(["-", ".", ":", "'", "&", "/", "Space", "Erase", "Clear", "Type"])
 
     width: 1260; height: 650; radius: 25
     color: "#fc101116"; border.color: "#42bfeaff"
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom; anchors.bottomMargin: 48
-    onVisibleChanged: { query = ""; capitals = false; selected = addressMode ? 0 : 10 }
+    onVisibleChanged: { query = ""; capitals = false; selected = 0 }
 
     function choose(index) {
         selected = index
         const key = keys[index]
-        if (key === "Type") {
-            if (query.length) submit(query)
-        } else if (key === "Done") submit(query)
+        if (key === "Done") submit(query)
         else if (key === "Shift") capitals = !capitals
-        else if (addressMode && (key === "https://" || key === "http://")) {
+        else if (key === "https://" || key === "http://") {
             const updated = key + query.replace(/^https?:\/\//i, "")
             if (updated.length <= limit) query = updated
         }
         else if (key === "Clear") query = ""
         else if (key === "Erase") query = query.slice(0, -1)
-        else {
-            const addition = key === "Space" ? " " : key
-            if (query.length + addition.length <= limit) query += addition
-        }
+        else if (query.length + key.length <= limit) query += key
     }
     function keyPress(event) {
         switch (event.key) {
@@ -62,12 +53,11 @@ Rectangle {
 
     Text {
         x: 46; y: 30; color: "#bed7ec"; font.pixelSize: Appearance.px(26)
-        text: board.addressMode ? "Done   Review address       Back   Discard edits       No credentials or tokens" :
-              "Text may go to the wrong field. Press Back, not Type. Use OK on the site's search box."
+        text: "Done   Review address       Back   Discard edits       No credentials or tokens"
     }
     Text {
         x: 46; y: 86; width: 1150; textFormat: Text.PlainText
-        text: board.query || (board.addressMode ? "Server address" : "Search text · not for passwords")
+        text: board.query || "Server address"
         color: board.query ? "white" : "#92a7bd"
         elide: Text.ElideLeft; font.pixelSize: Appearance.px(42)
     }

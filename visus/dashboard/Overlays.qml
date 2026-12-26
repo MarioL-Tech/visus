@@ -16,9 +16,8 @@ PanelWindow {
     property var handset: []
     property var target: []
     readonly property bool chrome: handset.length === 1 && (handset[0] === "field" || handset[0] === "address")
-    readonly property bool typing: chrome || handset[0] === "type"
     readonly property bool picking: current?.type === "picks"
-    readonly property bool sidebar: handset.length > 0 && !typing
+    readonly property bool sidebar: handset.length > 0 && !chrome
     readonly property bool interactive: current?.focus ?? false
     readonly property string placement: current?.position ?? "top-right"
     readonly property string kind: current?.type ?? "system"
@@ -37,7 +36,7 @@ PanelWindow {
     WlrLayershell.namespace: "visus-overlay"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: interactive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-    mask: Region { item: osd.picking ? picks : osd.chrome ? chromeBoard : osd.typing ? keyboard : osd.sidebar ? drawer : osd.interactive ? panel : null }
+    mask: Region { item: osd.picking ? picks : osd.chrome ? chromeBoard : osd.sidebar ? drawer : osd.interactive ? panel : null }
 
     function sync(snapshot) {
         const next = snapshot?.overlay ?? null
@@ -128,22 +127,6 @@ PanelWindow {
         columnIndex = Math.max(0, Math.min(rows[selected].choices.length - 1, columnIndex + dx))
     }
     Timer { id: expiry; onTriggered: osd.sync(null) }
-    Process {
-        id: writer
-        property string payload
-        command: ["visusctl", "handset.type"]
-        onStarted: {
-            write(payload + "\n")
-            stdinEnabled = false
-            payload = ""
-        }
-        onExited: (code, status) => {
-            payload = ""
-            if (code !== 0 || status !== 0)
-                osd.action("notification.show", {text: "Could not type in the current app"})
-        }
-    }
-
     // The local draft never enters a Visus event, Core request or argv.
     TextInput {
         id: draft
@@ -187,10 +170,9 @@ PanelWindow {
                 picks.keyPress(event)
                 return
             }
-            if (osd.typing) {
+            if (osd.chrome) {
                 event.accepted = true
-                if (osd.chrome) chromeBoard.keyPress(event)
-                else keyboard.keyPress(event)
+                chromeBoard.keyPress(event)
                 return
             }
             switch (event.key) {
@@ -251,20 +233,6 @@ PanelWindow {
                 osd.dismiss()
             }
         }
-        SearchKeyboard {
-            id: keyboard
-            visible: osd.typing && !osd.chrome
-            onCancel: osd.dismiss()
-            onSubmit: text => {
-                if (writer.running) return
-                const data = osd.identity()
-                data.text = text
-                writer.payload = JSON.stringify(data)
-                writer.stdinEnabled = true
-                osd.sync(null)
-                writer.running = true
-            }
-        }
         QuickSidebar {
             id: drawer
             visible: osd.sidebar
@@ -278,7 +246,7 @@ PanelWindow {
         }
         Panel {
             id: panel
-            visible: !osd.sidebar && !osd.typing && !osd.picking
+            visible: !osd.sidebar && !osd.chrome && !osd.picking
             width: osd.rows.length ? 890 : 610
             height: contents.height + 64
             x: osd.placement === "center" ? (parent.width - width) / 2 : osd.placement.endsWith("left") ? 60 : parent.width - width - 60

@@ -1,9 +1,8 @@
-"""Offline Menu → Search keyboard test with Core, Quickshell and Electron."""
+"""Retired Menu typing and native field navigation with Core, Quickshell and Electron."""
 import asyncio
 import os
 from pathlib import Path
 import shlex
-import subprocess
 import sys
 from unittest.mock import patch
 
@@ -42,20 +41,6 @@ async def keyboard(tv):
                 stdout=asyncio.subprocess.DEVNULL)
             assert await proc.wait() == 0
 
-        def board_visible():
-            # Sample the bottom of Q below the mint Classic Videos tile.
-            # Both surfaces can paint the same accent at the key's top.
-            ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "395,704 4x4", "-"], env=tv.env)
-            return ppm.endswith(bytes.fromhex("83f7d1") * 16)
-
-        async def open_board():
-            await remote("menu")
-            await asyncio.sleep(.45)
-            await tv.keys(*(["Down"] * core.handset.buttons.index("keyboard")))
-            await remote("ok")
-            await tv.wait_for(lambda: core.handset.buttons == ["type"] and core.overlays.current)
-            await tv.wait_for(board_visible)
-
         async def check(state):
             await tv.wait_for(lambda: core.overlays.current is None)
             await asyncio.sleep(.45)
@@ -65,34 +50,20 @@ async def keyboard(tv):
             await tv.wait_for(lambda: (tv.root / "ready").exists())
             tv.start("qs", "--path", str(DASHBOARD / "shell.qml"))
             await tv.wait_for(lambda: bool(core.subscribers))
-            await open_board()
-            await tv.keys("Return", "Escape")
+            await remote("menu")
+            await tv.wait_for(lambda: core.handset.menu_id and core.overlays.current)
+            assert "keyboard" not in core.handset.buttons and "type" not in core.handset.buttons
+            assert "Search keyboard" not in core.overlays.current["components"][0]["items"]
+            await asyncio.sleep(.45)
+            await tv.keys("Escape")
             await check("empty")
-            # Simulate the client disappearing while an unfinished query
-            # is visible. Reuse the blank fixture to observe stray input.
-            await open_board()
-            await tv.keys("Return")
-            core.media.apps.process = None
-            core.publish_active()
-            await tv.wait_for(lambda: not board_visible())
-            await check("empty")
-            core.media.apps.process = browser
-            core.publish_active()
-            await open_board()
-            await tv.keys("Return", "Down", "Down", *(["Right"] * 7), "Return")  # qü
-            await tv.keys("Up", "Up", *(["Left"] * 7), "Return")  # q
-            await tv.keys("Down", "Down", "Down", *(["Right"] * 9), "Return")
-            await check("inserted")
-            await open_board()
-            await tv.keys("Down", "Down", *(["Right"] * 9), "Return", "Down", "Return")
-            await check("reopened")
-            print("Search keyboard cancellation, UTF-8 insertion and reopening passed")
+            print("No Menu search draft; dismissal left the field untouched")
             # Move into an opaque embedded prompt, then back one field.
             for action, choice, activate in [
                 ("tab", "reject", False), ("tab", "accept", False), ("backtab", "reject", True),
                 ("tab", "accept", True), ("tab", "prefs", True),
             ]:
-                await core.handle("handset.press", {"button": "menu"}, True)
+                await remote("menu")
                 await asyncio.sleep(.45)
                 await tv.keys(*(["Down"] * core.handset.buttons.index(action)), "Return")
                 await check("focus-" + choice)

@@ -293,9 +293,8 @@ FocusScope {
         x: 100; y: 258; width: 1720; visible: view.keyboardField >= 0
         text: view.keyboardField === 0 ? "Server URL" : "Long-lived access token"
     }
-    SearchKeyboard {
+    AddressKeyboard {
         id: addressBoard
-        addressMode: true
         visible: view.keyboardField === 0
         onCancel: { view.keyboardField = -1; view.focusField(0) }
         onSubmit: text => {

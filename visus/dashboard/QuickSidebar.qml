@@ -16,7 +16,7 @@ Rectangle {
         smart: "smart", menu: "back",
         scrollUp: "rewind", scrollDown: "forward", nextTab: "apps",
         field: "remote", enter: "forward", address: "browser",
-        tab: "forward", backtab: "rewind", home: "home", settings: "settings", playpause: "play", stop: "stop", keyboard: "search",
+        tab: "forward", backtab: "rewind", home: "home", settings: "settings", playpause: "play", stop: "stop",
         rewind: "rewind", forward: "forward", target: "remote", mute: "mute",
         television: "cec", source: "cec", input: "input", on: "power", standby: "power",
         confirm: "power", cancel: "back", saver: "display", pointer: "remote"

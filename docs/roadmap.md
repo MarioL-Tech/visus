@@ -408,7 +408,7 @@ all consent, account selection and real-device validation.
     Back cancelled, Type inserted `qüq` without Enter and reopening appended
     `ß` in an offline Electron field. All 61 Python tests and the local
     TV host build passed. This tested encoding, not field identity.
-    Do not use Menu → Search keyboard on the TV.
+    The generic Menu keyboard has since been removed.
   - **Login opening.** On an offline Spotify login form, OK failed after focus fell back to the page
     body. OK now focuses the first visible login field and opens the
     keyboard in this case. Pointer clicks and text inputs marked for email
@@ -714,12 +714,8 @@ Chrome and Jellyfin packaging separately; child-owned sessions are refused.
   remote and handset commands wait. No command should cross that switch.
   Earlier checks before a fallback key could not establish compositor
   focus or rule out an earlier effect. Verified playback supersedes them.
-  Search keyboard could follow an old menu into a new instance of the same
-  app. The menu and submitted text now require the original foreground
-  player. Publishing a change clears the old keyboard. This does not
-  protect against field changes in the same player. Check an unfinished
-  draft, parked Spotify, a rejected stale submission and fresh UTF-8 input
-  with `test_visus_core.py` and the private `tests/visus-keyboard.py`.
+  The former generic search draft could also survive a field change in
+  the same player. See the Menu removal below.
   Queued Next/Previous field could reach Home after Spotify was parked.
   Synthetic tests now cover both directions, a replacement browser and a
   new focused panel. Keep native field movement on an unchanged page.
@@ -1129,13 +1125,15 @@ focus. The four offline catalogs check the query, outline, Right and
 Up to edit again without opening a title or submitting. The two wide
 search fixtures also leave Down to the site's expanded suggestions.
 
-**Menu → Search keyboard: do not use.** In an isolated browser with two
+**Menu → Search keyboard removed.** In an isolated browser with two
 fictional search fields, the Menu keyboard still attempted to type after
 the original field lost focus, was replaced with a copy or yielded focus
 to the other field. The test intercepted the attempt before sending text.
-Stale overlays were rejected. Use **OK** on a recognized search box to
-open the in-page keyboard. If it doesn't appear, stop. If the Menu
-keyboard is open, press **Back** to cancel, not **Type**.
+The menu entry, draft, Type writer and `handset.type` action are gone.
+Use **OK** on a recognized search box to open the in-page keyboard.
+The private Menu check covers dismissal without edits and movement
+between embedded fields. Server editors now use an address-only board.
+The phone's separate focused-window text input is unchanged.
 
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring

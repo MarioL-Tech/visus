@@ -229,8 +229,7 @@ to open it. Up/Down counts columns on the visible page of each row.
 search box and press **OK** to open the in-page keyboard. This works on
 recognized Netflix, Prime Video, Disney+, Joyn Austria and Spotify searches.
 If the keyboard doesn't appear or you lose track of focus, cancel the
-search rather than typing blindly. **Do not use Menu → Search keyboard.**
-If that panel is open, press **Back** to cancel, not **Type**.
+search rather than typing blindly. There is no separate Menu search draft.
 
 The in-page keyboard edits the search box directly. Typing replaces
 selected text. Back closes the keyboard without submitting. If the site
@@ -570,15 +569,17 @@ Run `python3 -I -B tests/visus_display.py navigation` for the offline focus test
 
 For Jellyfin, test an existing signed-in profile as well as a fresh setup. A working Connect button is not a library test. On a test server with at least two libraries and two movies, start with a saved Desktop layout, launch from Visus, move right and left across My Media, open Movies with OK, then move to another title and open its details. Repeat after Home and relaunch with no mouse input. Check that the selected card stays outlined between phone keypresses, sign-in persists, and the page does not keep reloading.
 
-**Do not use Menu → Search keyboard.** Your draft is visible on the TV.
-Press **Back** to cancel without sending it. The local
-`handset.type` command checks the overlay and browser process, not the
-original field. A page can replace the search box or move focus while
-the menu is open. **Type** could then send the draft to another control
-in the same browser. Use only the in-page keyboard opened with **OK**
-on a recognized search box. If it doesn't appear, cancel the search.
+The generic **Menu → Search keyboard** and its Type action were removed.
+A site could replace the intended field while the menu was open. Use
+**OK** on a recognized search box. The Chrome Browser address bar, local
+server address editors and the phone's explicit text input are separate.
+Phone text still goes to the currently focused window.
 
-Run `python3 -I -B tests/visus_display.py tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), grim, wtype and Electron available. It drives the Menu and OK helper in a private Wayland session and checks the rendered Q key, cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
+Run `python3 -I -B tests/visus_display.py tests/visus-keyboard.py` after
+the isolation check, with aiohttp, dbus-next, dbus-daemon, Sway, Quickshell
+(`qs`), wtype and Electron available. It checks that Menu leaves an offline
+field untouched and Next/Previous field still work. In-page search is
+covered by `tests/visus-navigation.cjs`.
 
 ## Playback limitations and checks on the TV host
 

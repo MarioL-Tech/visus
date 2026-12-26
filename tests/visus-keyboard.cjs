@@ -23,6 +23,8 @@ app.whenReady().then(async () => {
                 window.frameStatus = event.data;
         };
         field.focus();
+        window.edited = false;
+        field.oninput = () => { window.edited = true; };
         window.submitted = false;
         field.onkeydown = event => { if (event.key === "Enter") window.submitted = true; };
         true;
@@ -31,8 +33,7 @@ app.whenReady().then(async () => {
     setInterval(async () => {
         const status = await page.executeJavaScript(`
             window.submitted ? "unexpected-enter" :
-            window.frameStatus || (field.value === "qüq" ? "inserted" :
-            field.value === "qüqß" ? "reopened" : field.value ? "partial" : "empty")
+            window.edited ? "unexpected-input" : window.frameStatus || "empty"
         `);
         fs.writeFileSync('state', status);
     }, 75);
