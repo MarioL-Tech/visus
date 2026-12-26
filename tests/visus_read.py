@@ -127,7 +127,14 @@ class ReadOnce:
         if key == "stop":
             self.stop()
             return
-        if source != "local" or repeat or not self.details_open:
+        if source != "local" or not self.details_open:
+            return
+        # Up leaves the Read control. Never keep its OK armed across
+        # navigation, even if a held direction generated that movement.
+        if key not in ("down", "ok"):
+            self.stop()
+            return
+        if repeat:
             return
         if self.phase == "ready" and key == "down" and self.current():
             self.phase = "read-once"

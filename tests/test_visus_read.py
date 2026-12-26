@@ -239,6 +239,22 @@ class ReadTest(unittest.IsolatedAsyncioTestCase):
     async def test_local_scope_and_interruptions(self):
         self.assertEqual(await exercise(Stub), 52)
 
+    def test_leaving_read_focus_cannot_spend_later_ok(self):
+        trial = Trial(Stub, index=0)
+        trial.details()
+        read = trial.read
+        read.local("local", "down")
+        self.assertEqual(read.phase, "read-once")
+        read.local("local", "up")
+        read.local("local", "ok", repeat=True)
+        read.local("local", "ok")
+        trial.press()
+        trial.advance()
+        self.assertFalse(trial.owner.used)
+        self.assertFalse(trial.sink.requests)
+        self.assertEqual(read.phase, "retired")
+        trial.unchanged()
+
     def test_visual_only_and_late_results(self):
         legacy = Trial(lambda *_: None)
         legacy.details()
