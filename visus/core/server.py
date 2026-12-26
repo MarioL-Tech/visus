@@ -115,14 +115,16 @@ class Core:
             pass
         return DEFAULTS
 
+    def film_offer(self):
+        return self.films.id if self.films and self.films.current() else ""
+
     async def snapshot(self):
         return {"event": "snapshot", "active": self.media.active, "fullBrowser": self.media.apps.full_browser,
                 "photo": self.photos.snapshot(),
                 "spotifyPid": self.media.spotify_pid,
                 "remoteEnabled": self.remote_enabled,
-                "filmOffer": self.films.id if self.films else "",
                 "shortcuts": self.favorites(), "preferences": systeminfo.preferences(),
-                "layers": self.overlay("status", {})}
+                "layers": self.overlay("status", {}), "filmOffer": self.film_offer()}
 
     def prompt_active(self):
         now = time.monotonic()
@@ -138,9 +140,14 @@ class Core:
                 or self.overlay("status", {})["overlay"])
 
     def present_picks(self, data):
+        # The HTTP handler checked the request key after reading the body.
+        # Pin that same grant across validation and the final busy check.
+        key = self.assistant.key
         row = assistant_row(data)
         if self.film_busy() or (self.films and self.films.ws.closed):
             raise web.HTTPConflict()
+        if key:
+            self.assistant.check(key)
         # No await between the final authorization check and consumption.
         if self.films:
             self.films.finish(quiet=True)
@@ -176,6 +183,10 @@ class Core:
 
     async def poll(self):
         while True:
+            # Existing housekeeping also retires idle offers after resume,
+            # even if the event-loop timer still has awake time left.
+            if self.films:
+                self.films.current()
             self.photos.expire()
             self.media.apps.report_signin_exit()
             player = self.media.player
@@ -432,8 +443,10 @@ class Core:
         if local and name in ("assistant.invite", "assistant.link", "assistant.cancel"):
             # A restricted issuer must never supersede an owner's existing
             # ticket or presentation. Check and issue without yielding.
+            if self.films and name != "assistant.cancel":
+                self.films.expire()
             if name == "assistant.link" and set(data) == {"ifIdle"} and data["ifIdle"] is True:
-                if self.assistant.deadline > asyncio.get_running_loop().time():
+                if self.assistant.active():
                     raise web.HTTPConflict()
             elif data:
                 raise ValueError("No parameters expected")
@@ -447,7 +460,10 @@ class Core:
                 raise web.HTTPConflict()
             if not self.pairing.origin:
                 raise ValueError("Requires the private HTTPS listener")
-            return self.assistant.issue(link=name == "assistant.link")
+            issued = self.assistant.issue(link=name == "assistant.link")
+            if not issued:
+                raise web.HTTPConflict()
+            return issued
         if not local and name == "app.launch" and ("original" in data or data.get("id") == "browser"):
             raise web.HTTPForbidden()
         if local and self.media.apps.signing_in and name in ("app.home", "handset.press", "handset.browser", "input.key"):

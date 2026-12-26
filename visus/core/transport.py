@@ -37,6 +37,30 @@ def device_id(key):
     return "-".join(label[i:i + 4] for i in (0, 4, 8))
 
 
+SECOND_NS = 1_000_000_000
+
+
+class ClockUnavailable(OSError):
+    pass
+
+
+def boot_ns():
+    try:
+        now = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError, ValueError) as error:
+        raise ClockUnavailable from error
+    if type(now) is not int or now < 0:
+        raise ClockUnavailable
+    return now
+
+
+def before(deadline, until_ns):
+    # Keep the original loop cap, but count suspend as well. Never compare
+    # timestamps across clocks or derive a new budget on wake.
+    now = asyncio.get_running_loop().time()
+    return boot_ns() < until_ns and now < deadline
+
+
 class AssistantInvite:
     """One outstanding link OR presentation grant, never a paired remote."""
 
@@ -47,29 +71,54 @@ class AssistantInvite:
     def cancel(self):
         self.key = ""
         self.deadline = 0
+        self.until_ns = 0
         self.target = None
         self.link = False
 
-    def issue(self, *, link=False, until=None):
+    def active(self):
+        # Idle checks also need a clock. A failed sample is neither a live
+        # credential nor evidence that a new session may start.
+        try:
+            return before(self.deadline, self.until_ns)
+        except ClockUnavailable:
+            self.cancel()
+            raise
+
+    def issue(self, *, link=False, selection=None):
+        self.cancel()
         now = asyncio.get_running_loop().time()
-        seconds = 90 if until is None else min(90, int(until - now))
+        boot = boot_ns()
+        seconds = 90
+        if selection:
+            seconds = min(seconds, int(selection.timer.when() - now),
+                          (selection.until_ns - boot) // SECOND_NS)
         if seconds < 1:
             return None
         token = secrets.token_urlsafe(32)
         self.link = link
         self.key = digest(token)
         self.deadline = now + seconds
+        self.until_ns = boot + seconds * SECOND_NS
         self.target = (self.pairing.origin, self.pairing.generation)
         if link:
-            return {"link": token, "expiresIn": 90, "origin": self.pairing.origin}
-        return {"token": token, "expiresIn": seconds, "origin": self.pairing.origin,
-                "audience": sorted(device_id(key) for key in self.pairing.devices)}
+            result = {"link": token, "expiresIn": 90, "origin": self.pairing.origin}
+        else:
+            result = {"token": token, "expiresIn": seconds, "origin": self.pairing.origin,
+                      "audience": sorted(device_id(key) for key in self.pairing.devices)}
+        if not self.active():
+            self.cancel()
+            return None
+        return result
 
     def check(self, key, *, link=False):
-        if (link != self.link or asyncio.get_running_loop().time() >= self.deadline
-                or not hmac.compare_digest(self.key, key)
+        if (link != self.link or not self.key or not hmac.compare_digest(self.key, key)
                 or self.target != (self.pairing.origin, self.pairing.generation)):
             raise web.HTTPUnauthorized()
+        try:
+            if not self.active():
+                raise web.HTTPUnauthorized()
+        except ClockUnavailable:
+            raise web.HTTPUnauthorized() from None
 
 
 class FilmSession:
@@ -80,12 +129,50 @@ class FilmSession:
         self.ws = web.WebSocketResponse(heartbeat=10, timeout=1, max_msg_size=64)
         self.id = ""
         self.chosen = False
+        self.invited = False
         self.timer = None
+        self.until_ns = 0
 
     def limit(self, seconds):
+        self.arm(asyncio.get_running_loop().time() + seconds, boot_ns() + seconds * SECOND_NS)
+
+    def arm(self, deadline, until_ns):
         if self.timer:
             self.timer.cancel()
-        self.timer = asyncio.get_running_loop().call_later(seconds, self.finish)
+        self.until_ns = until_ns
+        self.timer = asyncio.get_running_loop().call_at(deadline, self.current)
+
+    def expire(self):
+        if self.core.films is not self or not self.timer:
+            return
+        try:
+            if not before(self.timer.when(), self.until_ns) or (self.invited and not self.core.assistant.key):
+                self.finish()
+        except ClockUnavailable:
+            self.finish()
+            raise
+
+    def current(self):
+        # Housekeeping and projections must keep working on clock failure.
+        # Admission uses expire() directly so the failing attempt is refused.
+        try:
+            self.expire()
+        except ClockUnavailable:
+            return False
+        return self.core.films is self
+
+    def advance(self, seconds):
+        # Keep the old cutoff through setup of the next stage. A timer
+        # callback alone cannot veto a handoff queued across suspend.
+        previous = (self.timer.when(), self.until_ns) if self.timer else None
+        try:
+            self.limit(seconds)
+            if self.current() and (not previous or before(*previous)):
+                return True
+        except ClockUnavailable:
+            pass
+        self.finish()
+        return False
 
     def finish(self, *, quiet=False):
         if self.core.films is not self:
@@ -98,7 +185,8 @@ class FilmSession:
         self.core.assistant.cancel()
         # Presentation only. Never put an owner decision or reason on the TV.
         self.core.emit("films", private=True, filmOffer="", filmQuiet=quiet)
-        if self.ws.prepared and not self.ws.closed:
+        # During prepare() the writer may not be ready to close yet.
+        if self.id and self.ws.prepared and not self.ws.closed:
             asyncio.create_task(self.ws.close())
 
     async def choose(self, data):
@@ -108,23 +196,29 @@ class FilmSession:
             raise web.HTTPConflict()
         # A queued key can run before an already due expiry callback.
         # Never replace an expired offer with a fresh review deadline.
-        if asyncio.get_running_loop().time() >= self.timer.when():
-            self.finish()
+        if not self.current():
             raise web.HTTPConflict()
         self.chosen = True
         self.core.invalidate_phone_media()
-        self.limit(210)  # owner decision, inference and review
+        if not self.advance(210):  # owner decision, inference and review
+            raise web.HTTPConflict()
         await self.ws.send_json({"mood": data["mood"]})
+        self.current()
 
     async def serve(self, request, *, linked=False):
         core = self.core
+        if core.films:
+            core.films.expire()
         if core.films or not core.pairing.origin:
             raise web.HTTPConflict()
         if linked:
             core.assistant.check(request["key"], link=True)
             if not self.ws.can_prepare(request).ok:
                 raise web.HTTPBadRequest()
-        elif core.assistant.deadline > asyncio.get_running_loop().time():
+            core.assistant.check(request["key"], link=True)
+            # Consume the ticket, but keep its original bounds through upgrade.
+            self.arm(core.assistant.deadline, core.assistant.until_ns)
+        elif core.assistant.active():
             raise web.HTTPConflict()
         # Consume and reserve before the first await. A failed upgrade after
         # this point requires a fresh link, never a replay.
@@ -132,23 +226,33 @@ class FilmSession:
         core.films = self
         try:
             await self.ws.prepare(request)
-            if core.films is not self:
+            if not self.current():
                 await self.ws.close()
                 return self.ws
             self.id = secrets.token_hex(16)
-            self.limit(90)
+            if self.ws.closed or not self.advance(90):
+                return self.ws
             core.emit("films", private=True, filmOffer=self.id)
             async for message in self.ws:
-                if (core.films is not self or not self.chosen or message.data != "invite"
-                        or core.assistant.key or core.film_busy()):
+                if (core.films is not self or not self.chosen or self.invited or message.data != "invite"
+                        or core.assistant.key or self.ws.closed or core.film_busy() or not self.current()):
                     break
+                # Losing a grant (including on clock failure) cannot reopen
+                # the one invitation on this connection.
+                self.invited = True
                 # Never extend the selection deadline for a late invitation.
-                grant = core.assistant.issue(until=self.timer.when())
+                try:
+                    grant = core.assistant.issue(selection=self)
+                except ClockUnavailable:
+                    break
                 if not grant:
                     break
-                self.timer.cancel()
-                self.timer = asyncio.get_running_loop().call_at(core.assistant.deadline, self.finish)
+                self.arm(core.assistant.deadline, core.assistant.until_ns)
+                if not self.current():
+                    break
                 await self.ws.send_json(grant)
+                if not self.current():
+                    break
         finally:
             self.finish()
         return self.ws
@@ -438,13 +542,6 @@ def application(core, assets, local=False):
                     break
                 if not local and event["event"] == "ha":
                     event = {**event, "state": phone_fields(event["state"])}
-                # Never apply a queued clear (or offer) to a newer session.
-                if local and event["event"] == "films":
-                    if event["filmOffer"] != (core.films.id if core.films else ""):
-                        continue
-                    if ws:
-                        # The footer is for the dashboard's private watch pipe only.
-                        event = {"event": "films", "filmOffer": event["filmOffer"]}
                 # The private receiver may have closed or replaced its file
                 # while this event waited. Keep initial snapshots complete,
                 # but never replay old prompts, senders or image paths.
@@ -456,6 +553,16 @@ def application(core, assets, local=False):
                     elif event["photo"] != current_photo:
                         continue
                 event = overlay_event(core.overlays, event, watch=local and not ws)
+                # Refresh a full initial snapshot, but never apply a queued
+                # delta (including a quiet clear) to a replacement session.
+                if local and event["event"] == "snapshot":
+                    event = {**event, "filmOffer": core.film_offer()}
+                elif local and event["event"] == "films":
+                    if event["filmOffer"] != core.film_offer():
+                        continue
+                    if ws:
+                        # The footer is for the dashboard's private watch pipe only.
+                        event = {"event": "films", "filmOffer": event["filmOffer"]}
                 if ws:
                     await response.send_json(event)
                 else:
