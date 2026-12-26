@@ -18,6 +18,8 @@ const types = { html: 'text/html', js: 'application/javascript', css: 'text/css'
 const calls = [];
 let finishPair;
 let backgroundReads = false;
+let player = {active:'joyn', background:'', mediaView:'1'.repeat(32)};
+let partial = false;
 let revoked = false;
 let cancelStatus = 503;
 let photoChecks = [];
@@ -66,10 +68,20 @@ async function serve(request) {
     if (backgroundReads && body.action === 'remote.state') {
       assert.deepEqual(calls.pop(), ['/api/v1/action', 'Bearer test-token', {action: 'remote.state', data: {}}]);
     }
-    if (body.action === 'remote.state') return Response.json({ active: 'joyn', deviceId: 'AF12-BC34-5678', volume: { percent: 63, muted: false } });
+    if (body.action === 'remote.state') return Response.json({ ...player, deviceId: 'AF12-BC34-5678', volume: { percent: 63, muted: false } });
     if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
-    if (body.action === 'media.control' && ['forward', 'rewind'].includes(body.data.command))
-      return Response.json({ active: 'youtube', seekHint: 'YouTube: Pause · ↑ timeline · ← / → · OK' });
+    if (body.action === 'input.key' && body.data.key === 'Home') return Response.json({active:'', background:'spotify'});
+    if (body.action === 'remote.media') {
+      if (body.data.mediaView !== player.mediaView)
+        return Response.json({error:'Controls changed.'}, {status:409});
+      if (['forward', 'rewind'].includes(body.data.command))
+        return Response.json({ ...player, seekHint: 'YouTube: Pause · ↑ timeline · ← / → · OK' });
+      if (partial) {
+        partial = false;
+        return Response.json({ok:true});
+      }
+      return Response.json(player);
+    }
     return Response.json({});
   }
   const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
@@ -152,14 +164,146 @@ async function run() {
     await click(`[data-key=${key}]`);
     await expect('input.key', { key });
   }
+  await waitFor('!checking && !!mediaView');
   for (const [kind, commands] of Object.entries({media: ['playpause','previous','next','stop','forward','rewind'], volume: ['up','down','mute']})) {
     for (const command of commands) {
       await click(`[data-${kind}=${command}]`);
-      await expect(kind + '.control', { command });
+      if (kind === 'media') await expect('remote.media', {command, mediaView:player.mediaView});
+      else await expect('volume.control', {command});
       if (['forward', 'rewind'].includes(command))
         assert.match(await js('$("#status").textContent'), /timeline/);
       if (command === 'mute') assert.equal(await js('$("[data-volume=mute]").textContent'), 'Unmute');
     }
+  }
+  // A refresh can finish between pointerdown and click with the same label.
+  const spotify = view => ({active:'', background:'spotify', mediaView:view});
+  const firstView = 'a'.repeat(32), secondView = 'b'.repeat(32);
+  player = spotify(firstView);
+  await js('refresh()');
+  await waitFor('mediaView === "a".repeat(32)');
+  const stop = await js("$('[data-media=stop]').getBoundingClientRect().toJSON()");
+  const stopPress = {x:Math.round(stop.x + 20), y:Math.round(stop.y + 20), button:'left', clickCount:1};
+  await js(`{
+    const button = $('[data-media=stop]');
+    window.stopClicks = 0;
+    button.addEventListener('pointerdown', () => window.pressing = true);
+    button.addEventListener('click', () => window.stopClicks++);
+  }`);
+  wc.sendInputEvent({type:'mouseDown', ...stopPress});
+  await waitFor('window.pressing');
+  assert.deepEqual(calls, [], 'Stop sent on press');
+  player = spotify(secondView);
+  await js('refresh()');
+  await waitFor('mediaView === "b".repeat(32)');
+  wc.sendInputEvent({type:'mouseUp', ...stopPress});
+  await waitFor('stopClicks === 1 && !busy');
+  assert.deepEqual(calls, [], 'Held Stop switched players');
+  wc.sendInputEvent({type:'mouseDown', ...stopPress});
+  wc.sendInputEvent({type:'mouseUp', ...stopPress});
+  await expect('remote.media', {command:'stop', mediaView:secondView});
+  await click('[data-media=stop]');
+  await expect('remote.media', {command:'stop', mediaView:secondView});
+  await js("$('[data-media=stop]').focus()");
+  await js(`document.activeElement.addEventListener('keydown', () => window.spaceDown = true);
+    document.activeElement.addEventListener('keyup', e => window.spaceCancelled = e.defaultPrevented)`);
+  wc.sendInputEvent({type:'keyDown', keyCode:'Space'});
+  await waitFor('window.spaceDown');
+  assert.deepEqual(calls, [], 'Stop sent before Space release');
+  player = spotify(firstView);
+  await js('refresh()');
+  assert(await js("document.activeElement.dataset.media === 'stop' && mediaView === 'a'.repeat(32)"));
+  wc.sendInputEvent({type:'keyUp', keyCode:'Space'});
+  await waitFor('window.spaceCancelled && !busy');
+  assert.deepEqual(calls, [], 'Held Space switched players');
+  for (const type of ['keyDown','keyUp']) wc.sendInputEvent({type, keyCode:'Space'});
+  await expect('remote.media', {command:'stop', mediaView:firstView});
+
+  // Chromium generates native detail-zero clicks for Enter repeats.
+  wc.debugger.attach();
+  const enter = (type, autoRepeat = false) => wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+    type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13, autoRepeat,
+    ...(type === 'keyDown' ? {text:'\r'} : {})
+  });
+  await js(`document.activeElement.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.repeat && e.isTrusted) window.heldEnter = true;
+  })`);
+  await enter('keyDown');
+  await expect('remote.media', {command:'stop', mediaView:firstView});
+  player = spotify(secondView);
+  await js('refresh()');
+  await enter('keyDown', true);
+  await enter('keyUp');
+  await waitFor('window.heldEnter && !busy');
+  assert.deepEqual(calls, [], 'Held Enter switched players');
+  await enter('keyDown');
+  await enter('keyUp');
+  await expect('remote.media', {command:'stop', mediaView:secondView});
+  wc.debugger.detach();
+
+  // Old Core, malformed revision and partial target replies must not
+  // inherit the previous player, even if the public label is identical.
+  for (const incomplete of [spotify(undefined), spotify('bad'), {mediaView:firstView}]) {
+    player = incomplete;
+    await js('refresh()');
+    assert(await js("!mediaView && [...document.querySelectorAll('[data-media]')].every(b => b.disabled)"));
+    await click('[data-media=playpause]');
+    assert.deepEqual(calls, []);
+  }
+  player = spotify(firstView);
+  await js('refresh()');
+  // Stale at tap: refuse once, refresh state, never replay on the replacement.
+  player = spotify(secondView);
+  await click('[data-media=stop]');
+  await expect('remote.media', {command:'stop', mediaView:firstView});
+  await waitFor('!checking && mediaView === "b".repeat(32)');
+  assert.deepEqual(calls, []);
+  await click('[data-media=playpause]');
+  await expect('remote.media', {command:'playpause', mediaView:secondView});
+
+  // A tap queued behind a manual state read must not pick up its revision.
+  await js(`{
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      window.fetch = original;
+      await new Promise(resolve => window.resumeCheck = resolve);
+      return original(...args);
+    };
+    $('#check').click();
+    $('[data-media=stop]').click();
+  }`);
+  assert(await js('pending.length === 1 && pending[0].data.mediaView === mediaView'));
+  player = spotify(firstView);
+  await js('resumeCheck(); delete window.resumeCheck');
+  await waitFor('!busy && !checking && mediaView === "a".repeat(32)');
+  assert.deepEqual(calls, [], 'Queued Stop was rebound');
+
+  // A bare acknowledgement (e.g. consumed Stop) and a Home response
+  // without a revision both require a fresh read before another tap.
+  for (const command of ['stop', 'Home']) {
+    await js(`{
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        if (JSON.parse(args[1].body).action === 'remote.state') {
+          window.fetch = original;
+          await new Promise(resolve => window.resumeState = resolve);
+        }
+        return original(...args);
+      };
+      true;
+    }`);
+    if (command === 'stop') {
+      partial = true;
+      await click('[data-media=stop]');
+      await expect('remote.media', {command, mediaView:firstView});
+    } else {
+      await click('[data-key=Home]');
+      await expect('input.key', {key:'Home'});
+    }
+    await waitFor('!!window.resumeState && !mediaView');
+    await click('[data-media=stop]');
+    assert.deepEqual(calls, []);
+    await js('resumeState(); delete window.resumeState');
+    await waitFor('!checking && !!mediaView');
   }
   for (const id of ['jellyfin','youtube','netflix','prime','disney','spotify','joyn','Videos','Music']) {
     await click('[data-panel=apps]');

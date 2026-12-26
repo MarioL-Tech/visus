@@ -666,6 +666,15 @@ Tested Now Playing with generated Chrome media in headless Sway at 1080p
 and 4K: local cover, progress, pause/resume, previous/next when supported,
 long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
 
+**Phone playback across a switch.** The remote could show parked music
+but close its replacement. A delayed Stop could also close music after
+a film review ended. The six phone transport controls now require the
+revision of the displayed player and Stop context. Older remotes must
+reload. Guarded fictional tests cover matching labels, a queued tap,
+interrupted pointer and keyboard presses, partial replies, re-entry and
+old clients. Core checks both receipt and a wait on the media lock.
+This does not prove which app a generic MPRIS command will reach.
+
 - [x] Implemented pause-and-retain [audio handoff](../visus/APPS.md).
   In nested Hyprland a real Chrome playing a silent fixture paused before
   a second Chrome opened. Home restored the original process and position.

@@ -22,10 +22,10 @@ visusctl app.home '{}'
 visusctl notification.show '{"text":"Hello from Visus"}'
 ```
 
-POST /api/v1/action accepts application/json (128 KiB maximum), e.g.
+POST /api/v1/action accepts application/json (128 KiB maximum), e.g. locally
 `{"action":"media.control","data":{"command":"playpause"}}`. Results are
 JSON objects. Handle 400 invalid input, 401 missing/expired authentication,
-403 forbidden, 413 too large, 415 wrong content type and 503 unavailable.
+403 forbidden, 409 stale controls, 413 too large, 415 wrong content type and 503 unavailable.
 Do not retry non-idempotent input automatically.
 
 GET /api/v1/events upgrades to a read-only WebSocket. Use the same bearer
@@ -43,6 +43,21 @@ local volume (percent/muted or null if unavailable), and
 whether a power request is awaiting confirmation. HTTPS callers also
 receive their own browser pairing label in `deviceId`, not the list.
 Pairing management and `remote.status` remain restricted to the TV socket.
+
+For paired playback, read `remote.state` and keep its opaque `mediaView`
+(32 lowercase hex characters) with the displayed `active` and `background`.
+Send `remote.media` with exactly `command` and that `mediaView`. This is a
+freshness check, not authorization. Never persist it, derive it from a label
+or substitute a newer value for a queued command. A changed revision
+doesn't describe why the target changed. No process or review identifier
+is needed by the phone. A complete playback reply may update all three
+fields together. After a partial player reply, interruption or conflict,
+drop stale input and read fresh state before accepting another tap.
+
+Paired `media.control` is rejected even for Stop. Reload old remote pages.
+New pages disable playback controls with older Core versions: do not fall
+back to the old action, which can ignore extra fields. Other remote input
+and local TV commands do not acquire this precondition.
 
 The TV keeps the configured Jellyfin server and Home Assistant URL local.
 Paired HTTPS action results omit the setup fields `server`, `url` and
@@ -73,7 +88,7 @@ itself or remove the requirement for local approval.
 - input.key takes key Up/Down/Left/Right/Return/Back/BackSpace/Escape/Tab/Home/Menu.
   input.text takes printable text; input.pointer takes integer dx/dy or
   click:true. These affect the focused window, not a sandboxed app.
-- volume.control takes command up/down/mute; media.control takes playpause,
+- volume.control takes command up/down/mute; remote.media (local: media.control) takes playpause,
   forward, rewind, previous, next or stop. During a pending Ask Actuarius
   review, Stop (including handset Stop) cancels that request instead of
   closing background music. Otherwise mpv uses local IPC; other clients
@@ -81,7 +96,11 @@ itself or remove the requirement for local approval.
   remembers which process and player role its transport controls describe.
   If that changes, a stale choice only dismisses the menu. A direct control
   waiting in Core during a switch fails instead of controlling the replacement.
-  This does not cover commands still in transit to Core. If MPRIS fails,
+  Phone controls also check the original player and Stop context on arrival
+  and after waiting for the media lock. Starting or ending a review changes
+  that context even if the same music player remains parked. A matching
+  review Stop is consumed immediately, without waiting for media.
+  These checks don't select the downstream MPRIS recipient. If MPRIS fails,
   Core checks the player again and skips the fallback key if a focused
   overlay or pairing/power prompt intervened. This check is before key
   dispatch; it cannot recall input or guarantee compositor focus.

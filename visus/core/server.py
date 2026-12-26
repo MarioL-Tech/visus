@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import time
 from typing import Protocol
@@ -23,7 +24,7 @@ from transport import AssistantInvite, Pairing, application, save, tls_config
 
 # Phone tokens are full TV remotes, not administrator or AI credentials.
 REMOTE = {
-    "status", "remote.state", "app.launch", "app.home", "app.status", "media.control", "media.status",
+    "status", "remote.state", "app.launch", "app.home", "app.status", "remote.media", "media.status",
     "input.key", "input.text", "input.pointer", "volume.control", "volume.status",
     "power", "system.status", "system.display", "system.setDisplay", "system.confirmDisplay",
     "system.cancelDisplay", "ha.status", "ha.control", "overlay.status", "overlay.show",
@@ -59,8 +60,31 @@ class Core:
         self.last_active = ""
         self.last_spotify = 0
         self.handoff = 0
+        self._phone_target = None
         self.browser_starting = False
         self.last_ha = None
+
+    def invalidate_phone_media(self):
+        # A review may start and finish between two reads of the same player.
+        self._phone_target = None
+
+    def phone_player(self):
+        # A freshness check, not a credential. Never serialize this tuple.
+        target = (self.handoff, self.media.control_target, self.photos.id, self.photos.phase,
+                  self.films if self.films and self.films.chosen else None)
+        if target != self._phone_target:
+            self._phone_target = target
+            self._media_view = secrets.token_hex(16)
+        active = "shared-video" if self.photos.pipe and self.photos.pipe.player else self.media.active
+        if self.photos.screen and self.photos.phase == "live":
+            active = "shared-screen"
+        return {"active": active, "background": "spotify" if self.media.spotify_pid else "",
+                "mediaView": self._media_view}
+
+    def check_phone_media(self, view):
+        if view != self.phone_player()["mediaView"]:
+            raise web.HTTPConflict(content_type="application/json",
+                                   text=json.dumps({"error": "Controls changed. Check the TV and tap again."}))
 
     def emit(self, event, private=False, **fields):
         # A competing panel can close before the owner finishes reviewing.
@@ -242,7 +266,7 @@ class Core:
                 self.browser_starting = False
                 self.publish_active()
 
-    async def playback(self, action, data, *, target=None):
+    async def playback(self, action, data, *, target=None, phone_view=None):
         # Quick settings captures the player when the menu opens. Direct
         # commands capture it here, before waiting for a handoff to finish.
         from_dashboard = action in ("media.play", "spotify.control")
@@ -256,6 +280,8 @@ class Core:
         elif action == "media.control":
             player = target or self.media.control_target
         async with self.media.lock:
+            if phone_view is not None:
+                self.check_phone_media(phone_view)
             if from_dashboard:
                 if selection != (self.handoff, self.media.control_target):
                     raise ValueError("Player changed")
@@ -350,8 +376,19 @@ class Core:
             # Keep paired controllers out of the full browser and its prompts.
             if name not in ("status", "app.status", "remote.state", "media.status", "volume.status", "volume.control"):
                 raise web.HTTPForbidden()
+        if not local and name == "media.control":
+            raise web.HTTPConflict(content_type="application/json",
+                                   text=json.dumps({"error": "Reload the remote to use playback controls."}))
         if not local and name not in REMOTE:
             raise web.HTTPForbidden()
+        phone_view = None
+        if name == "remote.media":
+            if set(data) != {"command", "mediaView"} or data["command"] not in (
+                    "playpause", "previous", "next", "rewind", "forward", "stop"):
+                raise ValueError("Invalid media control")
+            phone_view = data["mediaView"]
+            self.check_phone_media(phone_view)
+            name = "media.control"
         # Stop belongs to the pending review, even without a player. Consume
         # it before waiting on media: don't close music parked behind Ask AI.
         if self.films and self.films.chosen and (
@@ -422,12 +459,7 @@ class Core:
                 audio = await self.handle("volume.status", {}, local)
             except (OSError, RuntimeError, TimeoutError, ValueError):
                 audio = None
-            streaming = self.photos.pipe and self.photos.pipe.player
-            active = "shared-video" if streaming else self.media.active
-            if self.photos.screen and self.photos.phase == "live":
-                active = "shared-screen"
-            return {"active": active, "volume": audio,
-                    "background": "spotify" if self.media.spotify_pid else "",
+            return {**self.phone_player(), "volume": audio,
                     "confirmPower": time.monotonic() < self.power_deadline}
         if group == "remote":
             if action == "pair":
@@ -460,7 +492,10 @@ class Core:
             return {"shortcuts": data["ids"]}
         if group in ("app", "media") or name == "spotify.control":
             try:
-                return await self.playback(name, data)
+                result = await self.playback(name, data, phone_view=phone_view)
+                if phone_view is not None:
+                    result.update(self.phone_player())
+                return result
             except (OSError, RuntimeError, TimeoutError) as error:
                 if name == "media.play" and isinstance(error, OSError) and error.filename == "mpv":
                     self.notify("system", "Local player unavailable")

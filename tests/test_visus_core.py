@@ -47,6 +47,15 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(runner.cleanup)
         return runner
 
+    async def phone_view(self):
+        with patch("server.run", return_value="Volume: 0.40"):
+            return (await self.core.handle("remote.state", {}, False))["mediaView"]
+
+    async def phone_media(self, command, view=None):
+        if view is None:
+            view = await self.phone_view()
+        return await self.core.handle("remote.media", {"command": command, "mediaView": view}, False)
+
     async def test_interrupted_pairing_image(self):
         self.pair.origin = "https://visus.test"
         for outcome in ("cancel", "replace", "expire", "failed", "empty", "interrupted", "fresh"):
@@ -224,8 +233,21 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                         elif action == "stop":
                             await self.core.handle("handset.press", {"button": "stop"}, True)
                         elif action == "phone-stop":
+                            with patch("server.run", return_value="Volume: 0.40"):
+                                state = await (await phone.post("/api/v1/action", json={"action": "remote.state"})).json()
+                            self.assertEqual(set(state), {"active", "background", "mediaView", "volume",
+                                                          "confirmPower", "deviceId"})
+                            for name, view in (("media.control", state["mediaView"]), ("remote.media", "stale")):
+                                refused = await phone.post("/api/v1/action", json={
+                                    "action": name, "data": {"command": "stop", "mediaView": view}})
+                                self.assertEqual(refused.status, 409)
+                                reason = await refused.json()
+                                self.assertEqual(set(reason), {"error"})
+                                self.assertNotIn(offer, reason["error"])
+                                self.assertNotIn(state["mediaView"], reason["error"])
+                                self.assertIsNotNone(self.core.films)
                             response = await phone.post("/api/v1/action", json={
-                                "action": "media.control", "data": {"command": "stop"}})
+                                "action": "remote.media", "data": {"command": "stop", "mediaView": state["mediaView"]}})
                             self.assertEqual(await response.json(), {"ok": True})
                         elif action == "picks":
                             self.core.present_picks({"cards": [{"title": "Snow Moon", "reason": "A comedy."}]})
@@ -500,8 +522,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                                   patch.object(media.apps, "process", browser)):
                                 self.assertEqual(media.spotify_pid, browser.pid)
                                 async with media.lock:
-                                    await asyncio.wait_for(self.core.handle(
-                                        "media.control", {"command": "stop"}, False), 1)
+                                    await asyncio.wait_for(self.phone_media("stop"), 1)
                                 home.assert_not_awaited()
                                 self.assertEqual(media.spotify_pid, browser.pid)
                         elif reason == "photo":
@@ -2054,7 +2075,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
         with patch("media.run", side_effect=missing_mpris) as command:
             with self.assertRaises(RuntimeError):
-                await self.core.handle("media.control", {"command": "forward"}, False)
+                await self.phone_media("forward")
             command.assert_awaited_once_with("playerctl", "position", "10+")
             self.assertTrue(self.core.overlay("status", {})["overlay"]["focus"])
 
@@ -2063,7 +2084,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 side_effect=self.fake_client), patch("media.run", new_callable=AsyncMock) as run:
             await self.core.handle("app.launch", {"id": "youtube"}, False)
             for command in ("forward", "rewind"):
-                result = await self.core.handle("media.control", {"command": command}, False)
+                result = await self.phone_media(command)
                 self.assertIn("timeline", result["seekHint"])
                 await self.core.handle("handset.press", {"button": command}, True)
                 self.assertEqual(self.core.overlay("status", {})["overlay"]["text"], result["seekHint"])
@@ -2076,7 +2097,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("forward", self.core.handset.buttons)
             await self.core.handle("app.home", {}, True)
             await self.core.handle("app.launch", {"id": "jellyfin"}, False)
-            await self.core.handle("media.control", {"command": "forward"}, False)
+            await self.phone_media("forward")
             run.assert_awaited_with("playerctl", "position", "10+")
             await self.core.handle("handset.press", {"button": "menu"}, True)
             self.assertIn("forward", self.core.handset.buttons)
@@ -2095,7 +2116,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     await self.core.handle("spotify.control", dict(data, pid=1234), True)
                 with self.assertRaises((ValueError, KeyError)):
-                    await self.core.handle("media.control", {"command": command}, False)
+                    await self.phone_media(command)
                 send.assert_not_awaited()
                 async with media.lock:
                     waiting = asyncio.create_task(self.core.handle("spotify.control", data, True))
@@ -2200,7 +2221,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertIs(self.core.media.apps.process, browser)
             self.assertEqual(self.core.media.active, "spotify")
             await self.core.handle("app.home", {}, True)
-            await self.core.handle("media.control", {"command": "stop"}, False)
+            await self.phone_media("stop")
             self.assertIsNotNone(browser.returncode)
             self.assertEqual(self.core.media.spotify_pid, 0)
             await launch("spotify")
@@ -2334,9 +2355,9 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                                  ("spotify.control", {"pid": browser.pid, "command": "playpause"})]:
                 with self.assertRaises(ValueError):
                     await self.core.handle(action, data, True)
-            await self.core.handle("media.control", {"command": "playpause"}, False)
+            await self.phone_media("playpause")
             run.assert_awaited_once_with("playerctl", "--ignore-player", f"chromium.instance{browser.pid}", "play-pause")
-            await self.core.handle("media.control", {"command": "stop"}, False)
+            await self.phone_media("stop")
             self.assertEqual(media.spotify_pid, browser.pid)
             move.assert_awaited_with(browser.pid, hide=False)
 
@@ -2392,10 +2413,108 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             watch.terminate.assert_called_once()
             self.assertIsNone(media.held)
 
+    async def test_phone_view_before_delivery(self):
+        media = self.core.media
+        media.apps.current = "spotify"
+        media.parked = True
+        media.apps.process = original = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        view = await self.phone_view()
+        self.assertEqual(await self.phone_view(), view)
+        with (patch.object(media, "home") as home, patch.object(media, "control") as control,
+              patch.object(media.apps, "_status", return_value={})):
+            for change in ("same-pid", "other-app", "foreground", "exit", "handoff"):
+                with self.subTest(change=change):
+                    media.apps.current = "joyn" if change == "other-app" else "spotify"
+                    media.parked = change != "foreground"
+                    media.apps.process = original if change in ("foreground", "handoff") else Mock(
+                        pid=4242, returncode=0 if change == "exit" else None, wait=AsyncMock())
+                    if change == "handoff":
+                        self.core.handoff += 1
+                    for command in ("stop", "playpause", "previous", "next", "rewind", "forward"):
+                        with self.assertRaises(web.HTTPConflict):
+                            await self.phone_media(command, view)
+                        with self.assertRaises(web.HTTPConflict):
+                            await self.core.handle("media.control", {"command": command}, False)
+                    home.assert_not_awaited()
+                    control.assert_not_awaited()
+                    media.apps.current, media.parked, media.apps.process = "spotify", True, original
+                    view = await self.phone_view()
+            for data in ({}, {"command": "stop"}, {"command": "stop", "mediaView": view, "id": 0}):
+                with self.assertRaises(ValueError):
+                    await self.core.handle("remote.media", data, False)
+            for bad in (None, False, [], "", "not-current"):
+                with self.assertRaises(web.HTTPConflict):
+                    await self.core.handle("remote.media", {"command": "stop", "mediaView": bad}, False)
+            home.assert_not_awaited()
+            for command in ("playpause", "previous", "next", "rewind", "forward"):
+                result = await self.phone_media(command, view)
+                self.assertEqual(result["mediaView"], view)
+                control.assert_awaited_once()
+                self.assertEqual(control.await_args.args, (command,))
+                control.reset_mock()
+            await self.phone_media("stop", view)
+            home.assert_awaited_once()
+            with self.assertRaises(web.HTTPConflict):
+                await self.phone_media("stop", view)
+            home.assert_awaited_once()
+
+    async def test_phone_stop_review_boundaries(self):
+        from transport import FilmSession
+
+        async def choose():
+            session = self.core.films = FilmSession(self.core)
+            session.id = "fixture"
+            session.ws = Mock(closed=False, prepared=False, send_json=AsyncMock())
+            session.limit(90)
+            await session.choose({"id": session.id, "mood": 0})
+            self.addCleanup(session.finish)
+            return session
+
+        media = self.core.media
+        media.apps.current = "spotify"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.parked = True
+        with patch.object(media, "home") as home, patch.object(media, "control") as control:
+            before = await self.phone_view()
+            first = await choose()
+            with self.assertRaises(web.HTTPConflict):
+                await self.core.handle("media.control", {"command": "stop"}, False)
+            with self.assertRaises(web.HTTPConflict):
+                await self.phone_media("stop", before)
+            self.assertIs(self.core.films, first)
+            during = await self.phone_view()
+            first.finish()
+            with self.assertRaises(web.HTTPConflict):
+                await self.phone_media("stop", during)
+            second = await choose()
+            with self.assertRaises(web.HTTPConflict):
+                await self.phone_media("stop", during)
+            self.assertIs(self.core.films, second)
+            # Review Stop retains priority even while another controller holds the lock.
+            async with media.lock:
+                await asyncio.wait_for(self.phone_media("stop"), 1)
+            self.assertIsNone(self.core.films)
+            # No intervening read: a review starts and ends before the
+            # waiter resumes. Same parked process, different Stop context.
+            for command in ("stop", "playpause"):
+                old = await self.phone_view()
+                async with media.lock:
+                    waiting = asyncio.create_task(self.phone_media(command, old))
+                    await asyncio.sleep(0)
+                    self.assertFalse(waiting.done())
+                (await choose()).finish()
+                with self.assertRaises(web.HTTPConflict):
+                    await waiting
+                with self.assertRaises(web.HTTPConflict):
+                    await self.phone_media("stop", old)
+            home.assert_not_awaited()
+            control.assert_not_awaited()
+
     async def test_phone_feedback_without_system_or_pairing_details(self):
         with patch("server.run", new_callable=AsyncMock) as run:
             run.return_value = "Volume: 0.63 [MUTED]"
             state = await self.core.handle("remote.state", {}, False)
+            self.assertRegex(state.pop("mediaView"), r"^[0-9a-f]{32}$")
             self.assertEqual(state, {"active": "", "volume": {"percent": 63, "muted": True},
                                      "confirmPower": False, "background": ""})
             run.side_effect = OSError()
@@ -2551,11 +2670,13 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
 
         actions = (("app.home", {}), ("app.launch", {"id": "Music"}),
-                   ("media.control", {"command": "stop"}), ("app.launch", {"id": "jellyfin"}))
+                   ("remote.media", {"command": "stop"}), ("app.launch", {"id": "jellyfin"}))
         with patch("apps.Apps._status", return_value={}), patch.object(media, "launch", side_effect=open_client), \
                 patch.object(media, "play", new_callable=AsyncMock) as play:
             for action, request in actions:
                 with self.subTest(action=action, request=request):
+                    if action == "remote.media":
+                        request = dict(request, mediaView=await self.phone_view())
                     async with media.lock:
                         switch = asyncio.create_task(self.core.handle(action, request, False))
                         await asyncio.sleep(0)
@@ -2613,17 +2734,22 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct_controls_waiting_on_replacement(self):
         media = self.core.media
-        for action, key, local in (("media.control", "command", False),
+        for action, key, local in (("remote.media", "command", False),
                                    ("handset.press", "button", True)):
             for command in ("stop", "playpause", "forward", "rewind"):
                 with self.subTest(action=action, command=command), patch.object(media, "control") as control:
                     media.player = Mock(returncode=None, wait=AsyncMock())
+                    data = {key: command}
+                    if not local:
+                        data["mediaView"] = await self.phone_view()
                     async with media.lock:
-                        choice = asyncio.create_task(self.core.handle(action, {key: command}, local))
+                        choice = asyncio.create_task(self.core.handle(action, data, local))
                         await asyncio.sleep(0)
                         self.assertFalse(choice.done())
                         replacement = media.player = Mock(returncode=None, wait=AsyncMock())
-                    with self.assertRaisesRegex(RuntimeError, "Player changed"):
+                    error = (self.assertRaisesRegex(RuntimeError, "Player changed") if local
+                             else self.assertRaises(web.HTTPConflict))
+                    with error:
                         await asyncio.wait_for(choice, 1)
                     self.assertIs(media.player, replacement)
                     replacement.terminate.assert_not_called()

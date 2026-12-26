@@ -10,6 +10,20 @@ let hold;
 let drag;
 let inputSession = 0;
 let pendingPicker = null;
+let mediaView = null;
+let mediaPress = null;
+let spaceButton = null;
+let connection = 0;
+
+function setMediaView(state) {
+  // Only accept the label and its revision together. Never persist this
+  // value, infer it from an app name or reuse it after losing contact.
+  const view = typeof state?.active === 'string' && typeof state.background === 'string' &&
+    typeof state.mediaView === 'string' && /^[0-9a-f]{32}$/.test(state.mediaView) ? state.mediaView : null;
+  if (view !== mediaView) mediaPress = spaceButton = null;
+  mediaView = view;
+  for (const button of document.querySelectorAll('[data-media]')) button.disabled = !mediaView;
+}
 
 function message(text, error = false) {
   $('#status').textContent = text;
@@ -105,7 +119,8 @@ async function pair(code) {
   }
 }
 
-function renderState(state) {
+function renderState(state, updatesPlayer = false) {
+  if (updatesPlayer || 'active' in state) setMediaView(state);
   if (state.deviceId) {
     $('#device-id').textContent = 'This browser · ' + state.deviceId;
     $('#device-id').hidden = false;
@@ -133,20 +148,25 @@ function renderState(state) {
 }
 
 // Keep status reads out of the input queue. A late reply must not undo newer feedback.
-async function refresh() {
+async function refresh(notice = '') {
   if (!token || pairing || checking || busy || document.hidden) return;
   checking = true;
   const bearer = token, before = revision;
   const reply = await post('action', { action: 'remote.state', data: {} }, bearer, true);
   checking = false;
-  if (bearer !== token || before !== revision) return;
+  if (bearer !== token || before !== revision) {
+    if (!mediaView && !busy && navigator.onLine) refresh();
+    return;
+  }
   if (!reply) {
     renderState({ active: null, volume: null });
     message('TV unreachable · retrying', true);
     return;
   }
-  renderState(reply.result);
-  message(reply.result.confirmPower ? 'Confirm with F12 on the TV keyboard.' : 'Connected');
+  renderState(reply.result, true);
+  if (!mediaView) message('Update the TV and reload for playback controls.', true);
+  else if (typeof notice === 'string' && notice) message(notice, true);
+  else message(reply.result.confirmPower ? 'Confirm with F12 on the TV keyboard.' : 'Connected');
 }
 
 // Keep gesture and key order, coalesce motion under load and discard stale input.
@@ -175,6 +195,7 @@ function action(action, data = {}, onSuccess) {
 
 async function sendActions() {
   busy = true;
+  let checkMedia = false, notice = '';
   while (pending.length) {
     const { action, data, onSuccess, time } = pending.shift();
     const age = Date.now() - time;
@@ -182,21 +203,39 @@ async function sendActions() {
       message('Slow connection. Input dropped.', true);
       continue;
     }
-    const bearer = token;
+    if (action === 'remote.media' && (!mediaView || data.mediaView !== mediaView)) {
+      notice = 'Controls changed. Check the TV and tap again.';
+      checkMedia = true;
+      continue;
+    }
+    const bearer = token, before = connection;
     const reply = await post('action', { action, data }, bearer);
     if (token !== bearer) continue;
+    const updatesPlayer = action === 'remote.media' || action === 'remote.state' ||
+      action === 'app.launch' || action === 'power' || (action === 'input.key' && data.key === 'Home');
+    if (before !== connection && updatesPlayer) {
+      checkMedia = true;
+      continue;
+    }
     if (!reply) {
+      if (updatesPlayer) {
+        setMediaView(null);
+        checkMedia = true;
+        notice = $('#status').textContent;
+      }
       cancelGestures();
       pending.length = 0;
       break;
     }
     if (action === 'volume.control') renderState({ volume: reply.result });
-    else renderState(reply.result);
+    else renderState(reply.result, updatesPlayer);
+    if (!mediaView && action !== 'remote.state' && (updatesPlayer || 'active' in reply.result)) checkMedia = true;
     if (action === 'power' || reply.result.confirmPower) message('Confirm with F12 on the TV keyboard.');
     else message(reply.result.seekHint || 'Connected');
     onSuccess?.();
   }
   busy = false;
+  if (checkMedia && navigator.onLine) refresh(notice);
 }
 
 function panel(id) {
@@ -208,6 +247,26 @@ function panel(id) {
   }
 }
 
+// A status read can finish under a finger. Remember the original control,
+// but wait for the click so moving off the button still cancels the tap.
+document.addEventListener('pointerdown', event => {
+  const button = event.target.closest('button[data-media]');
+  mediaPress = event.isPrimary && event.button === 0 && mediaView ? button : null;
+});
+document.addEventListener('pointercancel', () => { mediaPress = null; });
+// Space activates a native button on release. Cancel just that default
+// action if the original press was interrupted, not assistive clicks.
+for (const button of document.querySelectorAll('[data-media]')) {
+  button.onkeydown = event => {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+    if (event.key === ' ' && !event.repeat) spaceButton = button;
+  };
+  button.onkeyup = event => {
+    if (event.key !== ' ') return;
+    if (spaceButton !== button) event.preventDefault();
+    spaceButton = null;
+  };
+}
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button || !token) return;
@@ -216,7 +275,13 @@ document.addEventListener('click', event => {
   if (d.key === 'Home' || d.key === 'Menu') panel('remote');
   if (d.key) action('input.key', { key: d.key });
   if (d.volume) action('volume.control', { command: d.volume });
-  if (d.media) action('media.control', { command: d.media });
+  if (d.media && mediaView) {
+    const press = mediaPress;
+    mediaPress = null;
+    // Keyboard and assistive activation have no preceding pointer press.
+    if (!event.detail || press === button) action('remote.media', { command: d.media, mediaView });
+    else message('Controls changed. Check the TV and tap again.', true);
+  }
   if (d.app) action('app.launch', { id: d.app }, () => panel('remote'));
   if (d.power) {
     $('#options').close();
@@ -269,6 +334,7 @@ for (const button of document.querySelectorAll('#remote button:not(.accent), [da
   button.oncontextmenu = event => event.preventDefault();
 }
 function cancelGestures(keepPicker = false) {
+  mediaPress = spaceButton = null;
   // An interrupted desktop file check must not open a dialog afterward.
   inputSession++;
   if (!keepPicker) pendingPicker = null;
@@ -276,11 +342,15 @@ function cancelGestures(keepPicker = false) {
   drag = null;
 }
 function interruptInput(keepPicker = false) {
+  connection++;
+  revision++;
+  setMediaView(null);
   cancelGestures(keepPicker);
   pending.length = 0;
 }
 // A native file picker can itself hide or blur the browser.
 window.addEventListener('blur', () => interruptInput(true));
+window.addEventListener('focus', () => { if (!mediaView) refresh(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) interruptInput(true);
   else refresh();

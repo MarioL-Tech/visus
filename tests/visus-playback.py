@@ -89,7 +89,9 @@ async def check(tv):
         assert abs(position - seconds) < .25, (seconds, position)
 
     async def control(command):
-        await core.handle("media.control", {"command": command}, False)
+        with patch("server.run", return_value="Volume: 0.40"):
+            state = await core.handle("remote.state", {}, False)
+        await core.handle("remote.media", {"command": command, "mediaView": state["mediaView"]}, False)
 
     async def ended(process):
         code = await asyncio.wait_for(process.wait(), 6)

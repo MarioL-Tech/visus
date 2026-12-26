@@ -91,6 +91,8 @@ class FilmSession:
         if self.timer:
             self.timer.cancel()
         self.core.films = None
+        if self.chosen:
+            self.core.invalidate_phone_media()
         self.core.assistant.cancel()
         # Presentation only. Never put an owner decision or reason on the TV.
         self.core.emit("films", private=True, filmOffer="", filmQuiet=quiet)
@@ -108,6 +110,7 @@ class FilmSession:
             self.finish()
             raise web.HTTPConflict()
         self.chosen = True
+        self.core.invalidate_phone_media()
         self.limit(210)  # owner decision, inference and review
         await self.ws.send_json({"mood": data["mood"]})
 

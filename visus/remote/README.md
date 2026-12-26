@@ -17,6 +17,18 @@ the browser is normal and does not by itself cancel your selection.
 
 Tap **Touch & type** to move the pointer, tap to click, or send text to a focused TV field. The text field is visible; do not use it for secrets. Apps determine which input and playback controls they support. Only the public UI shell is cached. A network connection is required; the remote never replays requests after reconnecting.
 
+## Playback controls after an update
+
+If asked to reload, reconnect to the TV, close old remote tabs and reopen
+the remote at the same trusted address. You don't need to pair again.
+Older TV software cannot verify which player a tap was meant for, so
+the six playback buttons stay dimmed until the TV is updated.
+
+If controls change during a press, check the TV, release and tap again.
+**Check connection** updates the remote without retrying the command.
+Stop during a pending film review cancels it rather than closing music
+behind it. A delayed Stop must not act on a different review or player.
+
 ## Connecting
 
 The TV listener is disabled unless private HTTPS is configured. See

@@ -506,7 +506,9 @@ async def check_parked_layout(tv, core):
         position = float(music("position"))
         assert position > .4
         # A foreground command must never fall through to parked music.
-        await core.handle("media.control", {"command": "playpause"}, False)
+        with patch("server.run", return_value="Volume: 0.40"):
+            state = await core.handle("remote.state", {}, False)
+        await core.handle("remote.media", {"command": "playpause", "mediaView": state["mediaView"]}, False)
         assert music("status") == "Paused"
         assert abs(float(music("position")) - position) < .1
         # Simulate another MPRIS client asking the hidden player to play.
