@@ -1404,6 +1404,65 @@ app.whenReady().then(async () => {
         await browserKey("Escape", 27, "poster");
         assert(await js("!document.querySelector('dialog').open"));
         console.log(host, "poster OK, native dialog autofocus, fresh activation and Escape passed");
+        // Back can rebuild another shelf with the same film before the
+        // shelf we left. Its first matching URL is not our occurrence.
+        for (const mode of ["reordered", "unnamed", "ambiguous", "duplicate-id", "site", "arrow", "unique"]) {
+            await js(`{
+                const mode = "${mode}";
+                const link = (id, number) => '<a id="'+id+'" style="width:155px;height:85px" href="${prefix}'+number+'">'+id+'</a>';
+                const row = (name, cards) => '<section style="display:flex;gap:12px" ' +
+                    (mode === "unnamed" || mode === "unique" ? "" : 'id="'+name+'"') + '>'+cards+'</section>';
+                const home = row("favorites", link("start",41) + link("picked",42) + link("next",43));
+                const other = row("popular", link("first",44) + link("copy",mode === "unique" ? 46 : 42) + link("wrong",45));
+                document.body.innerHTML = '<main>'+home+other+'</main>';
+                const main = document.querySelector("main");
+                window.visits = [];
+                window.returned = [];
+                main.onclick = event => {
+                    event.preventDefault();
+                    window.visits.push(event.target.id);
+                    if (event.target.id !== "picked") return;
+                    history.pushState({}, "", "/details");
+                    main.innerHTML = '<button id="info">Details</button>';
+                    main.firstChild.focus();
+                    window.addEventListener("popstate", () => {
+                        main.innerHTML = other;
+                        main.addEventListener("focusin", e => window.returned.push(e.target.id));
+                        if (mode === "site") document.getElementById("first").focus();
+                    }, {once:true});
+                };
+                window.finishShelves = () => {
+                    if (mode === "duplicate-id") main.insertAdjacentHTML("beforeend", row("favorites", ""));
+                    main.insertAdjacentHTML("beforeend", mode === "ambiguous" ?
+                        row("favorites", link("second",42)+link("picked",42)+link("next",43)) : home);
+                };
+                document.getElementById("start").focus();
+            }`);
+            await paintShelf();
+            await browserKey("ArrowRight", 39, "picked");
+            assert(await rendered("picked"));
+            await browserKey("Enter", 13, "info");
+            await browserKey("Escape", 27, mode === "site" ? "first" : "");
+            if (mode === "arrow") await browserKey("ArrowRight", 39, "first");
+            // Leave enough time for two restore attempts on the partial catalog.
+            await js("new Promise(r => setTimeout(r, 200))");
+            await js("window.finishShelves()");
+            await js("new Promise(r => setTimeout(r, 200))");
+            const restored = mode === "reordered" || mode === "unique";
+            const moved = mode === "site" || mode === "arrow";
+            const from = restored ? "picked" : moved ? "first" : "";
+            const to = restored ? "next" : moved ? "copy" : "first";
+            assert.deepEqual(await js("window.returned"), from ? [from] : [], host+" Back: "+mode);
+            if (mode === "site") assert.equal(await js("document.activeElement.id"), "first");
+            else if (from) assert(await rendered(from), host+" missing outline: "+mode);
+            else assert(!await hasRing() && await js("document.activeElement === document.body"));
+            await browserKey("ArrowRight", 39, to);
+            assert(await rendered(to));
+            assert.deepEqual(await js("window.visits"), ["picked"]);
+            await browserKey("Enter", 13, to);
+            assert.deepEqual(await js("window.visits"), ["picked", to]);
+        }
+        console.log(host, "delayed Back, matching shelf, ambiguous copies and next tile passed");
         page.debugger.detach();
         console.log(host, "dynamic shelf, recycled OK, Back and focus ownership passed");
         // A provider sidebar, a shorter middle shelf and an asynchronous detail route.

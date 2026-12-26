@@ -278,10 +278,13 @@ Use Left/Right for posters and Up from the top row to edit the query.
 When Joyn opens its consent dialog, the site handles that dialog.
 
 If OK opens a detail view by adding a history entry in the same document,
-Back can return to the same poster, including after a short loading delay.
+Back can return to the same poster after a short loading delay. When the
+same film appears on several shelves, Visus needs a distinct shelf ID
+and a single matching poster there. If the match is unclear, use an
+arrow to select a poster and check the outline before pressing OK.
 A new key or pointer press cancels pending restoration. Full reloads,
-changed links and unloaded shelves can lose the selection. Sliders that move cards with CSS transforms rather than
-scrolling still depend on the site's own controls.
+changed links and unloaded shelves can lose the selection. Sliders that
+move cards with CSS transforms still depend on the site's own controls.
 
 Up/Down searches beyond the visible screen and scrolls to reveal the
 selected control, not by a fixed number of pixels. At the end of the

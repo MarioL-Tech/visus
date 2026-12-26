@@ -451,8 +451,18 @@
         return true;
     }
 
+    // Shelves can remount in a different order. Never use a title's
+    // ordinal among duplicate URLs as its identity on Back.
+    // An empty list can still load; null means we can't tell copies apart.
+    function returnMatches(cards, href, shelf) {
+        if (shelf && document.querySelectorAll("section#" + CSS.escape(shelf)).length > 1)
+            return null;
+        const matches = cards.filter(el => el.href === href &&
+            (!shelf || el.closest("section")?.id === shelf));
+        return matches.length > 1 ? null : matches;
+    }
+
     // Only undo a same-document push immediately following OK on a poster.
-    // Keep the occurrence because a title can appear in several shelves.
     let opening, restoreTimer;
     const trail = [];
     function cancelRestore() { clearTimeout(pageTimer); clearTimeout(restoreTimer); restoreTimer = null; }
@@ -472,11 +482,11 @@
                 restoreTimer = null;
                 if (document.activeElement !== document.body || document.fullscreenElement ||
                         modalOpen() || playerActive()) return;
-                const card = catalogTargets()?.cards.filter(el => el.href === saved.href)[saved.index];
-                if (card && selectCard(card, saved.column)) return;
+                const matches = returnMatches(catalogTargets()?.cards ?? [], saved.href, saved.shelf);
+                if (!matches || (matches.length && selectCard(matches[0], saved.column))) return;
                 if (--attempts) restoreTimer = setTimeout(restore, 80);
             }
-            restoreTimer = setTimeout(restore, 50);
+            if (saved.href) restoreTimer = setTimeout(restore, 50);
         } else if (event.navigationType !== "replace") trail.length = 0;
         opening = null;
     });
@@ -578,9 +588,14 @@
             if (paging) followPage(current);
             if (key === "Enter" && !event.repeat && current?.matches(posterSelector) &&
                     !modalOpen() && !document.fullscreenElement && !playerActive()) {
-                const index = catalogTargets()?.cards.filter(el => el.href === current.href).indexOf(current);
-                if (index >= 0) opening = {key: window.navigation?.currentEntry.key, href: current.href,
-                    index, column: selected === current ? column : undefined, until: performance.now() + 1500};
+                const cards = catalogTargets()?.cards;
+                if (cards?.includes(current)) {
+                    const shelf = current.closest("section")?.id;
+                    // Still handle Back when the original occurrence was ambiguous.
+                    const href = returnMatches(cards, current.href, shelf) ? current.href : null;
+                    opening = {key: window.navigation?.currentEntry.key, href, shelf,
+                        column: selected === current ? column : undefined, until: performance.now() + 1500};
+                }
             }
             const previous = trail.at(-1);
             if (key === "Escape" && previous && navigation.currentEntry.key === previous.destination &&

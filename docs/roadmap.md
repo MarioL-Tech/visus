@@ -1071,6 +1071,18 @@ activation, including its own repeat behavior. The fixture checks the
 click sequence and Escape returning focus to the poster. This is separate
 from the case where a dialog leaves focus in the background.
 
+**Back to a rebuilt shelf.** On all four synthetic catalogs, another
+shelf returned first with the same film. Back selected that copy and
+Right went to its neighbor. Visus now matches the URL within the original
+section ID instead of counting copies in page order. A missing shelf can
+still load during the existing wait. A repeated section ID or multiple
+matching posters in that section stop restoration. Without a section ID,
+the URL must be unique among recognized posters both before and after Back.
+The fixture checks the outline, Right, and one deliberate OK, as well as
+site focus and an arrow during the rebuild. No automatic activation.
+This assumes stable section IDs; it cannot detect a provider reusing an
+ID and URL for a different occurrence or see shelves not yet mounted.
+
 **Search field replacement.** A synthetic live search replaced the input
 while inserting a letter and focused its submit button. A repeat of the
 typing press submitted the form. The search keyboard now consumes that
