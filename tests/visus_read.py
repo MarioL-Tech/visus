@@ -48,14 +48,17 @@ class ReadOnce:
         self.decision = None
         # The synthetic owner is separate from the visual sender. An old
         # sender or a missing output cannot remove or change accepted Picks.
-        if (screen.attempt is None or screen.audience is None or screen.destination is None
-                or verified_output is not screen.destination or screen.cards != reviewed_cards
-                or type(screen.selected) is not int or type(screen.expires_ms) is not int
-                or (private and not headphones)):
-            return
         try:
+            # Take the single attachment even on local denial. Otherwise a
+            # rebuilt consumer could pick it up after output recovery. This
+            # does not claim a read or start preparation.
             decision = owner.decision()
             if type(decision) is not tuple or len(decision) != 7:
+                return
+            if (screen.attempt is None or screen.audience is None or screen.destination is None
+                    or verified_output is not screen.destination or screen.cards != reviewed_cards
+                    or type(screen.selected) is not int or type(screen.expires_ms) is not int
+                    or (private and not headphones)):
                 return
             attempt, audience, destination, index, title, reason, deadline = decision
             if (attempt is not screen.attempt or audience is not screen.audience

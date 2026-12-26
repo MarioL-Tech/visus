@@ -239,6 +239,29 @@ class ReadTest(unittest.IsolatedAsyncioTestCase):
     async def test_local_scope_and_interruptions(self):
         self.assertEqual(await exercise(Stub), 52)
 
+    def test_denial_spends_attachment_not_claim(self):
+        class SinglePickup(Stub):
+            picked = False
+
+            def decision(self):
+                if self.picked:
+                    return None
+                self.picked = True
+                return self.value
+
+        trial = Trial(SinglePickup, index=0, output=False)
+        trial.details()
+        trial.press()
+        self.assertIsNone(trial.read.ticket)
+        trial.read = ReadOnce(trial.screen, trial.owner, lambda: trial.now, trial.sink,
+                              reviewed_cards=CARDS, verified_output=trial.screen.destination)
+        trial.details()
+        trial.press()
+        trial.advance()
+        self.assertFalse(trial.owner.used)
+        self.assertEqual(trial.sink.requests, [])
+        trial.unchanged()
+
     def test_leaving_read_focus_cannot_spend_later_ok(self):
         trial = Trial(Stub, index=0)
         trial.details()
