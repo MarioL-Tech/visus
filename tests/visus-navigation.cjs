@@ -1404,6 +1404,54 @@ app.whenReady().then(async () => {
         await browserKey("Escape", 27, "poster");
         assert(await js("!document.querySelector('dialog').open"));
         console.log(host, "poster OK, native dialog autofocus, fresh activation and Escape passed");
+        // The middle of a poster can be clickable while its title and
+        // the top of the focus ring are under the sticky catalog header.
+        await js(`{
+            const row = ids => '<section style="display:flex;gap:16px;overflow:auto;margin-top:12px">' +
+                ids.map(id => '<a id="rail'+id+'" style="flex:none;width:160px;height:140px" href="${prefix}'+id+'">Film '+id+'</a>').join("") + '</section>';
+            const home = '<main style="width:400px;height:264px;overflow:auto;scrollbar-width:none">' +
+                '<header style="position:sticky;top:0;height:86px;background:white;z-index:1">Browse</header>' +
+                row([1,2,3]) + row([4,5]) + row([6,7,8]) + '</main>';
+            window.visits = [];
+            document.body.innerHTML = home;
+            document.querySelector("main").onclick = e => {
+                e.preventDefault();
+                window.visits.push(e.target.id);
+                history.pushState({}, "", "/details");
+                document.body.innerHTML = '<button id="info">Details</button>';
+                window.addEventListener("popstate", () => document.body.innerHTML = home, {once:true});
+            };
+            document.querySelector("#rail2").focus();
+        }`);
+        await paintShelf();
+        assert(await js(`(() => {
+            const edge = document.querySelector("section").getBoundingClientRect().right;
+            const r = document.querySelector("#rail3").getBoundingClientRect();
+            return r.left < edge && r.right > edge;
+        })()`));
+        const visiblePoster = async id => {
+            assert(await rendered(id), host + " missing focus on " + id);
+            assert(await js(`(() => {
+                const link = document.activeElement, r = link.getBoundingClientRect();
+                const panel = document.querySelector("main").getBoundingClientRect();
+                const header = document.querySelector("header").getBoundingClientRect();
+                return r.top >= header.bottom && r.bottom <= panel.bottom &&
+                    r.left >= panel.left && r.right <= panel.right &&
+                    link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 1));
+            })()`), host + " clipped " + id);
+        };
+        await browserKey("ArrowRight", 39, "rail3");
+        await visiblePoster("rail3");
+        await browserKey("ArrowDown", 40, "rail5");
+        await visiblePoster("rail5");
+        assert.deepEqual(await js("window.visits"), []);
+        await browserKey("Enter", 13, "");
+        await browserKey("Escape", 27, "rail5");
+        await visiblePoster("rail5");
+        await browserKey("ArrowUp", 38, "rail3");
+        await visiblePoster("rail3");
+        assert.deepEqual(await js("window.visits"), ["rail5"]);
+        console.log(host, "clipped end, sticky header, short row and Back passed");
         // Back can rebuild another shelf with the same film before the
         // shelf we left. Its first matching URL is not our occurrence.
         for (const mode of ["reordered", "unnamed", "ambiguous", "duplicate-id", "site", "arrow", "unique"]) {

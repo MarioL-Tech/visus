@@ -903,6 +903,14 @@ All four offline catalogs also kept Right on the last poster beside an
 unrelated Search button. A repeated Back during a delayed redraw preserved
 the original poster. Check actual carousel controls and held Back on the TV host.
 
+In a short scrolling panel, centering a poster hid its top 24 pixels
+under a sticky header even though the center was clickable. Visus now
+allows room for a pinned header at the top of the panel when the link
+fits below it. The four offline catalogs check Right to a clipped end
+poster, Down to a shorter row, one OK, Back and Up to the original
+column. They check the outline, poster edges and click count, not just
+which link has focus.
+
 The Netflix fixture adds profile links interleaved with edit controls and
 two independently translated title rows. It checks explicit OK to page in
 both directions, focus after the transition, held OK, visible-column

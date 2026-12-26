@@ -240,9 +240,9 @@
     function pinned(el) {
         for (let node = el; node && node !== document.body; node = node.parentElement) {
             const position = getComputedStyle(node).position;
-            if (position === "fixed" || position === "sticky") return true;
+            if (position === "fixed" || position === "sticky") return node;
         }
-        return false;
+        return null;
     }
 
     // Reveal a candidate only along the vertical axis. A horizontal carousel
@@ -253,12 +253,21 @@
             const page = box === document.scrollingElement;
             if (box.scrollHeight <= box.clientHeight ||
                     (!page && !["auto", "scroll"].includes(getComputedStyle(box).overflowY))) continue;
-            const top = page ? 0 : box.getBoundingClientRect().top + box.clientTop;
-            const height = page ? innerHeight : box.clientHeight;
+            let top = page ? 0 : box.getBoundingClientRect().top + box.clientTop;
+            const bottom = top + (page ? innerHeight : box.clientHeight);
             const r = bounds(el);
-            if (r.top >= top && r.bottom <= top + height && hit(el, r)) continue;
+            // A sticky header can hide the title even when the center hits.
+            // Center posters in the space below it if the whole link fits.
+            if (streaming && el.matches(posterSelector)) {
+                const header = pinned(document.elementFromPoint(r.left + r.width / 2, top + 1));
+                if (header && box.contains(header) && !header.contains(el)) {
+                    const edge = header.getBoundingClientRect().bottom;
+                    if (bottom - edge >= r.height) top = edge;
+                }
+            }
+            if (r.top >= top && r.bottom <= bottom && hit(el, r)) continue;
             moved.push([box, box.scrollTop]);
-            box.scrollTo({top: box.scrollTop + r.top + r.height / 2 - top - height / 2, behavior: "instant"});
+            box.scrollTo({top: box.scrollTop + r.top + r.height / 2 - (top + bottom) / 2, behavior: "instant"});
         }
         if (hit(el, bounds(el))) {
             el.focus({preventScroll: true});
