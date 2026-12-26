@@ -63,7 +63,7 @@ Rectangle {
     Text {
         x: 46; y: 30; color: "#bed7ec"; font.pixelSize: Appearance.px(26)
         text: board.addressMode ? "Done   Review address       Back   Discard edits       No credentials or tokens" :
-              "Focus the site's search field first. Type inserts text; OK searches after the keyboard closes."
+              "Text may go to the wrong field. Press Back, not Type. Use OK on the site's search box."
     }
     Text {
         x: 46; y: 86; width: 1150; textFormat: Text.PlainText
