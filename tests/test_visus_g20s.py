@@ -127,37 +127,96 @@ class ApprovalTest(unittest.TestCase):
         import socket
         from unittest.mock import MagicMock, Mock
 
-        purposes = ("spotify", "phone", "share", "revoke", "jellyfin")
+        purposes = ("spotify", "phone", "share", "revoke", "jellyfin", "ha-save")
         for purpose in purposes:
             arg = "--request" if purpose == "spotify" else "--request-" + purpose
-            for reply in (*purposes, "", "missing-ready", "truncated"):
+            replies = (*purposes, "", "missing-ready", "truncated")
+            for reply in replies + (("duplicate",) if purpose == "ha-save" else ()):
                 reader, writer = socket.socketpair()
-                with self.subTest(purpose=purpose, reply=reply), reader, writer:
+                with self.subTest(purpose=purpose, reply=reply), reader, writer, tempfile.TemporaryFile() as prompt:
+                    prompt.write(b"A")
+                    prompt.seek(0)
                     wire = "ready\n" + (reply + "\n" if reply else "")
                     if reply == "missing-ready":
                         wire = purpose + "\n"
                     elif reply == "truncated":
                         wire = "ready\n" + purpose
-                    writer.sendall(wire.encode())
-                    writer.shutdown(socket.SHUT_WR)
+                    elif reply == "duplicate":
+                        wire = "ready\nha-save\nha-save\n"
                     channel = MagicMock()
                     channel.__enter__.return_value = channel
                     channel.makefile.side_effect = reader.makefile
+                    channel.fileno.side_effect = reader.fileno
+                    clock = [100_000_000_000]
+                    if purpose == "ha-save" and reply != "missing-ready":
+                        writer.sendall(b"ready\n")
+                        def answer(_):
+                            clock[0] += 2_200_000_000
+                            writer.sendall(wire.removeprefix("ready\n").encode())
+                            writer.shutdown(socket.SHUT_WR)
+                        channel.sendall.side_effect = answer
+                    else:
+                        writer.sendall(wire.encode())
+                        writer.shutdown(socket.SHUT_WR)
                     with patch("socket.socket", return_value=channel), \
+                            patch("time.monotonic_ns", side_effect=lambda: clock[0]), \
+                            patch("time.clock_gettime_ns", side_effect=lambda _: clock[0] + 90_000_000_000), \
                             patch.object(sys, "argv", ["fixture", arg]), \
+                            patch.object(sys, "stdin", prompt), \
                             patch("os.uname", return_value=Mock(machine="x86_64")), \
                             redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit) as result:
                         runpy.run_path(probe.__file__, run_name="__main__")
                     channel.connect.assert_called_once_with(f"/run/visus-{purpose}-approval.sock")
+                    if purpose == "ha-save" and reply != "missing-ready":
+                        channel.sendall.assert_called_once_with(b"A")
+                    else:
+                        channel.sendall.assert_not_called()
                     self.assertEqual(output.getvalue(), "" if reply == "missing-ready" else "ready\n")
                     self.assertEqual(result.exception.code, 0 if reply == purpose else 1)
 
-    def simulate(self, events, disconnected=False, release_sync=None):
+    def test_premature_save_result(self):
+        # A late process exit cannot turn bytes sent before the prompt
+        # (or the first byte just after arming) into a physical hold.
+        import socket
+        from unittest.mock import MagicMock
+
+        for scenario in ("coalesced", "split", "early"):
+            reader, writer = socket.socketpair()
+            with self.subTest(scenario=scenario), reader, writer:
+                channel = MagicMock()
+                channel.__enter__.return_value = channel
+                channel.makefile.side_effect = reader.makefile
+                channel.fileno.side_effect = reader.fileno
+                writer.sendall(b"ready\nha-save\n" if scenario == "coalesced" else b"ready\n")
+                def prompt(_):
+                    if scenario == "split":
+                        writer.sendall(b"h")
+                    return True
+                def answer(_):
+                    writer.sendall({"coalesced": b"", "split": b"a-save\n", "early": b"ha-save\n"}[scenario])
+                    writer.shutdown(socket.SHUT_WR)
+                channel.sendall.side_effect = answer
+                with patch("socket.socket", return_value=channel), \
+                        patch.object(probe, "save_prompt_ready", side_effect=prompt), \
+                        redirect_stdout(io.StringIO()):
+                    self.assertFalse(probe.request("ha-save"))
+                if scenario != "early":
+                    channel.sendall.assert_not_called()
+
+    def simulate(self, events, disconnected=False, release_sync=None, *, ack=None,
+                 ack_ms=0, suspend_ms=0):
         # Reconstruct the measured tap and hold. Times are relative to
         # readiness, in milliseconds. Use a private socket and fake evdev.
         import socket
         from contextlib import ExitStack
         clock = [100_000_000_000]
+        boot_samples = iter((0, ack_ms))
+        def boot():
+            # Different epoch. Advance only BOOTTIME during a simulated
+            # sleep between press and release, never retime evdev.
+            if current is None:
+                return 800_000_000_000 + next(boot_samples) * 1_000_000
+            return clock[0] + 700_000_000_000 + (suspend_ms if current[2] == 0 else 0) * 1_000_000
         packets = iter(events)
         def select_next(inputs, *_):
             nonlocal current
@@ -178,10 +237,15 @@ class ApprovalTest(unittest.TestCase):
             sender, receiver = socket.socketpair()
             stack.enter_context(sender)
             stack.enter_context(receiver)
+            if ack is not None:
+                receiver.sendall(ack)
+                if not ack:
+                    receiver.shutdown(socket.SHUT_WR)
+            stack.enter_context(patch.object(probe, "boot_ns", side_effect=boot))
             stack.enter_context(patch.object(probe.time, "monotonic_ns", side_effect=lambda: clock[0]))
             stack.enter_context(patch.object(probe.select, "select", side_effect=select_next))
             stack.enter_context(patch.object(probe.os, "read", side_effect=read))
-            result = probe.monitor(7, sender)
+            result = probe.monitor(7, sender, save=ack is not None)
             self.assertEqual(receiver.recv(32), b"ready\n")
             return result
 
@@ -210,6 +274,37 @@ class ApprovalTest(unittest.TestCase):
                 self.assertFalse(self.simulate(events))
         self.assertFalse(self.simulate([press, release], disconnected=True))
 
+    def test_save_requires_new_press_after_ready(self):
+        # A held opener cannot become a fresh approval through autorepeat.
+        old = [(0, 353, 1, 100), (1000, 353, 2), (2700, 353, 0)]
+        self.assertFalse(self.simulate(old, ack=b"A"))
+        for duration in (1999, 2000, 6000, 6001):
+            events = old + [(4000, 353, 1), (5000, 353, 2), (4000 + duration, 353, 0)]
+            self.assertEqual(self.simulate(events, ack=b"A"), 2000 <= duration <= 6000)
+
+    def test_save_arming_and_suspend(self):
+        events = [(1000, 353, 1), (3200, 353, 0)]
+        for ack in (b"", b"B", b"AA"):
+            self.assertFalse(self.simulate(events, ack=ack))
+        self.assertFalse(self.simulate(events, ack=b"A", ack_ms=2000))
+        self.assertFalse(self.simulate(events, ack=b"A", disconnected=True))
+        self.assertTrue(self.simulate(events, ack=b"A"))
+        for gap in (4000, 31000):
+            self.assertFalse(self.simulate(events, ack=b"A", suspend_ms=gap))
+        self.assertFalse(self.simulate([(1000, 353, 1), (4100, 353, 0, 900)], ack=b"A"))
+
+    def test_dashboard_ready_byte_and_deadline(self):
+        for data in (b"", b"B", b"AA", b"A\n", b"A"):
+            with tempfile.TemporaryFile() as prompt, patch.object(sys, "stdin", prompt):
+                prompt.write(data)
+                prompt.seek(0)
+                self.assertEqual(probe.save_prompt_ready(probe.boot_ns()), data == b"A")
+        with tempfile.TemporaryFile() as prompt, patch.object(sys, "stdin", prompt):
+            prompt.write(b"A")
+            prompt.seek(0)
+            with patch.object(probe, "boot_ns", side_effect=[0, 0, 2_000_000_000]):
+                self.assertFalse(probe.save_prompt_ready(0))
+
     def test_device_access_fails_closed(self):
         node = Path("/fixture/event7")
         with (patch.object(probe.os, "fstat") as info, patch.object(probe.grp, "getgrnam") as group,
@@ -234,6 +329,7 @@ class ApprovalTest(unittest.TestCase):
         for purpose, replacement in (("spotify", node), ("phone", node), ("share", node),
                                      ("revoke", node), ("revoke", Path("/fixture/event8")),
                                      ("jellyfin", node), ("jellyfin", Path("/fixture/event8")),
+                                     ("ha-save", node), ("ha-save", Path("/fixture/event8")),
                                      ("share", Path("/fixture/event8"))):
             client, server = socket.socketpair()
             with (client, server, patch.object(probe, "select_node", side_effect=[node, replacement]),
@@ -260,10 +356,11 @@ class ApprovalTest(unittest.TestCase):
                 probe.fcntl.flock(first, probe.fcntl.LOCK_EX | probe.fcntl.LOCK_NB)
                 client, server = socket.socketpair()
                 with (client, server, patch.object(probe, "select_node", return_value=node),
-                      patch.object(probe.os, "open", return_value=probe.os.dup(second.fileno())),
+                      patch.object(probe.os, "open", side_effect=lambda *_: probe.os.dup(second.fileno())),
                       patch.object(probe, "monitor") as monitor):
-                    with self.assertRaises(BlockingIOError):
-                        probe.serve(server, purpose="phone")
+                    for purpose in ("phone", "ha-save"):
+                        with self.assertRaises(BlockingIOError):
+                            probe.serve(server, purpose=purpose)
                     monitor.assert_not_called()
                     server.shutdown(socket.SHUT_WR)
                     self.assertEqual(client.recv(16), b"")

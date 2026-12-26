@@ -270,6 +270,26 @@ Back, loss of focus or watch interruption disarms the check. Local F12
 remains available. Test with `python3 -I -B tests/visus_display.py tests/visus-prompts.py` in the
 private Wayland fixture, never against a real server or account.
 
+## Physical Home Assistant Save confirmation
+
+Only **Save and connect** can request `visus-ha-save-approval`. It uses
+`/run/visus-ha-save-approval.sock`, the shared receiver lock and the same
+measured KEY_SELECT hold as Jellyfin. No server or token goes to this helper.
+The dashboard waits for a frame update opportunity with the hold instruction
+in place before acknowledging readiness with one fixed byte (`A`). This
+only arms the receiver; it cannot confirm Save or prove the screen was seen.
+The press must start after acknowledgement. Allow up to two seconds to arm,
+then release within 15 seconds. Only the matching one-shot reply is valid.
+
+Save also checks for suspend by comparing elapsed Linux BOOTTIME and
+monotonic intervals. Input timestamps remain monotonic. The dashboard
+checks the same focused review and deadlines through the single stdin write.
+On interruption start a new review. Never assume a submitted Save was undone.
+See [setup and F12 fallback](HOMEASSISTANT.md). For the fictional form and
+disposable approval socket, run
+`python3 -I -B tests/visus_display.py tests/visus-ha-save.py` after the
+isolation check. No hardware, actual server or real token is involved.
+
 ## Physical Chrome sign-in confirmation
 
 Spotify, Prime Video, Disney+ and Joyn use the same physical hold.

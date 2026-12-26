@@ -88,6 +88,9 @@ let
   jellyfinApproval = pkgs.writeShellScriptBin "visus-jellyfin-approval" ''
     exec ${receiver} --request-jellyfin
   '';
+  haSaveApproval = pkgs.writeShellScriptBin "visus-ha-save-approval" ''
+    exec ${receiver} --request-ha-save
+  '';
   approvalSocket = name: {
     wantedBy = [ "sockets.target" ];
     socketConfig = {
@@ -147,6 +150,7 @@ let
       shareApproval
       revokeApproval
       jellyfinApproval
+      haSaveApproval
       browserInput
       wtype
       systemd
@@ -182,6 +186,8 @@ in
   systemd.services."visus-revoke-approval@" = approvalService "remove one remote pairing" "--serve-revoke";
   systemd.sockets.visus-jellyfin-approval = approvalSocket "jellyfin";
   systemd.services."visus-jellyfin-approval@" = approvalService "Jellyfin server address" "--serve-jellyfin";
+  systemd.sockets.visus-ha-save-approval = approvalSocket "ha-save";
+  systemd.services."visus-ha-save-approval@" = approvalService "Home Assistant Save" "--serve-ha-save";
 
   programs.hyprland.enable = true;
   # Let greetd restart the TV session. start-hyprland would replace the TV

@@ -140,6 +140,7 @@ PHONE_SOCKET = "/run/visus-phone-approval.sock"
 SHARE_SOCKET = "/run/visus-share-approval.sock"
 REVOKE_SOCKET = "/run/visus-revoke-approval.sock"
 JELLYFIN_SOCKET = "/run/visus-jellyfin-approval.sock"
+HA_SAVE_SOCKET = "/run/visus-ha-save-approval.sock"
 HOLD_US = 2_000_000
 
 
@@ -159,10 +160,31 @@ def check_access(fd, node):
         raise ValueError("Unsafe device access")
 
 
-def monitor(fd, channel):
-    # One connection, one prompt. No request payload or supplied device,
-    # button, timestamp or approval flag. Disconnect cancels the attempt.
+def boot_ns():
+    return time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+
+
+def save_window_open(began, boot):
+    # BOOTTIME includes suspend. Take the monotonic samples outside
+    # this interval, so ordinary sampling latency cannot look like sleep.
+    # Compare durations, never evdev timestamps against BOOTTIME.
+    elapsed = boot_ns() - boot
+    return 0 <= elapsed < 17_000_000_000 and elapsed <= time.monotonic_ns() - began
+
+
+def monitor(fd, channel, *, save=False):
+    # One connection, one prompt. No supplied device, button, timestamp
+    # or approval flag. Disconnect cancels the attempt.
+    if save:
+        began = time.monotonic_ns()
+        boot = boot_ns()
+        channel.settimeout(2)
     channel.sendall(b"ready\n")
+    if save:
+        # A acknowledges the prompt only. No earlier press counts, even
+        # if its release or autorepeat arrives after this point.
+        if channel.recv(2) != b"A" or boot_ns() - boot >= 2_000_000_000:
+            return False
     start = time.monotonic_ns() // 1000
     deadline = start + 15_000_000
     pressed = None
@@ -182,7 +204,7 @@ def monitor(fd, channel):
                 continue
             stamp = sec * 1_000_000 + usec
             now = time.monotonic_ns() // 1000
-            if stamp < start:
+            if stamp < start or (save and stamp == start):
                 continue
             if not stamp <= now < deadline or now - stamp > 500_000:
                 return False
@@ -192,7 +214,7 @@ def monitor(fd, channel):
                 pressed = stamp
             elif value == 0 and pressed is not None:
                 if HOLD_US <= stamp - pressed <= 6_000_000:
-                    return True
+                    return not save or save_window_open(began, boot)
                 pressed = None
             # Kernel autorepeat (2) never starts or extends a press.
     return False
@@ -207,25 +229,57 @@ def serve(channel, *, purpose):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         check_access(fd, node)
         prepare(fd, node, [KEY_SELECT])
-        if monitor(fd, channel):
+        save = purpose == "ha-save"
+        if monitor(fd, channel, save=save):
             check_access(fd, node)
             if select_node() == node:
+                if save and select.select([channel], [], [], 0)[0]:
+                    return  # late duplicate acknowledgement or disconnect
                 channel.sendall((purpose + "\n").encode())
     finally:
         os.close(fd)
 
 
+def save_prompt_ready(boot):
+    # A stalled dashboard may never write or close stdin. Require one
+    # fixed byte and EOF within the same two seconds, not two per read.
+    fd = sys.stdin.fileno()
+    for expected in (b"A", b""):
+        remaining = 2_000_000_000 - (boot_ns() - boot)
+        if remaining <= 0 or not select.select([fd], [], [], remaining / 1e9)[0]:
+            return False
+        if os.read(fd, 2) != expected:
+            return False
+    return boot_ns() - boot < 2_000_000_000
+
+
 def request(purpose="spotify"):
     sockets = {"spotify": SOCKET, "phone": PHONE_SOCKET, "share": SHARE_SOCKET,
-               "revoke": REVOKE_SOCKET, "jellyfin": JELLYFIN_SOCKET}
+               "revoke": REVOKE_SOCKET, "jellyfin": JELLYFIN_SOCKET, "ha-save": HA_SAVE_SOCKET}
     with socket.socket(socket.AF_UNIX) as channel:
-        channel.settimeout(17)
+        if purpose == "ha-save":
+            began = time.monotonic_ns()
+            boot = boot_ns()
+        channel.settimeout(2 if purpose == "ha-save" else 17)
         channel.connect(sockets[purpose])
-        with channel.makefile("rb") as stream:
+        # A buffered readline could hide a premature result from the
+        # socket check below. Save must leave every subsequent byte queued.
+        with channel.makefile("rb", buffering=0 if purpose == "ha-save" else -1) as stream:
             if stream.readline(16) != b"ready\n":
                 return False
             print("ready", flush=True)
-            return stream.readline(16) == (purpose + "\n").encode()
+            if purpose != "ha-save":
+                return stream.readline(16) == (purpose + "\n").encode()
+            if not save_prompt_ready(boot) or select.select([channel], [], [], 0)[0]:
+                return False
+            armed = time.monotonic_ns()
+            channel.sendall(b"A")
+            channel.settimeout(15)
+            # Check the first byte, not the newline, EOF or process exit.
+            if stream.read(1) != b"h" or time.monotonic_ns() - armed < HOLD_US * 1000:
+                return False
+            return (stream.readline(16) == b"a-save\n" and not stream.read(1)
+                    and save_window_open(began, boot))
 
 
 if __name__ == "__main__":
@@ -238,7 +292,7 @@ if __name__ == "__main__":
             # Keep the original unsuffixed Spotify command names.
             if len(sys.argv) != 2:
                 sys.exit(1)
-            command = re.fullmatch(r"--(request|serve)(?:-(phone|share|revoke|jellyfin))?", sys.argv[1])
+            command = re.fullmatch(r"--(request|serve)(?:-(phone|share|revoke|jellyfin|ha-save))?", sys.argv[1])
             if not command:
                 sys.exit(1)
             purpose = command[2] or "spotify"

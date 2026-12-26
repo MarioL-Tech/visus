@@ -166,7 +166,7 @@ sys.exit(0 if len(sys.argv) == 1 and visus_g20s.request("jellyfin") else 1)
     assert holds.empty() and attempts.empty()
     await keys("x", "BackSpace")  # Even a change back to the same URL disarms.
     await cancelled(reader, writer)
-    for wrong in (b"spotify\n", b"phone\n", b"share\n", b"revoke\n", b""):
+    for wrong in (b"spotify\n", b"phone\n", b"share\n", b"revoke\n", b"ha-save\n", b""):
         await keys("Return")
         _, writer = await pending()
         writer.write(wrong)

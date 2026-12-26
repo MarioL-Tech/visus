@@ -27,6 +27,7 @@ FocusScope {
     readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
     onInControlChanged: {
         if (inControl) return
+        cancelSaveHold()
         forgetting = false
         if (editing && (token.length || keyboardField === 1)) {
             token.clear()
@@ -48,13 +49,109 @@ FocusScope {
     readonly property var device: snapshot.entities.find(e => e.entity_id === selectedId)
     readonly property var actions: device ? device.actions.concat([device.favorite ? "Remove favorite" : "Add favorite"]) : []
 
-    function request(action, payload) {
+    // Keep the only draft in the two existing fields. Any edit (even
+    // edit-and-restore) retires the attempt before it can reach stdin.
+    readonly property bool reviewingSave: inControl && localKeyRequired && editing &&
+        keyboardField < 0 && field === 2 && keys.activeFocus && token.length > 0 &&
+        address.contentWidth > 0 && address.contentWidth <= address.width &&
+        /^https:\/\/[a-zA-Z0-9.\[\]:-]+\/?$/.test(address.text)
+    onReviewingSaveChanged: if (!reviewingSave) cancelSaveHold()
+    function cancelSaveHold() {
+        if (!saveHold.armed) return
+        saveHold.armed = false
+        saveTimeout.stop()
+        notice = ""
+        if (saveHold.running) saveHold.running = false
+    }
+    function startSaveHold() {
+        if (saveHold.pending || saveHold.armed || !inControl) return
+        if (!reviewingSave) {
+            notice = "Check the full HTTPS address. For a long address use local F12."
+            return
+        }
+        notice = "Release OK and wait for the G20S prompt…"
+        saveHold.requestedAt = Date.now()
+        saveHold.readyAt = 0
+        saveHold.prompt = false
+        present.frames = 0
+        saveHold.pending = true
+        saveHold.armed = true
+        saveHold.stdinEnabled = true
+        saveHold.running = true
+    }
+    function currentSave() {
+        const now = Date.now()
+        const elapsed = now - saveHold.readyAt
+        return saveHold.armed && reviewingSave && saveHold.readyAt > 0 && saveHold.showing &&
+            now - saveHold.requestedAt < 17000 &&
+            saveTimeout.running && elapsed >= 2000 && elapsed < saveTimeout.interval
+    }
+    Timer {
+        id: saveTimeout
+        interval: 15000
+        onTriggered: view.cancelSaveHold()
+    }
+    // Give the notice an intervening frame before arming the receiver.
+    // This is an application update opportunity, not proof of visibility.
+    FrameAnimation {
+        id: present
+        property int frames: 0
+        running: saveHold.armed && saveHold.prompt && !saveHold.readyAt
+        onTriggered: {
+            if (++frames < 2) return
+            const now = Date.now()
+            if (!view.reviewingSave || !saveHold.showing || !saveHold.running ||
+                    now < saveHold.requestedAt || now - saveHold.requestedAt >= 2000) {
+                view.cancelSaveHold()
+                return
+            }
+            saveHold.readyAt = now
+            saveTimeout.start()
+            // Arm only now. No draft or approval travels to the receiver.
+            saveHold.write("A")
+            saveHold.stdinEnabled = false
+        }
+    }
+    Process {
+        id: saveHold
+        command: ["visus-ha-save-approval"]
+        property bool armed: false
+        // Do not reuse the process until the previous exit has been handled.
+        property bool pending: false
+        property double requestedAt: 0
+        property double readyAt: 0
+        property bool prompt: false
+        readonly property string hint: "Check the server. Hold G20S OK for 2–6 seconds, then release to save.   Back   Cancel"
+        readonly property bool showing: footer.visible && !footer.truncated && footer.text === hint
+        onShowingChanged: if (readyAt && !showing) view.cancelSaveHold()
+        stdout: SplitParser {
+            onRead: line => {
+                if (!saveHold.armed || !view.reviewingSave) return
+                if (line !== "ready" || saveHold.prompt) { view.cancelSaveHold(); return }
+                view.notice = saveHold.hint
+                saveHold.prompt = true
+            }
+        }
+        onExited: (code, status) => {
+            pending = false
+            if (!armed) return
+            if (code === 0 && status === 0 && !client.running && view.currentSave()) {
+                view.request("configure", null, true)
+            } else {
+                view.cancelSaveHold()
+                view.notice = "No confirmation. OK to retry, F12 to save, or Back to cancel."
+            }
+        }
+    }
+
+    function request(action, payload, heldSave = false) {
         if (!coreOnline) return
         if (client.running) return
         client.discard = false
         client.action = action
         client.payload = payload ?? null
-        client.stdinEnabled = !!client.payload
+        client.heldSave = heldSave
+        client.stdinEnabled = heldSave || !!client.payload
         client.command = ["visusctl", "ha." + action]
         client.running = true
     }
@@ -93,8 +190,22 @@ FocusScope {
         property bool discard: false
         property string action
         property var payload
+        property bool heldSave: false
         onStarted: {
-            if (payload) {
+            if (heldSave) {
+                // Starting visusctl is asynchronous. A lost review must
+                // still cancel before the sole write, without a saved copy.
+                const approved = view.currentSave()
+                view.cancelSaveHold()
+                if (!approved) {
+                    discard = true
+                    running = false
+                    return
+                }
+                write(JSON.stringify({url: address.text, token: token.text.trim()}) + "\n")
+                stdinEnabled = false
+                token.clear()
+            } else if (payload) {
                 write(JSON.stringify(payload) + "\n")
                 stdinEnabled = false
                 payload = null
@@ -102,6 +213,7 @@ FocusScope {
         }
         stdout: SplitParser { onRead: line => view.receive(line) }
         onExited: (code, status) => {
+            if (heldSave) view.cancelSaveHold()
             payload = null
             if ((code !== 0 || status !== 0) && !view.notice) view.notice = "Cannot reach Visus Core"
         }
@@ -154,11 +266,14 @@ FocusScope {
                 keys.forceActiveFocus()
                 if (field === 0) addressBoard.query = address.text
             }
-            else if (localKeyRequired && !localKey) notice = "Press F12 on the TV keyboard to confirm"
             else if (field === 2) {
                 if (!token.text || !address.text) { notice = "Enter both address and token"; return }
+                if (localKeyRequired && !localKey) { startSaveHold(); return }
+                cancelSaveHold()
                 request("configure", {url: address.text.trim(), token: token.text.trim()})
                 token.clear()
+            } else if (localKeyRequired && !localKey) {
+                notice = "Press F12 on the TV keyboard to confirm"
             } else if (inControl) {
                 if (forgetting) {
                     forgetting = false
@@ -177,7 +292,7 @@ FocusScope {
         initialFocus = false
         event.accepted = true
         const k = event.key
-        if (k === Qt.Key_Home) { closed(true); return }
+        if (k === Qt.Key_Home) { cancelSaveHold(); closed(true); return }
         if (keyboardField >= 0) {
             if (keyboardField === 0) addressBoard.keyPress(event)
             else tokenBoard.keyPress(event)
@@ -266,13 +381,18 @@ FocusScope {
         Caption { x: 30; text: "Server URL" }
         Panel {
             y: 50; width: 1760; height: 104; scale: 1; highlighted: view.field === 0
-            Input { id: address; maximumLength: 512; onActiveFocusChanged: if (activeFocus) view.field = 0 }
+            Input {
+                id: address; maximumLength: 512
+                onTextChanged: view.cancelSaveHold()
+                onActiveFocusChanged: if (activeFocus) view.field = 0
+            }
         }
         Caption { x: 30; y: 182; text: "Long-lived access token   ·   Required each time you save" }
         Panel {
             y: 232; width: 1760; height: 104; scale: 1; highlighted: view.field === 1
             Input {
                 id: token; maximumLength: 4096; echoMode: TextInput.Password; passwordMaskDelay: 0
+                onTextChanged: view.cancelSaveHold()
                 readOnly: !view.coreOnline
                 inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 onActiveFocusChanged: if (activeFocus) view.field = 1
@@ -282,7 +402,7 @@ FocusScope {
             y: 380; width: 1760; height: 104; scale: 1; highlighted: view.field === 2
             Caption {
                 anchors.centerIn: parent
-                text: view.localKeyRequired ? "Save and connect   ·   F12" : "Save and connect"
+                text: view.localKeyRequired ? "Save and connect   ·   OK for G20S confirmation or local F12" : "Save and connect"
             }
             MouseArea { anchors.fill: parent; onClicked: { view.focusField(2); view.activate() } }
         }
@@ -318,11 +438,14 @@ FocusScope {
         onFinished: { view.keyboardField = -1; view.focusField(1) }
     }
     Caption {
+        id: footer
         x: 95; y: 937; width: 1720; color: Appearance.accent
         visible: view.keyboardField < 0
         text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
-              view.notice || (view.editing && view.localKeyRequired ?
-              "↑ ↓   Field      OK   Keyboard      F12 on TV keyboard   Confirm      Back   Cancel" :
+              view.notice || (view.editing && view.localKeyRequired && view.field === 3 ?
+              "F12 on TV keyboard   Confirm Forget      Back   Cancel" :
+              view.editing && view.localKeyRequired ?
+              "↑ ↓   Field      OK   Keyboard or request Save      F12 on TV keyboard   Confirm      Back   Cancel" :
               view.editing ? "↑ ↓   Field      OK   Keyboard or confirm      Back   Cancel" :
               view.device ? "↑ ↓   Action      OK   Apply      Back   Devices" :
               view.rooms.length > 1 ? "← →   Rooms" : "")

@@ -508,9 +508,10 @@ all consent, account selection and real-device validation.
     loss, wrong replies and fresh approval. With phone control disabled,
     a separate OK was required. Only a command stub received the dummy URL.
     A disposable layout check fitted a 512-character address at 1080p.
-    `test_request_purpose_matrix` checks all five approval clients with
-    disposable socket pairs: five matching replies, 20 wrong purposes and
-    15 missing or truncated handshakes. Each client must select its own
+    `test_request_purpose_matrix` checks six approval clients with
+    disposable socket pairs: six matching replies, 30 wrong purposes,
+    18 missing or truncated handshakes and a duplicate Save result.
+    Each client must select its own
     socket and report readiness only after the handshake. No physical input.
     Real-device layout, server connection and physical approval are pending.
   - **Home Assistant.** OK on either setup field opens an address keyboard
@@ -520,6 +521,13 @@ all consent, account selection and real-device validation.
     a protected save. Simulated F12 sent the dummy data over stdin to a
     stub, with no credentials in arguments. No Home Assistant connection,
     token creation or real configuration change was attempted.
+    [Save only](../visus/SYSTEM.md#physical-home-assistant-save-confirmation)
+    also accepts a fresh physical G20S hold after the prompt. Guarded
+    `tests/visus-ha-save.py` checked the client and a simulated receiver,
+    including a premature reply with delayed exit, a delayed wrong purpose,
+    cancellation and separate F12. The fake command received exactly one
+    intended Save per success. Receiver tests use synthetic evdev and
+    clocks. Hardware, suspend on a real TV and service access remain untested.
   - **Wi-Fi.** Down in a new protected network's password field opens
     the masked keyboard. `tests/visus-wifi.py` passed in both repositories
     using a fake adapter and a stub in place of nmcli. Back cleared the
@@ -560,7 +568,7 @@ all consent, account selection and real-device validation.
     agent tests also reject a queued reply after cancellation or release.
     No real pairing or server is needed.
   - **Keyboard still needed.** With phone access enabled, local F12 protects
-    profile resets, Home Assistant configuration
+    profile resets, Home Assistant **Forget server**
     and power actions. Removing all paired browsers needs F12 twice.
     Individual browser removal already supports a dedicated physical hold.
     Do not substitute ordinary remote OK for a local approval.

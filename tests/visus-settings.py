@@ -56,6 +56,10 @@ async def wait_for_rooms(tv):
 
 
 async def settings(tv):
+    # This fixture exercises F12, never a system approval socket.
+    helper = tv.calls.parent / "visus-ha-save-approval"
+    helper.write_text("#!/bin/sh\nexit 1\n")
+    helper.chmod(0o700)
     # Keep one keyboard on the private seat across consecutive F12 presses.
     # Losing the last keyboard would cancel the confirmation on every key.
     tv.start("wtype", "-s", "90000")
