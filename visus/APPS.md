@@ -222,17 +222,23 @@ the side arrow and press OK once to change pages. Visus highlights the
 first visible poster going forward or the last going back. Press OK again
 to open it. Up/Down counts columns on the visible page of each row.
 
-**Editing a search.** Typing replaces selected text. Back closes the
-keyboard without submitting. If the site replaces the input, the
-keyboard closes rather than moving your draft. Release OK, check
-which field is focused and press OK on the search box to edit again.
+**Searching with the remote.** In the managed players, focus the site's
+search box and press **OK** to open the in-page keyboard. This works on
+recognized Netflix, Prime Video, Disney+, Joyn Austria and Spotify searches.
+If the keyboard doesn't appear or you lose track of focus, cancel the
+search rather than typing blindly. **Do not use Menu → Search keyboard.**
+If that panel is open, press **Back** to cancel, not **Type**.
+
+The in-page keyboard edits the search box directly. Typing replaces
+selected text. Back closes the keyboard without submitting. If the site
+replaces the input, the keyboard closes rather than moving your draft.
+Release OK and check which field is focused before starting a new edit.
 
 **Netflix search:** Open the site's Search and focus its text box.
-On recognized browse and search pages, OK opens the TV keyboard.
+On recognized browse and search pages, OK opens the in-page keyboard.
 Back or Done closes it without submitting. Down moves to a result
-when the catalog exposes one. If OK doesn't open the keyboard, use
-Menu → Search keyboard with the search field focused. This shortcut
-is separate from sign-in and does not handle profile PINs.
+when the catalog exposes one. Search is separate from sign-in
+and does not handle profile PINs.
 
 **Prime Video:** Left/Right moves between title links, skipping preview
 and rental buttons inside recognized cards. Up/Down follows the visible
@@ -246,8 +252,7 @@ Blue is the default focus color, not a guarantee of included playback.
 search box and press OK. Type with arrows and OK, then choose **Search**
 at the bottom right to submit. Back closes the keyboard and leaves the
 text in the box. This applies only to the managed player's recognized
-Prime search form, not Amazon sign-in or checkout. Menu → Search keyboard
-remains available for other search layouts.
+Prime search form, not Amazon sign-in or checkout.
 
 **Disney+:** In recognized collection rows, Left/Right moves between
 brand hubs or titles. Up/Down follows the visible column after a row
@@ -259,8 +264,7 @@ Left/Right in a numeric PIN field stays under Disney's control.
 and press OK. Back or Done keeps the query without submitting it. Down
 from the box goes to the first visible poster in a recognized result
 grid rather than the poster nearest the middle of the box. Expanded
-suggestions keep their own Up/Down controls. Use Menu → Search keyboard
-if the site presents an unrecognized search field.
+suggestions keep their own Up/Down controls.
 
 **Joyn Austria:** Left/Right moves between live channels or on-demand
 titles. Up/Down follows the visible column across recognized rows.
@@ -317,7 +321,8 @@ the docked Your Library column at about 22%. This leaves Spotify's saved
 widths, collapsed and expanded Library views, and the Visus menu alone.
 
 **Search:** Choose Search, then press OK on the search field to open
-the on-screen keyboard. Spotify updates results as you type. Done or Back
+the in-page keyboard. If it doesn't open, stop rather than typing through
+the Menu. Spotify updates results as you type. Done or Back
 closes the keyboard without clearing the query. If suggestions appear,
 press Down and OK on the matching search term to open the full results.
 Use the arrows to highlight a result and OK to open it.
@@ -559,12 +564,13 @@ Run `python3 -I -B tests/visus_display.py navigation` for the offline focus test
 
 For Jellyfin, test an existing signed-in profile as well as a fresh setup. A working Connect button is not a library test. On a test server with at least two libraries and two movies, start with a saved Desktop layout, launch from Visus, move right and left across My Media, open Movies with OK, then move to another title and open its details. Repeat after Home and relaunch with no mouse input. Check that the selected card stays outlined between phone keypresses, sign-in persists, and the page does not keep reloading.
 
-Focus a search field first, then open **Menu → Search keyboard**. Use arrows and OK to compose text, choose **Type** to insert it, then press OK separately if needed. Back cancels. Home exits the app. The keyboard times out after two minutes. Text is visible on the TV and goes to the focused control, so never use it for credentials. The local-only `handset.type` command reads JSON on stdin and checks the overlay and browser process before typing.
-
-If the player exits, changes or moves into the background, open a fresh
-menu for the new player. An old Search choice does not open a keyboard in
-the replacement app, and Core dismisses an unfinished search on handoff.
-This identifies the player, not a particular field inside the page.
+**Do not use Menu → Search keyboard.** Your draft is visible on the TV.
+Press **Back** to cancel without sending it. The local
+`handset.type` command checks the overlay and browser process, not the
+original field. A page can replace the search box or move focus while
+the menu is open. **Type** could then send the draft to another control
+in the same browser. Use only the in-page keyboard opened with **OK**
+on a recognized search box. If it doesn't appear, cancel the search.
 
 Run `python3 -I -B tests/visus_display.py tests/visus-keyboard.py` from the repository root with aiohttp, dbus-daemon, Sway, Quickshell (`qs`), grim, wtype and Electron available. It drives the Menu and OK helper in a private Wayland session and checks the rendered Q key, cancellation, UTF-8 insertion and reopening against an offline search field. It uses a temporary Core and browser profile. Spotify and Netflix account fields use a separate keyboard covered by `tests/visus-navigation.cjs`.
 

@@ -400,14 +400,15 @@ all consent, account selection and real-device validation.
 
 - [ ] Check opening the login keyboard after focus returns to the page.
   Use dummy input only; never log field values.
-  - **Local search keyboard fix.** Menu → Search
+  - **Menu keyboard UTF-8 test (historical).** Menu → Search
     keyboard showed `qü` while the browser received only `q`. Under the C
     locale, wtype silently truncated text at the first umlaut. Core now
     uses UTF-8 for text entry. In both repos, `tests/visus-keyboard.py`
     drove Quickshell and Core in private Sway with simulated remote keys.
     Back cancelled, Type inserted `qüq` without Enter and reopening appended
     `ß` in an offline Electron field. All 61 Python tests and the local
-    TV host build passed. Check this in a non-sensitive TV search field.
+    TV host build passed. This tested encoding, not field identity.
+    Do not use Menu → Search keyboard on the TV.
   - **Login opening.** On an offline Spotify login form, OK failed after focus fell back to the page
     body. OK now focuses the first visible login field and opens the
     keyboard in this case. Pointer clicks and text inputs marked for email
@@ -700,7 +701,8 @@ long metadata, Back, reopening and Stop. Not an authenticated Spotify test.
   actual compositor focus or retract a key once dispatched.
   Search keyboard could follow an old menu into a new instance of the same
   app. The menu and submitted text now require the original foreground
-  player. Publishing a change clears the old keyboard. Check an unfinished
+  player. Publishing a change clears the old keyboard. This does not
+  protect against field changes in the same player. Check an unfinished
   draft, parked Spotify, a rejected stale submission and fresh UTF-8 input
   with `test_visus_core.py` and the private `tests/visus-keyboard.py`.
   Queued Next/Previous field could reach Home after Spotify was parked.
@@ -1077,6 +1079,14 @@ catalog fixtures check replacing and erasing selected text, Back and
 replacement with focus on the page, a same-ID input or Search. Only a
 fresh press submits, and reopening the keyboard starts a new edit.
 This tests the in-page catalog keyboard, not the separate Menu overlay.
+
+**Menu → Search keyboard: do not use.** In an isolated browser with two
+fictional search fields, the Menu keyboard still attempted to type after
+the original field lost focus, was replaced with a copy or yielded focus
+to the other field. The test intercepted the attempt before sending text.
+Stale overlays were rejected. Use **OK** on a recognized search box to
+open the in-page keyboard. If it doesn't appear, stop. If the Menu
+keyboard is open, press **Back** to cancel, not **Type**.
 
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
