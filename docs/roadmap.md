@@ -673,7 +673,17 @@ revision of the displayed player and Stop context. Older remotes must
 reload. Guarded fictional tests cover matching labels, a queued tap,
 interrupted pointer and keyboard presses, partial replies, re-entry and
 old clients. Core checks both receipt and a wait on the media lock.
-This does not prove which app a generic MPRIS command will reach.
+This alone did not bind the actual MPRIS recipient.
+
+**Verified playback recipients.** With a current phone view but no Joyn
+session, generic playerctl sent PlayPause to an unrelated fake player.
+Excluding hidden Spotify did not prevent that. Core now requires the
+launched process and a matching unique bus connection, including for
+parked controls and held music correction. No fallback media key.
+The [private bus check](../tests/visus-recipients.py) exercises exact
+methods, unsupported operations, changed owners, disconnection, missing
+replies, Stop and held music. These are synthetic processes. Verify actual
+Chrome and Jellyfin packaging separately; child-owned sessions are refused.
 
 - [x] Implemented pause-and-retain [audio handoff](../visus/APPS.md).
   In nested Hyprland a real Chrome playing a silent fixture paused before
@@ -702,12 +712,8 @@ This does not prove which app a generic MPRIS command will reach.
   and role under the media lock. Synthetic tests distinguish foreground
   Stop from Close Spotify and replace one movie with another while menu,
   remote and handset commands wait. No command should cross that switch.
-  When MPRIS failed after a client exit or menu opening, Core still sent
-  a fallback key. It now rechecks the player and focused UI first. A mock
-  command probe in both copies allowed five transport keys on the original
-  client with or without a passive notice, and refused them after an exit,
-  replacement, menu, pairing prompt or power prompt. This does not establish
-  actual compositor focus or retract a key once dispatched.
+  Earlier checks before a fallback key could not establish compositor
+  focus or rule out an earlier effect. Verified playback supersedes them.
   Search keyboard could follow an old menu into a new instance of the same
   app. The menu and submitted text now require the original foreground
   player. Publishing a change clears the old keyboard. This does not

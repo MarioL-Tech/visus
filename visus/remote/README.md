@@ -29,6 +29,11 @@ If controls change during a press, check the TV, release and tap again.
 Stop during a pending film review cancels it rather than closing music
 behind it. A delayed Stop must not act on a different review or player.
 
+**Control unavailable** means the TV could not safely send that command.
+Use the app's own controls. **Playback result unknown** means the player
+may already have acted. Check the TV before pressing again. Visus does
+not try another player or send a keyboard shortcut as a substitute.
+
 ## Connecting
 
 The TV listener is disabled unless private HTTPS is configured. See

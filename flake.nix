@@ -8,7 +8,10 @@
     let
       # Only the standalone tools use this pin. Modules use the host's pkgs.
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
-      python = pkgs.python3.withPackages (ps: [ ps.aiohttp ]);
+      python = pkgs.python3.withPackages (ps: [
+        ps.aiohttp
+        ps.dbus-next
+      ]);
       tools = {
         visusctl = pkgs.writeShellScriptBin "visusctl" ''
           exec ${pkgs.python3}/bin/python3 -IB ${./visus/core/client.py} "$@"
@@ -55,6 +58,7 @@
             ./visus/core/handset.py
             ./visus/core/homeassistant_visus.py
             ./visus/core/media.py
+            ./visus/core/mpris.py
             ./visus/core/overlays.py
             ./visus/core/photos.py
             ./visus/core/server.py

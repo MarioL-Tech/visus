@@ -18,6 +18,7 @@ from cec import Cec
 from handset import Handset
 from homeassistant_visus import HomeAssistant
 from media import FORMATS, Media, VOLUME, SINK, input_event, run
+from mpris import PlaybackError
 from overlays import Overlays, assistant_row
 from photos import PhotoReceiver
 from transport import AssistantInvite, Pairing, application, save, tls_config
@@ -337,18 +338,32 @@ class Core:
             elif action == "media.play":
                 await self.media.play(data)
                 self.notify("media", self.media.title)
-            elif action == "spotify.control":
-                # The icon expressed a direction, not a toggle. Another
-                # controller may have reached that state during the wait.
-                await self.media.spotify_command(data["command"])
-            elif action == "media.control":
+            elif action in ("media.control", "spotify.control"):
+                if action == "media.control" and data["command"] not in ("playpause", "previous", "next", "rewind", "forward"):
+                    raise ValueError("Invalid media control")
                 # Chrome advertises seeking, but YouTube TV can pause instead.
                 # Only the viewer knows whether the timeline has focus.
                 if self.media.active == "youtube" and data["command"] in ("rewind", "forward"):
                     hint = "YouTube: Pause · ↑ timeline · ← / → · OK"
                     self.notify("media", hint)
                     return {"active": "youtube", "seekHint": hint}
-                await self.media.control(data["command"], keys_blocked=self.player_keys_blocked)
+
+                def current():
+                    # Discovery and capability reads yield, even under media.lock.
+                    if phone_view is not None and self.phone_player()["mediaView"] != phone_view:
+                        return False
+                    if from_dashboard:
+                        return (selection == (self.handoff, self.media.control_target)
+                                and focus == self.overlays.focus_generation and not self.photos.phase
+                                and not self.player_keys_blocked())
+                    return True
+
+                try:
+                    await self.media.control(data["command"], current=current)
+                except PlaybackError as error:
+                    if not self.player_keys_blocked():
+                        self.notify("media", str(error))
+                    raise
             elif action == "media.status":
                 return {"active": self.media.active, "title": self.media.title if self.media.active == "mpv" else ""}
             elif action.startswith("app."):

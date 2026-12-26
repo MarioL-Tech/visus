@@ -30,7 +30,7 @@ nix flake check
 nix develop
 ```
 
-The development shell includes Python, aiohttp and OpenSSL for the Core
+The development shell includes Python, aiohttp, dbus-next and OpenSSL for the Core
 and link checks. Browser and compositor tests require additional tools.
 The flake check exercises both packaged commands together on a disposable
 Unix socket and loopback TLS receiver, not a physical TV.
@@ -42,7 +42,7 @@ aiohttp (tested with 3.13.5) from your distribution or virtual environment.
 ```sh
 python3 -B visus/core/client.py --help
 python3 -B visus/companion/check_link.py --help
-# Optional smoke test, also requires the openssl command:
+# Optional Core smoke test, also requires dbus-next and the openssl command:
 PYTHONPATH=tests python3 -B -m unittest test_visus_core.CoreTest.test_private_film_pipe
 ```
 
@@ -128,11 +128,15 @@ update them when adding a runtime file.
 
 ## Checks
 
-From this directory with Python 3.11+, aiohttp and OpenSSL (add dbus-next
-to include the in-memory Bluetooth agent tests):
+From this directory with Python 3.11+, aiohttp, dbus-next and OpenSSL:
 
     python3 -B -m unittest discover -s tests -p 'test_visus*.py'
     Hyprland --verify-config -c "$PWD/visus/hyprland.lua"
+
+After the isolation check below, test playback routing with
+`python3 -IB tests/visus_display.py tests/visus-recipients.py`. This requires
+`dbus-daemon` and Linux pidfds. It runs only disposable fake players on a
+private session bus; it does not start a desktop player or play audio.
 
 See [applications](visus/APPS.md), [system](visus/SYSTEM.md),
 [HDMI-CEC](visus/CEC.md), [Home Assistant](visus/HOMEASSISTANT.md)

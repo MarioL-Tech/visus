@@ -91,8 +91,8 @@ itself or remove the requirement for local approval.
 - volume.control takes command up/down/mute; remote.media (local: media.control) takes playpause,
   forward, rewind, previous, next or stop. During a pending Ask Actuarius
   review, Stop (including handset Stop) cancels that request instead of
-  closing background music. Otherwise mpv uses local IPC; other clients
-  use MPRIS then key fallback. Support depends on the client. Quick settings
+  closing background music. Stop itself uses local process control.
+  mpv uses its private IPC socket. Quick settings
   remembers which process and player role its transport controls describe.
   If that changes, a stale choice only dismisses the menu. A direct control
   waiting in Core during a switch fails instead of controlling the replacement.
@@ -100,10 +100,26 @@ itself or remove the requirement for local approval.
   and after waiting for the media lock. Starting or ending a review changes
   that context even if the same music player remains parked. A matching
   review Stop is consumed immediately, without waiting for media.
-  These checks don't select the downstream MPRIS recipient. If MPRIS fails,
-  Core checks the player again and skips the fallback key if a focused
-  overlay or pairing/power prompt intervened. This check is before key
-  dispatch; it cannot recall input or guarantee compositor focus.
+  Separately, Core verifies an MPRIS recipient at activation. Managed
+  Chrome clients use an exec launcher; original Spotify launches Chrome
+  directly. Both require the exact Chromium instance name **and** the bus
+  owner's PID matching the live child pinned at launch by a Linux pidfd.
+  Jellyfin Desktop requires one MPRIS name owned by its launched process.
+  A wrapper that forks a different player, sign-in or the full browser
+  cannot supply this binding. The navigation pipe is not a media channel.
+  Core checks the operation's capabilities, owner and role again before
+  sending to the unique connection on that same bus, never to a transferable
+  name. A late name switch cannot redirect the method to its successor.
+  This identifies a process and connection, not a tab, track or audible output.
+
+  Without verification, Play/Pause, Previous, Next and ±10 s are unavailable.
+  YouTube seek still shows the native timeline hint. A button can remain
+  visible: dispatch is gated on each press, not a cached availability poll.
+  **Control unavailable** means no playback command was sent. **Playback
+  result unknown** means an attempt may have taken effect without a confirmed
+  reply. Check the player before acting again. No automatic retry, generic
+  player selection or synthetic media key. A matching reply confirms method
+  acceptance only.
   Local media.play
   requires folder Videos or Music and a single supported filename, not a URL.
   If a request waits for the media lock, Core rechecks the original player
@@ -134,9 +150,9 @@ itself or remove the requirement for local approval.
   for Paused before launching the next player. The Spotify window
   moves to the hidden `visus-music` workspace. It is not exposed as
   a controllable widget while another player owns the screen. Foreground
-  media commands exclude that instance. An outside Play request triggers
+  media commands require their own owner. An outside Play request triggers
   another pause; this is reactive, not audio isolation. If the watcher
-  fails, Core closes the hidden player. Incoming phone video still
+  loses the pinned owner or fails, Core closes the hidden player. Incoming phone video still
   requires stopping Spotify first.
 - power takes command reboot or poweroff. It displays a time-limited request;
   it does not execute systemctl. Local F12 confirms phone requests, Back

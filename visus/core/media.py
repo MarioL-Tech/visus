@@ -5,6 +5,7 @@ import json
 import os
 
 from apps import Apps
+import mpris
 
 FORMATS = {
     "Videos": {".mkv", ".mp4", ".webm", ".mov", ".avi", ".m4v"},
@@ -18,11 +19,11 @@ VOLUME = {
     "mute": ["set-mute", SINK, "toggle"],
 }
 PLAYBACK = {
-    "playpause": (["cycle", "pause"], ["play-pause"], "space"),
-    "forward": (["seek", 10, "relative+exact"], ["position", "10+"], "Right"),
-    "rewind": (["seek", -10, "relative+exact"], ["position", "10-"], "Left"),
-    "next": (["playlist-next", "weak"], ["next"], "XF86AudioNext"),
-    "previous": (["playlist-prev", "weak"], ["previous"], "XF86AudioPrev"),
+    "playpause": ["cycle", "pause"],
+    "forward": ["seek", 10, "relative+exact"],
+    "rewind": ["seek", -10, "relative+exact"],
+    "next": ["playlist-next", "weak"],
+    "previous": ["playlist-prev", "weak"],
 }
 
 
@@ -70,44 +71,32 @@ async def input_event(name, data):
         raise ValueError()
 
 
-async def stop_watch(watch):
-    if watch.returncode is None:
-        try:
-            watch.terminate()
-        except ProcessLookupError:
-            pass
-    await watch.wait()
-
-
-async def confirm_pause(watch, player, state=None):
+async def confirm_pause(watch, state=None):
     async with asyncio.timeout(3):
         if state is None:
-            state = (await watch.stdout.readline()).strip()
+            state = (await watch.states.readline()).strip()
         if state == b"Playing":
-            await run("playerctl", "-p", player, "pause")
-            state = (await watch.stdout.readline()).strip()
-        if state != b"Paused":
+            await watch.send("pause", watch.live)
+            state = (await watch.states.readline()).strip()
+        if state != b"Paused" or not watch.live():
             raise RuntimeError("Spotify did not confirm pause")
 
 
-async def pause_spotify(pid):
-    """Subscribe before pausing and keep the same watch during the film."""
-    player = f"chromium.instance{pid}"
-    owner = await run("busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                      "org.freedesktop.DBus", "NameHasOwner", "s", "org.mpris.MediaPlayer2." + player)
-    if owner == "b false":
-        return None  # No local media session to retain.
-    if owner != "b true":
-        raise RuntimeError("Cannot identify Spotify")
-    watch = await asyncio.create_subprocess_exec(
-        "playerctl", "-p", player, "--follow", "status", stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+async def pause_spotify(apps):
+    """Keep the original connection and owner through handoff and re-pause."""
+    watch = mpris.Player(apps)
     try:
-        await confirm_pause(watch, player)
-    except BaseException:
-        await stop_watch(watch)
-        raise
-    return watch
+        async with asyncio.timeout(3):
+            if await watch.open(watch=True):
+                await confirm_pause(watch)
+                return watch
+    except BaseException as error:
+        await watch.close()
+        if not isinstance(error, Exception):
+            raise
+        raise mpris.PlaybackError(watch.attempted) from None
+    await watch.close()
+    return None  # No local media session to retain.
 
 
 async def move_spotify(pid, *, hide):
@@ -213,7 +202,7 @@ class Media:
         if self.apps.active != "spotify" or self.apps.signing_in:
             return
         pid = self.apps.process.pid
-        watch = await pause_spotify(pid)
+        watch = await pause_spotify(self.apps)
         if not watch:
             await self.apps.close()
             self.parked = False
@@ -221,7 +210,7 @@ class Media:
         try:
             await move_spotify(pid, hide=True)
         except BaseException:
-            await stop_watch(watch)
+            await watch.close()
             raise
         self.held, self.apps = self.apps, Apps()
         self.watch = watch
@@ -232,18 +221,18 @@ class Media:
         # Another controller can ask Chrome to play even when hidden.
         # Re-pause just that session; never send a global toggle.
         try:
-            while held.active and (line := await watch.stdout.readline()):
+            while held.active and (line := await watch.states.readline()):
                 if line.strip() == b"Playing":
-                    self.repause = asyncio.create_task(
-                        confirm_pause(watch, f"chromium.instance{held.process.pid}", b"Playing"))
+                    self.repause = asyncio.create_task(confirm_pause(watch, b"Playing"))
                     await self.repause
                     self.repause = None
-        except (OSError, RuntimeError, TimeoutError):
+        except Exception:
+            # Including loss of the pinned D-Bus connection.
             pass
         async with self.lock:
             if self.held is held:
                 # Do not keep an uncontrolled browser behind another player.
-                await stop_watch(watch)
+                await watch.close()
                 await held.close()
                 self.held = None
                 self.watch = None
@@ -254,7 +243,7 @@ class Media:
         self.guard.cancel()
         await asyncio.gather(self.guard, return_exceptions=True)
         # A failed launch can cancel the task before it ever starts.
-        await stop_watch(self.watch)
+        await self.watch.close()
         self.watch = None
         self.guard = None
         self.repause = None
@@ -273,7 +262,7 @@ class Media:
                 while self.repause is not None:
                     await asyncio.shield(self.repause)
                     await asyncio.sleep(0)
-                if self.watch.stdout.at_eof() or self.watch.stdout.exception() is not None:
+                if self.watch.states.at_eof() or self.watch.states.exception() is not None or not self.watch.live():
                     raise RuntimeError("Spotify watch closed")
         except (OSError, RuntimeError, TimeoutError):
             await self.held.close()
@@ -343,19 +332,26 @@ class Media:
             raise
         self.title = file.name
 
-    async def spotify_command(self, *args):
-        await run("playerctl", "-p", f"chromium.instance{self.apps.process.pid}", *args)
-
-    async def control(self, command, *, keys_blocked):
+    async def control(self, command, *, current):
         if command == "stop":
             await self.home()
             return
-        ipc, mpris, fallback = PLAYBACK[command]
-        if self.active == "mpv":
+        target = self.control_target
+        if not target or self.apps.full_browser:
+            raise mpris.PlaybackError()
+        if self.active != "mpv":
+            await mpris.dispatch(self.apps, command, lambda: target == self.control_target and current())
+            return
+        attempted = False
+        try:
             async with asyncio.timeout(2):
                 reader, writer = await asyncio.open_unix_connection(self.socket)
                 try:
-                    writer.write(json.dumps({"command": ipc, "request_id": 1}).encode() + b"\n")
+                    if target != self.control_target or not current():
+                        raise mpris.PlaybackError()
+                    payload = json.dumps({"command": PLAYBACK[command], "request_id": 1})
+                    attempted = True
+                    writer.write(payload.encode() + b"\n")
                     await writer.drain()
                     while line := await reader.readline():
                         result = json.loads(line)
@@ -366,18 +362,5 @@ class Media:
                     raise RuntimeError("Player closed")
                 finally:
                     writer.close()
-        elif self.apps.active == "spotify":
-            # Never send synthetic keys to the dashboard or another player.
-            await self.spotify_command(*mpris)
-        elif self.active:
-            target = self.control_target
-            try:
-                exclude = ["--ignore-player", f"chromium.instance{self.held.process.pid}"] if self.held else []
-                await run("playerctl", *exclude, *mpris)
-            except RuntimeError:
-                # The client may have exited while playerctl was running.
-                if target != self.control_target or keys_blocked():
-                    raise
-                await run("wtype", "-s", "65", "-k", fallback, "-s", "20")
-        else:
-            raise ValueError("No current player")
+        except Exception:
+            raise mpris.PlaybackError(attempted) from None

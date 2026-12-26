@@ -15,6 +15,8 @@ import time
 
 from aiohttp import web
 
+from mpris import PlaybackError
+
 
 def save(path, data):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -283,6 +285,8 @@ def application(core, assets, local=False):
             return await handler(request)
         except (ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError):
             return web.json_response({"error": "Unsupported or invalid request"}, status=400)
+        except PlaybackError as error:
+            return web.json_response({"error": str(error)}, status=503)
         except (OSError, RuntimeError, asyncio.TimeoutError):
             return web.json_response({"error": "Operation failed or unavailable"}, status=503)
 

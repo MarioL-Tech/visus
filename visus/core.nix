@@ -15,6 +15,7 @@ let
       ./core/jellyfin-focus.js
       ./core/login.js
       ./core/media.py
+      ./core/mpris.py
       ./core/navigation.js
       ./core/overlays.py
       ./core/photos.py
@@ -41,7 +42,10 @@ let
     ];
   };
 
-  python = pkgs.python3.withPackages (ps: [ ps.aiohttp ]);
+  python = pkgs.python3.withPackages (ps: [
+    ps.aiohttp
+    ps.dbus-next
+  ]);
   # --tv sets the native default, but Jellyfin Web reads its own saved layout
   # before it creates library cards. TV cards are buttons with native D-pad
   # handling. Only the bundled server picker needs our generic arrow handler.
@@ -121,7 +125,6 @@ in
       display
       networkmanager
       wireplumber
-      playerctl
       mpv
       bubblewrap
       util-linux

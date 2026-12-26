@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 import zlib
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 VISUS = Path(__file__).resolve().parents[1] / "visus"
 sys.path.insert(0, str(VISUS / "core"))
@@ -2037,51 +2037,70 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.launch", {"id": "spotify"}, True)
             self.assertIsNotNone(self.core.media.apps.navigation)
 
-    async def test_only_live_player_gets_key_fallback(self):
+    async def test_mpv_control_before_and_after_write(self):
         media = self.core.media
-        for change in ("exit", "replacement", "unchanged"):
-            client = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
-            media.apps.current = "jellyfin"
-            calls = []
+        media.player = Mock(returncode=None, wait=AsyncMock())
+        calls = []
 
-            async def missing_mpris(*args):
-                calls.append(args)
-                if args[0] == "playerctl":
-                    if change == "exit":
-                        client.returncode = 0
-                    elif change == "replacement":
-                        media.apps.process = Mock(pid=4243, returncode=None, wait=AsyncMock())
-                    raise RuntimeError("No media session")
+        async def ipc(reader, writer):
+            calls.append(json.loads(await reader.readline()))
+            if len(calls) == 1:
+                writer.write(b'{"request_id":2,"error":"ignore"}\n{"request_id":1,"error":"success"}\n')
+                await writer.drain()
+            writer.close()
 
-            with self.subTest(change=change), patch("media.run", side_effect=missing_mpris):
-                expected = [("playerctl", "play-pause")]
-                if change == "unchanged":
-                    await media.control("playpause", keys_blocked=self.core.player_keys_blocked)
-                    expected.append(("wtype", "-s", "65", "-k", "space", "-s", "20"))
-                else:
-                    with self.assertRaises(RuntimeError):
-                        await media.control("playpause", keys_blocked=self.core.player_keys_blocked)
-                self.assertEqual(calls, expected)
+        with patch("mpris.dispatch") as dispatch, patch("media.run") as run:
+            with self.assertRaisesRegex(RuntimeError, "unavailable"):
+                await self.phone_media("playpause")
+            async with await asyncio.start_unix_server(ipc, media.socket):
+                await self.phone_media("playpause")
+                with self.assertRaisesRegex(RuntimeError, "unknown"):
+                    await self.phone_media("forward")
+            self.assertEqual(calls, [{"request_id": 1, "command": ["cycle", "pause"]},
+                                     {"request_id": 1, "command": ["seek", 10, "relative+exact"]}])
+            dispatch.assert_not_awaited()
+            run.assert_not_awaited()
 
-    async def test_menu_opened_during_media_fallback(self):
+    async def test_unavailable_or_unknown_never_uses_keys(self):
+        from mpris import PlaybackError
+
+        media = self.core.media
+        media.apps.current = "jellyfin"
+        media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        async with await self.tls_client() as phone:
+            self.pair.issue()
+            phone.headers["Authorization"] = "Bearer " + self.pair.redeem(self.pair.code)
+            for attempted in (False, True):
+                with patch("mpris.dispatch", side_effect=PlaybackError(attempted)) as dispatch, patch("media.run") as run:
+                    response = await phone.post("/api/v1/action", json={"action": "remote.media",
+                        "data": {"command": "playpause", "mediaView": await self.phone_view()}})
+                    self.assertEqual(response.status, 503)
+                    error = (await response.json())["error"]
+                    self.assertIn("unknown" if attempted else "unavailable", error)
+                    self.assertEqual(self.core.overlay("status", {})["overlay"]["text"], error)
+                    dispatch.assert_awaited_once()
+                    run.assert_not_awaited()
+
+    async def test_menu_opened_during_unavailable_control(self):
+        from mpris import PlaybackError
+
         media = self.core.media
         media.apps.current = "jellyfin"
         media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
 
         async def missing_mpris(*args):
-            if args[0] == "playerctl":
-                self.core.handset.menu()
-                raise RuntimeError("No media session")
+            self.core.handset.menu()
+            raise PlaybackError()
 
-        with patch("media.run", side_effect=missing_mpris) as command:
-            with self.assertRaises(RuntimeError):
+        with patch("mpris.dispatch", side_effect=missing_mpris), patch("media.run") as run:
+            with self.assertRaises(PlaybackError):
                 await self.phone_media("forward")
-            command.assert_awaited_once_with("playerctl", "position", "10+")
+            run.assert_not_awaited()
             self.assertTrue(self.core.overlay("status", {})["overlay"]["focus"])
 
     async def test_youtube_seek_uses_native_timeline(self):
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
-                side_effect=self.fake_client), patch("media.run", new_callable=AsyncMock) as run:
+                side_effect=self.fake_client), patch("mpris.dispatch") as run:
             await self.core.handle("app.launch", {"id": "youtube"}, False)
             for command in ("forward", "rewind"):
                 result = await self.phone_media(command)
@@ -2090,7 +2109,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.core.overlay("status", {})["overlay"]["text"], result["seekHint"])
             run.assert_not_awaited()
             await self.core.handle("handset.press", {"button": "playpause"}, True)
-            run.assert_awaited_once_with("playerctl", "play-pause")
+            run.assert_awaited_once_with(self.core.media.apps, "playpause", ANY)
             await self.core.handle("handset.press", {"button": "menu"}, True)
             self.assertIn("playpause", self.core.handset.buttons)
             self.assertNotIn("rewind", self.core.handset.buttons)
@@ -2098,7 +2117,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.home", {}, True)
             await self.core.handle("app.launch", {"id": "jellyfin"}, False)
             await self.phone_media("forward")
-            run.assert_awaited_with("playerctl", "position", "10+")
+            run.assert_awaited_with(self.core.media.apps, "forward", ANY)
             await self.core.handle("handset.press", {"button": "menu"}, True)
             self.assertIn("forward", self.core.handset.buttons)
             self.assertIn("rewind", self.core.handset.buttons)
@@ -2108,7 +2127,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         media.apps.current = "spotify"
         browser = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
         media.parked = True
-        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+        with patch("apps.Apps._status", return_value={}), patch("mpris.dispatch") as send:
             for command in ("pause", "play"):
                 data = {"pid": browser.pid, "command": command}
                 with self.assertRaises(web.HTTPForbidden):
@@ -2123,7 +2142,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(0)
                     self.assertFalse(waiting.done())
                 await asyncio.wait_for(waiting, 1)
-                send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", command)
+                send.assert_awaited_once_with(media.apps, command, ANY)
                 send.reset_mock()
                 media.parked = False
                 with self.assertRaises(ValueError):
@@ -2133,7 +2152,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_spotify_widget_waiting_on_handoff(self):
         media = self.core.media
-        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+        with patch("apps.Apps._status", return_value={}), patch("mpris.dispatch") as send:
             for command in ("playpause", "play", "pause", "previous", "next", "stop"):
                 with self.subTest(command=command):
                     send.reset_mock()
@@ -2160,8 +2179,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                         browser.terminate.assert_called_once_with()
                         self.assertEqual(media.spotify_pid, 0)
                     else:
-                        expected = "play-pause" if command == "playpause" else command
-                        send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", expected)
+                        send.assert_awaited_once_with(media.apps, command, ANY)
 
     async def test_spotify_widget_waiting_on_focus(self):
         media = self.core.media
@@ -2169,7 +2187,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
         media.parked = True
         request = {"pid": 4242, "command": "playpause"}
-        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+        with patch("apps.Apps._status", return_value={}), patch("mpris.dispatch") as send:
             async with media.lock:
                 pending = asyncio.create_task(self.core.handle("spotify.control", request, True))
                 await asyncio.sleep(0)
@@ -2183,14 +2201,15 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0)
                 self.core.notify("system", "Fixture")
             await asyncio.wait_for(fresh, 1)
-            send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", "play-pause")
+            send.assert_awaited_once_with(media.apps, "playpause", ANY)
 
     async def test_spotify_home_resume_stop_and_switch(self):
+        media = self.core.media
         async def launch(app):
             await self.core.handle("app.launch", {"id": app}, False)
 
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
-                side_effect=self.fake_client), patch("media.run", new_callable=AsyncMock) as run:
+                side_effect=self.fake_client), patch("mpris.dispatch") as run:
             await launch("spotify")
             browser = self.core.media.apps.process
             for _ in range(2):
@@ -2207,14 +2226,14 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.core.handle("app.reset", {"id": "spotify", "confirm": True}, True)
             await self.core.handle("handset.press", {"button": "playpause"}, True)
-            run.assert_awaited_once_with("playerctl", "-p", f"chromium.instance{browser.pid}", "play-pause")
+            run.assert_awaited_once_with(media.apps, "playpause", ANY)
             request = {"pid": browser.pid, "command": "next"}
             with self.assertRaises(web.HTTPForbidden):
                 await self.core.handle("spotify.control", request, False)
             with self.assertRaises(ValueError):
                 await self.core.handle("spotify.control", {"pid": browser.pid + 1, "command": "stop"}, True)
             await self.core.handle("spotify.control", request, True)
-            run.assert_awaited_with("playerctl", "-p", f"chromium.instance{browser.pid}", "next")
+            run.assert_awaited_with(media.apps, "next", ANY)
             await launch("spotify")
             with self.assertRaises(ValueError):
                 await self.core.handle("spotify.control", request, True)
@@ -2227,8 +2246,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await launch("spotify")
             browser = self.core.media.apps.process
             await self.core.handle("app.home", {}, False)
-            run.return_value = "b false"  # No local MPRIS session to preserve.
-            await launch("jellyfin")
+            with patch("media.pause_spotify", return_value=None):
+                await launch("jellyfin")
             self.assertIsNotNone(browser.returncode)
             self.assertEqual(self.core.media.active, "jellyfin")
             await self.core.handle("app.home", {}, True)
@@ -2236,21 +2255,18 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
     async def test_spotify_handoff_pause_and_failure(self):
         from media import pause_spotify
 
-        watch = AsyncMock()
-        watch.returncode = None
-        watch.terminate = Mock()
-        watch.stdout.readline.side_effect = [
+        watch = Mock(open=AsyncMock(return_value=True), close=AsyncMock(), states=AsyncMock(), send=AsyncMock())
+        watch.states.readline.side_effect = [
             b"Playing\n", b"Paused\n", b"Paused\n", b"Playing\n", b"Stopped\n"]
-        with patch("media.run", return_value="b true") as run, \
-                patch("media.asyncio.create_subprocess_exec", return_value=watch):
-            self.assertIs(await pause_spotify(123), watch)
-            run.assert_awaited_with("playerctl", "-p", "chromium.instance123", "pause")
-            run.reset_mock()
-            self.assertIs(await pause_spotify(123), watch)
-            self.assertEqual(run.await_count, 1)  # Owner check only; no toggle.
+        with patch("mpris.Player", return_value=watch):
+            self.assertIs(await pause_spotify(self.core.media.apps), watch)
+            watch.send.assert_awaited_once_with("pause", watch.live)
+            watch.send.reset_mock()
+            self.assertIs(await pause_spotify(self.core.media.apps), watch)
+            watch.send.assert_not_awaited()
             with self.assertRaises(RuntimeError):
-                await pause_spotify(123)
-            watch.terminate.assert_called_once()
+                await pause_spotify(self.core.media.apps)
+            watch.close.assert_awaited_once()
 
     async def test_home_during_spotify_repause(self):
         media = self.core.media
@@ -2260,23 +2276,23 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             media.apps.current = "spotify"
             media.apps.process = browser
             media.parked = True
-            watch = Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+            watch = Mock(states=asyncio.StreamReader(), close=AsyncMock(), send=AsyncMock())
             started, release, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
             async def pause(*args):
-                self.assertEqual(args, ("playerctl", "-p", "chromium.instance4242", "pause"))
+                self.assertEqual(args, ("pause", watch.live))
                 started.set()
                 await release.wait()
                 completed.set()
                 if reply:
-                    watch.stdout.feed_data(reply)
+                    watch.states.feed_data(reply)
                 else:
-                    watch.stdout.feed_eof()
+                    watch.states.feed_eof()
 
             with self.subTest(reply=reply), patch("media.pause_spotify", return_value=watch), \
-                    patch("media.run", side_effect=pause) as command, patch("media.move_spotify") as move:
+                    patch.object(watch, "send", side_effect=pause) as command, patch("media.move_spotify") as move:
                 await media.hold_music()
-                watch.stdout.feed_data(b"Playing\n")
+                watch.states.feed_data(b"Playing\n")
                 await asyncio.wait_for(started.wait(), 1)
                 home = asyncio.create_task(self.core.handle("app.home", {}, True))
                 await asyncio.sleep(0)
@@ -2303,16 +2319,16 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             media.apps.current = "spotify"
             media.apps.process = browser
             media.parked = True
-            watch = Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+            watch = Mock(states=asyncio.StreamReader(), close=AsyncMock(), send=AsyncMock())
             with self.subTest(disconnected=disconnected), patch("media.pause_spotify", return_value=watch), \
-                    patch("media.run") as command, patch("media.move_spotify"):
+                    patch.object(watch, "send") as command, patch("media.move_spotify"):
                 await media.hold_music()
                 if disconnected == "read error":
-                    watch.stdout.set_exception(OSError("watch lost"))
+                    watch.states.set_exception(OSError("watch lost"))
                 elif disconnected:
-                    watch.stdout.feed_eof()
+                    watch.states.feed_eof()
                 else:
-                    watch.stdout.feed_data(b"Playing\nPaused\nPlaying\nPaused\n")
+                    watch.states.feed_data(b"Playing\nPaused\nPlaying\nPaused\n")
                 # Home takes the media lock before the watch gets a turn.
                 async with asyncio.timeout(2):
                     await self.core.handle("app.home", {}, True)
@@ -2326,7 +2342,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(media.spotify_pid, browser.pid)
                     self.assertEqual(command.await_count, 2)
                     for call in command.await_args_list:
-                        self.assertEqual(call.args, ("playerctl", "-p", "chromium.instance4242", "pause"))
+                        self.assertEqual(call.args, ("pause", watch.live))
 
     async def test_handoff_preserves_spotify_across_clients_and_local_files(self):
         media = self.core.media
@@ -2334,11 +2350,11 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await self.core.handle("app.launch", {"id": app}, False)
 
         def watch(pid):
-            return Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+            return Mock(states=asyncio.StreamReader(), close=AsyncMock(), send=AsyncMock())
 
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("media.pause_spotify", side_effect=watch) as pause, \
-                patch("media.move_spotify") as move, patch("media.run") as run:
+                patch("media.move_spotify") as move, patch("mpris.dispatch") as run:
             await launch("spotify")
             browser = media.apps.process
             await self.core.handle("app.home", {}, False)
@@ -2346,7 +2362,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             pause.assert_not_awaited()
             await launch("youtube")
             await launch("jellyfin")
-            pause.assert_awaited_once_with(browser.pid)
+            pause.assert_awaited_once_with(media.held)
             move.assert_awaited_once_with(browser.pid, hide=True)
             self.assertEqual(media.spotify_pid, 0)
             self.assertIs(media.held.process, browser)
@@ -2356,7 +2372,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     await self.core.handle(action, data, True)
             await self.phone_media("playpause")
-            run.assert_awaited_once_with("playerctl", "--ignore-player", f"chromium.instance{browser.pid}", "play-pause")
+            run.assert_awaited_once_with(media.apps, "playpause", ANY)
             await self.phone_media("stop")
             self.assertEqual(media.spotify_pid, browser.pid)
             move.assert_awaited_with(browser.pid, hide=False)
@@ -2387,7 +2403,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
             # A failed watcher must not leave an uncontrolled hidden player.
             await launch("youtube")
-            media.watch.stdout.feed_eof()
+            media.watch.states.feed_eof()
             await asyncio.wait_for(media.guard, 3)
             self.assertIsNotNone(browser.returncode)
             self.assertIsNone(media.held)
@@ -2395,7 +2411,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_switch_does_not_mix_or_orphan_players(self):
         media = self.core.media
-        watch = Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+        watch = Mock(states=asyncio.StreamReader(), close=AsyncMock(), send=AsyncMock())
         with patch("apps.executable", return_value="sh"), patch("apps.asyncio.create_subprocess_exec",
                 side_effect=self.fake_client), patch("media.move_spotify") as move, \
                 patch("media.pause_spotify", side_effect=TimeoutError) as pause:
@@ -2410,7 +2426,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with patch("apps.shutil.which", return_value=None), self.assertRaises(ValueError):
                 await self.core.handle("app.launch", {"id": "netflix"}, False)
             self.assertEqual(media.spotify_pid, browser.pid)
-            watch.terminate.assert_called_once()
+            watch.close.assert_awaited_once()
             self.assertIsNone(media.held)
 
     async def test_phone_view_before_delivery(self):
@@ -2563,7 +2579,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         await self.core.handle("photo.open", {}, True)
         receiver.offer("fixture", "Test", {"width": 1, "height": 1})
         snapshot = receiver.snapshot()
-        with patch("apps.Apps._status", return_value={}), patch("media.run") as send:
+        with patch("apps.Apps._status", return_value={}), patch("mpris.dispatch") as send:
             for command in ("playpause", "stop"):
                 with self.subTest(command=command):
                     with self.assertRaises(ValueError):
@@ -2573,7 +2589,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
                     send.assert_not_awaited()
             await self.core.handle("photo.close", {"id": snapshot["id"]}, True)
             await self.core.handle("spotify.control", {"pid": 4242, "command": "playpause"}, True)
-            send.assert_awaited_once_with("playerctl", "-p", "chromium.instance4242", "play-pause")
+            send.assert_awaited_once_with(media.apps, "playpause", ANY)
 
     async def test_dashboard_media_during_power_request(self):
         media = self.core.media
@@ -2780,7 +2796,7 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
         media.apps.process = browser
         media.parked = True
         with patch("media.pause_spotify", side_effect=lambda pid: Mock(
-                returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())), \
+                states=asyncio.StreamReader(), close=AsyncMock())), \
                 patch("media.move_spotify"), patch("media.run") as control:
             await media.hold_music()
             movie = media.player = Mock(returncode=None, wait=AsyncMock())

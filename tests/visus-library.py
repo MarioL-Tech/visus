@@ -299,13 +299,13 @@ exec {client} "$@"
     ready = asyncio.Event()
     spawn = asyncio.create_subprocess_exec
 
-    async def pause(pid):
+    async def pause(apps):
         nonlocal paused
-        assert pid == browser.pid
-        pauses.append(pid)
+        assert apps.process is browser
+        pauses.append(browser.pid)
         paused = True
         controls(True, status="Paused")
-        return Mock(returncode=None, stdout=asyncio.StreamReader(), wait=AsyncMock())
+        return Mock(states=asyncio.StreamReader(), close=AsyncMock())
 
     async def move(pid, *, hide):
         assert pid == browser.pid and paused

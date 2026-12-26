@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import sys
 import tempfile
@@ -166,6 +167,7 @@ class Apps:
         self.lock = asyncio.Lock()
         self.navigation = None
         self.process = None
+        self.player_fd = None
         self.current = ""
         self._signin = False
         self._signin_helper = None
@@ -312,6 +314,15 @@ class Apps:
         self._signin_helper = None
         self.signin_event("helper-released")
 
+    def player_alive(self):
+        # Pin the child itself, not just its recyclable numeric PID. A
+        # launcher which exits and delegates playback cannot be verified.
+        if self.player_fd is None or self.process is not self.player_fd[0]:
+            return False
+        poll = select.poll()
+        poll.register(self.player_fd[1], select.POLLIN)
+        return not poll.poll(0)
+
     async def _stop(self):
         await self.release_signin_keyboard()
         if self.active:
@@ -330,6 +341,9 @@ class Apps:
             self.navigation.cancel()
             await asyncio.gather(self.navigation, return_exceptions=True)
             self.navigation = None
+        if self.player_fd is not None:
+            os.close(self.player_fd[1])
+            self.player_fd = None
         self.process = None
         self.current = ""
         self._signin = False
@@ -401,6 +415,11 @@ class Apps:
         )
         self.current = app
         self._signin = signin
+        if not signin and app != "browser" and hasattr(os, "pidfd_open"):
+            try:
+                self.player_fd = self.process, os.pidfd_open(self.process.pid)
+            except OSError:
+                pass  # Navigation and Stop do not need a media session.
         if signin and app == "spotify":
             self._signin_started = time.monotonic()
             self._first_control = False

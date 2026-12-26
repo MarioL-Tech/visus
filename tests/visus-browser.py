@@ -24,6 +24,7 @@ HYPRLAND = RETURN or YOUTUBE or sys.argv[1:] == ["--hyprland-signin"]
 CORE = DASHBOARD.parent / "core"
 sys.path.insert(0, str(CORE))
 from server import Core
+from mpris import PlaybackError
 from transport import application
 
 
@@ -508,7 +509,10 @@ async def check_parked_layout(tv, core):
         # A foreground command must never fall through to parked music.
         with patch("server.run", return_value="Volume: 0.40"):
             state = await core.handle("remote.state", {}, False)
-        await core.handle("remote.media", {"command": "playpause", "mediaView": state["mediaView"]}, False)
+        try:
+            await core.handle("remote.media", {"command": "playpause", "mediaView": state["mediaView"]}, False)
+        except PlaybackError as error:
+            assert "unavailable" in str(error)  # This new page may not have a media session.
         assert music("status") == "Paused"
         assert abs(float(music("position")) - position) < .1
         # Simulate another MPRIS client asking the hidden player to play.
