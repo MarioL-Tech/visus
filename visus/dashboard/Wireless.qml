@@ -26,11 +26,14 @@ FocusScope {
     property bool needsKey: false
     property bool typingPassword: false
     property bool confirmingPair: false
-    readonly property bool busy: join.running || pairing.running
+    // Process.running can still be false after the start was requested.
+    property var join: null
+    readonly property bool busy: !!join || pairing.running
     readonly property bool inControl: visible && activeFocus && Window.active
     onInControlChanged: {
         if (!inControl && pairing.running) cancelPair()
-        if (!inControl && prompt && !busy) {
+        if (!inControl && join?.pending) reset(false)
+        else if (!inControl && prompt && !busy) {
             // Discard the draft without reclaiming focus from another app.
             reset(false)
             notice = "Selection cancelled. Select again."
@@ -71,6 +74,11 @@ FocusScope {
         return entry.paired ? "Paired" : "Pair"
     }
     function reset(restoreFocus = true) {
+        if (join?.pending) {
+            join.pending = false
+            restoreFocus = false
+            notice = needsKey ? "Password not sent. Check the connection." : "Check the connection."
+        }
         typingPassword = false
         password.clear()
         needsKey = false
@@ -111,14 +119,24 @@ FocusScope {
                 return
             }
             needsKey = !chosen.known && secured
-            reviewedNetwork = { name: chosen.name, security: chosen.security, known: chosen.known,
-                                adapter: adapter.name }
+            reviewedNetwork = { network: chosen, device: adapter, name: chosen.name, security: chosen.security,
+                                known: chosen.known, adapter: adapter.name, needsKey: needsKey }
             prompt = (chosen.connected ? "Disconnect from " : "Join ") + chosen.name + "? SSH may be interrupted."
             if (needsKey) password.forceActiveFocus()
         } else {
             const verb = chosen.connected ? "Disconnect" : chosen.paired ? "Connect" : "Pair"
             prompt = verb + " " + chosen.name + "  ·  " + chosen.address + "?"
         }
+    }
+    function sameNetwork(review) {
+        return !!review && !!chosen && !!adapter && chosen === review.network && adapter === review.device &&
+            entries.includes(chosen) && !chosen.stateChanging && chosen.name === review.name &&
+            chosen.security === review.security && chosen.known === review.known && adapter.name === review.adapter
+    }
+    function canJoin(review) {
+        return wifi && inControl && !!prompt && !typingPassword && intent === "connect" &&
+            review === reviewedNetwork && sameNetwork(review) && !chosen.connected && !chosen.known &&
+            needsKey === review.needsKey && (!needsKey || (password.activeFocus && password.length > 0))
     }
     function confirm() {
         if (busy) return
@@ -147,9 +165,7 @@ FocusScope {
         } else if (wifi) {
             // A rescan can update the same object while the user types.
             // Never reuse a password or confirmation for a changed network.
-            if (!reviewedNetwork || chosen.stateChanging || chosen.name !== reviewedNetwork.name ||
-                    chosen.security !== reviewedNetwork.security || chosen.known !== reviewedNetwork.known ||
-                    adapter.name !== reviewedNetwork.adapter) {
+            if (!sameNetwork(reviewedNetwork)) {
                 reset()
                 notice = "Network changed. Select again."
                 return
@@ -158,10 +174,18 @@ FocusScope {
             if (chosen.connected) chosen.disconnect()
             else if (chosen.known) chosen.connect()
             else {
+                if (!canJoin(reviewedNetwork)) {
+                    reset(false)
+                    return
+                }
                 // A private profile only needs NetworkManager's normal active-user
                 // permissions. Send secrets on stdin, never in argv or a file.
+                const client = joinClient.createObject(view)
+                client.review = reviewedNetwork
+                join = client
                 join.command = ["nmcli", "--wait", "40", "--ask", "device", "wifi", "connect",
-                                chosen.name, "ifname", adapter.name, "private", "yes"]
+                                client.review.name, "ifname", client.review.adapter, "private", "yes"]
+                join.startup.start()
                 join.running = true
                 return
             }
@@ -175,18 +199,56 @@ FocusScope {
         reset()
     }
 
-    Process {
-        id: join
-        stdinEnabled: true
-        onStarted: {
-            if (view.needsKey) write(password.text + "\n")
-            stdinEnabled = false
-            view.reset()
-            view.notice = "Joining network…"
-        }
-        onExited: (code, status) => {
-            stdinEnabled = true
-            view.notice = code === 0 && status === 0 ? "Connected" : "Could not join. Check the password and signal."
+    Component {
+        id: joinClient
+        Process {
+            id: client
+            property var review: null
+            property bool pending: true
+            property bool changed: false
+            property bool submitted: false
+            readonly property bool matches: view.canJoin(review)
+            // Latch even a change which is restored before started. Do not
+            // mutate the fields inside their own binding notification.
+            onMatchesChanged: if (!matches && pending && view.join === client) changed = true
+            // A failed exec may produce neither started nor exited. Retire
+            // this attempt without assuming whether the network changed.
+            property Timer startup: Timer {
+                interval: 5000
+                onTriggered: {
+                    if (view.join !== client) return
+                    if (client.pending) view.reset(false)
+                    view.join = null
+                    view.notice = "Start not confirmed. Check the connection."
+                    client.destroy()
+                }
+            }
+            stdinEnabled: true
+            onStarted: {
+                startup.stop()
+                // A rescan or a cancellation can land before started. The
+                // helper was already launched; only the write is still ours.
+                if (view.join === client && pending) {
+                    if (!changed && view.canJoin(review)) {
+                        pending = false
+                        submitted = true
+                        if (review.needsKey) write(password.text + "\n")
+                        view.reset(false)
+                        view.notice = "Joining network…"
+                    } else view.reset(false)
+                }
+                stdinEnabled = false
+            }
+            onExited: (code, status) => {
+                startup.stop()
+                if (view.join === client) {
+                    if (pending) view.reset(false)
+                    if (submitted) view.notice = code === 0 && status === 0
+                        ? "Connected" : "Could not join. Check the password and signal."
+                    view.join = null
+                }
+                destroy()
+            }
         }
     }
     Process {
@@ -211,7 +273,11 @@ FocusScope {
     Keys.priority: Keys.BeforeItem
     Keys.onPressed: event => {
         event.accepted = true
-        if (event.key === Qt.Key_Home) { closed(true); return }
+        if (event.key === Qt.Key_Home) {
+            if (join?.pending) reset(false)
+            closed(true)
+            return
+        }
         if (typingPassword) {
             passwordBoard.keyPress(event)
             return
@@ -295,6 +361,8 @@ FocusScope {
                 visible: view.needsKey
                 x: 56; y: 145; width: 1350; height: 70; color: "white"; font.pixelSize: Appearance.px(42)
                 echoMode: TextInput.Password
+                readOnly: !!view.join
+                onTextChanged: if (view.join?.pending) view.reset(false)
                 passwordMaskDelay: 0
                 maximumLength: 64
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText

@@ -215,7 +215,16 @@ omits the clock and checks that another confirmation can still open.
   dummy stdin consumer to check password entry and confirmation. A change
   to the network name, security type, saved status or adapter, or a
   connection in progress at confirmation, clears the draft and requires
-  a fresh selection.
+  a fresh selection. Add `--join` to run just the Wi-Fi editor and launch
+  checks. They use a virtual keyboard burst and separately inject changes
+  between confirmation and the stdin write.
+
+  Confirming a new network freezes its masked field. Back, loss of focus
+  or a detected change to the review before the write withholds the
+  password. If startup is not confirmed within five seconds, the dashboard
+  drops the draft and releases the controls. This does not undo a command
+  already submitted or recall a password already written. Check the
+  connection before deciding whether to start a new attempt.
 
 These checks do not establish device connectivity or physical presence.
 
