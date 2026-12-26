@@ -211,8 +211,11 @@ If scrolling hides a D-pad-selected link, its outline disappears.
 OK first tries to reveal it without opening it. Release OK and press
 again to follow the visible link. A newly opened modal blocks activation
 of the old link behind it. If the site leaves focus on the poster,
-the next arrow enters the dialog without activating a choice. Hiding
-the dialog restores the opener unless the site moved focus elsewhere.
+the next arrow enters the dialog without activating a choice. When a
+details panel closes, Visus tries to reveal the original poster even if
+the shelf scrolled back to the start. A new focus chosen by the site
+takes priority. If the poster link or page changed, use an arrow to
+select again and check the outline before pressing OK.
 If details open with a button already focused, release the poster's
 OK before pressing it again to use the button.
 

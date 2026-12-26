@@ -1047,6 +1047,12 @@ buttons against the background link. Hiding it restores the opener even
 when Chromium keeps focus on its hidden child for one layout pass.
 Both copies passed with synthetic provider pages.
 
+**Details over a moving shelf.** Closing an in-page panel after it reset
+the carousel left focus on an invisible link. Back now reveals and
+hit-tests the same D-pad poster before restoring focus. The offline
+fixtures check one fresh OK to reopen, and no scrolling back to a
+reused link, a different page or over the site's own focus choice.
+
 **Changing catalog rows.** The offline Electron fixture reproduced a
 stationary outline after a shelf insertion, lost focus on a rebuilt row
 and OK following a recycled poster link to a different film. On all four

@@ -1452,6 +1452,57 @@ app.whenReady().then(async () => {
         await visiblePoster("rail3");
         assert.deepEqual(await js("window.visits"), ["rail5"]);
         console.log(host, "clipped end, sticky header, short row and Back passed");
+        // Details can reset a carousel behind the panel. Returning focus
+        // to an invisible link would silently consume the next OK.
+        for (const mode of ["same", "site", "reused", "route"]) {
+            await js(`{
+                document.body.innerHTML = '<section style="display:flex;overflow:auto;width:220px">' +
+                    '<a id="prev" style="flex:none;width:180px;height:110px" href="${prefix}51">Previous</a>' +
+                    '<a id="last" style="flex:none;width:180px;height:110px" href="${prefix}52">Last</a>' +
+                    '</section><button id="browse">Browse</button>';
+                window.visits = [];
+                const poster = document.querySelector("#last");
+                poster.onclick = e => {
+                    e.preventDefault();
+                    window.visits.push(poster.pathname);
+                    const panel = document.createElement("div");
+                    panel.setAttribute("aria-modal", "true");
+                    panel.setAttribute("role", "dialog");
+                    panel.innerHTML = '<button id="dismiss">Close</button>';
+                    document.body.append(panel);
+                    panel.onkeydown = key => {
+                        if (key.key !== "Escape") return;
+                        panel.remove();
+                        if ("${mode}" === "site") document.querySelector("#browse").focus();
+                    };
+                    panel.firstChild.focus();
+                    document.querySelector("section").scrollLeft = 0;
+                    if ("${mode}" === "reused") poster.href = "${prefix}53";
+                    if ("${mode}" === "route") history.replaceState({}, "", "/browse");
+                };
+                document.querySelector("#prev").focus();
+            }`);
+            await paintShelf();
+            await browserKey("ArrowRight", 39, "last");
+            assert(await rendered("last"));
+            await browserKey("Enter", 13, "dismiss");
+            await paintShelf();
+            assert.equal(await js("document.querySelector('section').scrollLeft"), 0);
+            const expected = mode === "same" ? "last" : mode === "site" ? "browse" : "";
+            await browserKey("Escape", 27, expected);
+            await paintShelf();
+            assert.equal(await js("document.activeElement.id"), expected);
+            assert.deepEqual(await js("window.visits"), [prefix + "52"]);
+            if (mode === "same") {
+                assert(await rendered("last"), host + " invisible opener after Back");
+                await browserKey("Enter", 13, "dismiss");
+                assert.deepEqual(await js("window.visits"), [prefix + "52", prefix + "52"]);
+                await browserKey("Escape", 27, "last");
+            } else {
+                assert.equal(await js("document.querySelector('section').scrollLeft"), 0);
+            }
+        }
+        console.log(host, "dialog return after shelf reset passed");
         // Results mount below the fold after Back closes the keyboard.
         // Their arrival must not move focus. A fresh Down should reveal them.
         const joynResults = host === "www.joyn.at";

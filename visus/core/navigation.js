@@ -67,6 +67,9 @@
         const dialog = event.target.closest?.(dialogs);
         const opener = event.relatedTarget;
         if (!dialog || !opener?.matches(controls) || dialog.contains(opener)) return;
+        // Focusing the dialog clears the watched poster. Keep its original
+        // destination, not a recycled link at the same DOM position.
+        const poster = opener === watched ? {href: destination, entry: shelfEntry} : null;
         const observer = new MutationObserver(() => {
             if (dialog.isConnected && dialog.matches(dialogs) && available(dialog)) return;
             observer.disconnect();
@@ -77,6 +80,15 @@
                 if (active !== document.body && !(dialog.contains(active) && !available(active))) return;
                 const modal = modalOpen();
                 if ((modal && !modal.contains(opener)) || !opener.isConnected || !available(opener)) return;
+                if (poster) {
+                    if (opener.href !== poster.href || !opener.matches(posterSelector) ||
+                            window.navigation?.currentEntry !== poster.entry || document.fullscreenElement ||
+                            playerActive() || window.visusConsentPending?.() || window.visusLoginActive?.()) return;
+                    // A panel may reset its shelf. Reveal and hit-test the
+                    // original link instead of focusing it outside the row.
+                    selectCard(opener, opener === selected ? column : undefined);
+                    return;
+                }
                 opener.focus({preventScroll: true});
                 if (document.activeElement === opener) {
                     target = opener;
