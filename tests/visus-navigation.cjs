@@ -1298,6 +1298,42 @@ app.whenReady().then(async () => {
             assert.deepEqual(await js("window.visits"), ["original", next]);
         }
         console.log(host, "held OK across loading, duplicate destinations and fresh selection passed");
+        // Unlike the background-focus case, a native dialog moves focus
+        // to its autofocus button before the viewer has released poster OK.
+        await js(`{
+            document.body.innerHTML = '<a id="start" href="${prefix}31">First</a> ' +
+                '<a id="poster" href="${prefix}32">Second</a>' +
+                '<dialog aria-label="Film details"><button type="button" id="summary" autofocus>Summary</button></dialog>';
+            const details = document.querySelector("dialog");
+            window.visits = [];
+            document.querySelector("#poster").onclick = e => {
+                e.preventDefault();
+                window.visits.push("poster");
+                details.showModal();
+            };
+            document.querySelector("#summary").onclick = () => window.visits.push("summary");
+            document.querySelector("#start").focus();
+        }`);
+        await browserKey("ArrowRight", 39, "poster");
+        assert(await rendered("poster"));
+        await pressOK(false);
+        await paintShelf();
+        assert.equal(await js("document.activeElement.id"), "summary");
+        assert.deepEqual(await js("window.visits"), ["poster"]);
+        await pressOK(true);
+        await pressOK(true);
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+        assert.deepEqual(await js("window.visits"), ["poster"], "Held poster OK activated the dialog button");
+        await browserKey("Enter", 13, "summary");
+        assert.deepEqual(await js("window.visits"), ["poster", "summary"]);
+        // Even a repeat belongs to the site if the press began here.
+        await pressOK(false);
+        await pressOK(true);
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+        assert.deepEqual(await js("window.visits"), ["poster", "summary", "summary", "summary"]);
+        await browserKey("Escape", 27, "poster");
+        assert(await js("!document.querySelector('dialog').open"));
+        console.log(host, "poster OK, native dialog autofocus, fresh activation and Escape passed");
         page.debugger.detach();
         console.log(host, "dynamic shelf, recycled OK, Back and focus ownership passed");
         // A provider sidebar, a shorter middle shelf and an asynchronous detail route.

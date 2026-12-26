@@ -1061,6 +1061,14 @@ either the same URL or another URL. Release, Right and a fresh OK must
 activate exactly the highlighted occurrence once. This covers Chromium
 autorepeat, not hardware that sends separate presses.
 
+**Details autofocus.** A synthetic native details dialog opened by
+poster OK put focus on its Summary button. Two repeats of the original
+press clicked it twice. Visus now blocks those repeats on a focused
+dialog button outside a form. A new press in the dialog retains native
+activation, including its own repeat behavior. The fixture checks the
+click sequence and Escape returning focus to the poster. This is separate
+from the case where a dialog leaves focus in the background.
+
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
   focus after the on-screen keyboard. Add offline fixtures for regressions.

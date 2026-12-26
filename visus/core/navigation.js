@@ -521,9 +521,13 @@
         if (joyn && current?.matches("cmp-banner")) return;
         if (streaming) {
             if (key === "Enter" && (posterPress || (watched && current === watched)) &&
-                    !document.fullscreenElement && !modalOpen() && !playerActive()) {
-                if (!event.repeat) posterPress = true;
-                else if (posterPress) {
+                    !document.fullscreenElement && !playerActive()) {
+                const modal = modalOpen();
+                // A details dialog can autofocus a button during poster OK.
+                // A press that starts inside the dialog is still native.
+                if (!event.repeat) posterPress = !modal;
+                else if (posterPress && (!modal ||
+                        (modal.contains(current) && current.matches("button") && !current.form))) {
                     event.preventDefault();
                     event.stopImmediatePropagation();
                     return;

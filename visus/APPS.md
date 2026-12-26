@@ -213,6 +213,8 @@ again to follow the visible link. A newly opened modal blocks activation
 of the old link behind it. If the site leaves focus on the poster,
 the next arrow enters the dialog without activating a choice. Hiding
 the dialog restores the opener unless the site moved focus elsewhere.
+If details open with a button already focused, release the poster's
+OK before pressing it again to use the button.
 
 **Netflix:** On a recognized profile picker, Left/Right moves between
 profiles rather than edit buttons. On supported sliding rows, move to
