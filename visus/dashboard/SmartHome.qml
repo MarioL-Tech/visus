@@ -16,7 +16,7 @@ FocusScope {
     onCoreOnlineChanged: {
         if (!coreOnline) {
             rosterReady = false
-            client.discard = true
+            if (client) client.discard = true
         }
     }
     // A phone can attach a virtual keyboard for just one arrow or OK.
@@ -28,6 +28,7 @@ FocusScope {
     onInControlChanged: {
         if (inControl) return
         cancelSaveHold()
+        if (client?.action === "configure") client.discard = true
         forgetting = false
         if (editing && (token.length || keyboardField === 1)) {
             token.clear()
@@ -56,107 +57,124 @@ FocusScope {
         address.contentWidth > 0 && address.contentWidth <= address.width &&
         /^https:\/\/[a-zA-Z0-9.\[\]:-]+\/?$/.test(address.text)
     onReviewingSaveChanged: if (!reviewingSave) cancelSaveHold()
+    // One helper object owns this review, including the original deadlines.
+    // Process.running alone does not cover the interval before started.
+    property var saveHold: null
     function cancelSaveHold() {
-        if (!saveHold.armed) return
-        saveHold.armed = false
-        saveTimeout.stop()
+        const hold = saveHold
+        if (!hold) return
+        saveHold = null
+        if (client?.approval === hold && client.waiting) release(client)
         notice = ""
-        if (saveHold.running) saveHold.running = false
+        if (hold.running) hold.running = false
+        hold.destroy()
     }
     function startSaveHold() {
-        if (saveHold.pending || saveHold.armed || !inControl) return
+        if (saveHold || client || !inControl) return
         if (!reviewingSave) {
             notice = "Check the full HTTPS address. For a long address use local F12."
             return
         }
         notice = "Release OK and wait for the G20S prompt…"
-        saveHold.requestedAt = Date.now()
-        saveHold.readyAt = 0
-        saveHold.prompt = false
-        present.frames = 0
-        saveHold.pending = true
-        saveHold.armed = true
-        saveHold.stdinEnabled = true
-        saveHold.running = true
+        const hold = approvalClient.createObject(view)
+        saveHold = hold
+        hold.requestedAt = Date.now()
+        hold.startup.start()
+        hold.running = true
     }
-    function currentSave() {
-        const now = Date.now()
-        const elapsed = now - saveHold.readyAt
-        return saveHold.armed && reviewingSave && saveHold.readyAt > 0 && saveHold.showing &&
-            now - saveHold.requestedAt < 17000 &&
-            saveTimeout.running && elapsed >= 2000 && elapsed < saveTimeout.interval
-    }
-    Timer {
-        id: saveTimeout
-        interval: 15000
-        onTriggered: view.cancelSaveHold()
-    }
-    // Give the notice an intervening frame before arming the receiver.
-    // This is an application update opportunity, not proof of visibility.
-    FrameAnimation {
-        id: present
-        property int frames: 0
-        running: saveHold.armed && saveHold.prompt && !saveHold.readyAt
-        onTriggered: {
-            if (++frames < 2) return
-            const now = Date.now()
-            if (!view.reviewingSave || !saveHold.showing || !saveHold.running ||
-                    now < saveHold.requestedAt || now - saveHold.requestedAt >= 2000) {
-                view.cancelSaveHold()
-                return
+    Component {
+        id: approvalClient
+        Process {
+            id: hold
+            command: ["visus-ha-save-approval"]
+            stdinEnabled: true
+            property double requestedAt: 0
+            property double readyAt: 0
+            property bool prompt: false
+            property bool approved: false
+            readonly property string hint: "Check the server. Hold G20S OK for 2–6 seconds, then release to save.   Back   Cancel"
+            readonly property bool showing: footer.visible && !footer.truncated && footer.text === hint
+            onShowingChanged: if (readyAt && !showing && view.saveHold === hold) view.cancelSaveHold()
+
+            function current() {
+                const now = Date.now()
+                const elapsed = now - readyAt
+                return view.saveHold === hold && view.reviewingSave && readyAt > 0 && showing &&
+                    now - requestedAt < 17000 && deadline.running && elapsed >= 2000 && elapsed < deadline.interval
             }
-            saveHold.readyAt = now
-            saveTimeout.start()
-            // Arm only now. No draft or approval travels to the receiver.
-            saveHold.write("A")
-            saveHold.stdinEnabled = false
-        }
-    }
-    Process {
-        id: saveHold
-        command: ["visus-ha-save-approval"]
-        property bool armed: false
-        // Do not reuse the process until the previous exit has been handled.
-        property bool pending: false
-        property double requestedAt: 0
-        property double readyAt: 0
-        property bool prompt: false
-        readonly property string hint: "Check the server. Hold G20S OK for 2–6 seconds, then release to save.   Back   Cancel"
-        readonly property bool showing: footer.visible && !footer.truncated && footer.text === hint
-        onShowingChanged: if (readyAt && !showing) view.cancelSaveHold()
-        stdout: SplitParser {
-            onRead: line => {
-                if (!saveHold.armed || !view.reviewingSave) return
-                if (line !== "ready" || saveHold.prompt) { view.cancelSaveHold(); return }
-                view.notice = saveHold.hint
-                saveHold.prompt = true
-            }
-        }
-        onExited: (code, status) => {
-            pending = false
-            if (!armed) return
-            if (code === 0 && status === 0 && !client.running && view.currentSave()) {
-                view.request("configure", null, true)
-            } else {
+            function refuse() {
+                if (view.saveHold !== hold) return
                 view.cancelSaveHold()
                 view.notice = "No confirmation. OK to retry, F12 to save, or Back to cancel."
+            }
+            // Failed exec may emit neither started nor exited. Readiness
+            // still has to reach the original two-second arming window.
+            property Timer startup: Timer {
+                interval: 2000
+                onTriggered: if (!hold.readyAt) hold.refuse()
+            }
+            property Timer deadline: Timer { interval: 15000; onTriggered: hold.refuse() }
+            property FrameAnimation present: FrameAnimation {
+                property int frames: 0
+                running: view.saveHold === hold && hold.prompt && !hold.readyAt
+                onTriggered: {
+                    // An intervening update opportunity, not proof of visibility.
+                    if (view.saveHold !== hold || hold.readyAt || ++frames < 2) return
+                    const now = Date.now()
+                    if (!view.reviewingSave || !hold.showing || !hold.running ||
+                            now < hold.requestedAt || now - hold.requestedAt >= 2000) {
+                        hold.refuse()
+                        return
+                    }
+                    hold.startup.stop()
+                    hold.readyAt = now
+                    hold.deadline.start()
+                    // Only readiness travels to the receiver, never the draft.
+                    hold.write("A")
+                    hold.stdinEnabled = false
+                }
+            }
+            stdout: SplitParser {
+                onRead: line => {
+                    if (view.saveHold !== hold) return
+                    if (!view.reviewingSave || line !== "ready" || hold.prompt) { hold.refuse(); return }
+                    view.notice = hold.hint
+                    hold.prompt = true
+                }
+            }
+            onExited: (code, status) => {
+                if (view.saveHold !== hold || approved) return
+                if (code !== 0 || status !== 0 || view.client || !current()) {
+                    refuse()
+                    return
+                }
+                approved = true
+                view.request("configure", null, hold)
             }
         }
     }
 
-    function request(action, payload, heldSave = false) {
-        if (!coreOnline) return
-        if (client.running) return
-        client.discard = false
-        client.action = action
-        client.payload = payload ?? null
-        client.heldSave = heldSave
-        client.stdinEnabled = heldSave || !!client.payload
-        client.command = ["visusctl", "ha." + action]
-        client.running = true
+    property var client: null
+    function release(call) {
+        if (client !== call) return
+        client = null
+        call.payload = null
+        call.destroy()
     }
-    function receive(line) {
-        if (client.discard || !coreOnline) return
+    function request(action, payload, approval = null) {
+        if (!coreOnline || client || saveHold !== approval) return
+        const call = coreClient.createObject(view)
+        call.action = action
+        call.payload = payload ?? null
+        call.approval = approval
+        call.stdinEnabled = !!approval || !!call.payload
+        call.command = ["visusctl", "ha." + action]
+        client = call
+        call.startup.start()
+        call.running = true
+    }
+    function receive(call, line) {
+        if (client !== call || !call.sent || call.discard || !coreOnline) return
         let reply
         try { reply = JSON.parse(line) } catch (_) { notice = "Invalid Core response"; return }
         if (reply.error || !Array.isArray(reply.entities)) {
@@ -182,40 +200,60 @@ FocusScope {
         if (selectedId && (!device || oldUrl !== reply.url || oldDevice?.name !== device.name ||
                 oldDevice?.room !== device.room || oldDevice?.available !== device.available ||
                 oldActions !== JSON.stringify(actions))) selectedId = ""
-        if (client.action === "configure") finishEditing()
-        notice = client.action === "control" ? "Command accepted" : ""
+        if (call.action === "configure") finishEditing()
+        notice = call.action === "control" ? "Command accepted" : ""
     }
-    Process {
-        id: client
-        property bool discard: false
-        property string action
-        property var payload
-        property bool heldSave: false
-        onStarted: {
-            if (heldSave) {
-                // Starting visusctl is asynchronous. A lost review must
-                // still cancel before the sole write, without a saved copy.
-                const approved = view.currentSave()
-                view.cancelSaveHold()
-                if (!approved) {
-                    discard = true
-                    running = false
+    Component {
+        id: coreClient
+        Process {
+            id: call
+            property bool discard: false
+            property bool waiting: true
+            property bool sent: false
+            property string action
+            property var payload: null
+            property var approval: null
+            property Timer startup: Timer {
+                interval: 5000
+                onTriggered: {
+                    if (view.client !== call || !call.waiting) return
+                    if (call.approval) call.approval.refuse()
+                    else {
+                        view.release(call)
+                        if (!call.discard) view.notice = "Start not confirmed. Check Visus Core."
+                    }
+                }
+            }
+            onStarted: {
+                if (view.client !== call || !waiting) return
+                startup.stop()
+                if (approval && (discard || !approval.approved || !approval.current())) {
+                    approval.refuse()
                     return
                 }
-                write(JSON.stringify({url: address.text, token: token.text.trim()}) + "\n")
-                stdinEnabled = false
-                token.clear()
-            } else if (payload) {
-                write(JSON.stringify(payload) + "\n")
-                stdinEnabled = false
-                payload = null
+                if (discard || !view.coreOnline) { view.release(call); return }
+                waiting = false
+                if (approval) {
+                    // Spend only this approval, once, at the original fields.
+                    write(JSON.stringify({url: address.text, token: token.text.trim()}) + "\n")
+                    stdinEnabled = false
+                    view.cancelSaveHold()
+                    token.clear()
+                } else if (payload) {
+                    write(JSON.stringify(payload) + "\n")
+                    stdinEnabled = false
+                    payload = null
+                }
+                sent = true
             }
-        }
-        stdout: SplitParser { onRead: line => view.receive(line) }
-        onExited: (code, status) => {
-            if (heldSave) view.cancelSaveHold()
-            payload = null
-            if ((code !== 0 || status !== 0) && !view.notice) view.notice = "Cannot reach Visus Core"
+            stdout: SplitParser { onRead: line => view.receive(call, line) }
+            onExited: (code, status) => {
+                if (view.client !== call) return
+                if (waiting && approval) { approval.refuse(); return }
+                if (!discard && (code !== 0 || status !== 0) && !view.notice)
+                    view.notice = "Cannot reach Visus Core"
+                view.release(call)
+            }
         }
     }
     Timer {
@@ -229,7 +267,12 @@ FocusScope {
         else if (field === 1) token.forceActiveFocus()
         else keys.forceActiveFocus()
     }
+    function draftChanged() {
+        cancelSaveHold()
+        if (client?.action === "configure" && client.sent) client.discard = true
+    }
     function finishEditing() {
+        draftChanged()
         keyboardField = -1
         token.clear()
         editing = false
@@ -243,10 +286,11 @@ FocusScope {
     function choose(index) {
         if (index >= 2 && !rosterReady) return
         initialFocus = false
-        if (client.running && client.action !== "status") return
+        if (client && client.action !== "status") return
         notice = ""
         list.currentIndex = index
         if (index === 0) {
+            if (client) release(client) // A previous status cannot replace the form.
             editing = true
             address.text = snapshot.url || "https://"
             focusField(0)
@@ -258,7 +302,10 @@ FocusScope {
     }
     function activate(localKey = false) {
         if (!coreOnline) return
-        if (client.running) { notice = "Please try again in a moment"; return }
+        if (client) {
+            if (!saveHold) notice = "Please try again in a moment"
+            return
+        }
         if (editing) {
             if (field < 2) {
                 notice = ""
@@ -383,7 +430,7 @@ FocusScope {
             y: 50; width: 1760; height: 104; scale: 1; highlighted: view.field === 0
             Input {
                 id: address; maximumLength: 512
-                onTextChanged: view.cancelSaveHold()
+                onTextChanged: view.draftChanged()
                 onActiveFocusChanged: if (activeFocus) view.field = 0
             }
         }
@@ -392,7 +439,7 @@ FocusScope {
             y: 232; width: 1760; height: 104; scale: 1; highlighted: view.field === 1
             Input {
                 id: token; maximumLength: 4096; echoMode: TextInput.Password; passwordMaskDelay: 0
-                onTextChanged: view.cancelSaveHold()
+                onTextChanged: view.draftChanged()
                 readOnly: !view.coreOnline
                 inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 onActiveFocusChanged: if (activeFocus) view.field = 1

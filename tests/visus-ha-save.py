@@ -1,5 +1,7 @@
 """Fictional Home Assistant form, private seat, client and disposable approval socket."""
 import asyncio
+import re
+import shutil
 import sys
 
 from visus_wayland import DASHBOARD, run
@@ -169,4 +171,149 @@ sys.exit(0 if accepted else 1)
     print("HA Save: one reviewed write, F12, ordinary OK, wrong purposes, cancellation and Forget passed")
 
 
+async def launches(tv):
+    """Missing programs are real exec failures. Late callbacks below are injected."""
+    root = tv.root
+    tv.start("wtype", "-s", "90000")
+    (root / "light").mkdir()
+    for name in ("Panel.qml", "Glyph.qml", "Appearance.qml", "SecretKeyboard.qml",
+                 "AddressKeyboard.qml", "SettingsBackdrop.qml", "light/network.jpg"):
+        shutil.copyfile(DASHBOARD / name, root / name)
+    helper = root / "approval"
+    helper.write_text(f"""#!{sys.executable} -IB
+import sys, time
+if len(sys.argv) > 1:
+    sys.stdin.buffer.read()
+    sys.exit(1)
+print("ready", flush=True)
+if sys.stdin.buffer.read() != b"A":
+    sys.exit(1)
+time.sleep(2.1)
+""")
+    helper.chmod(0o700)
+    sink = root / "consumer"
+    sink.write_text("#!/bin/sh\n" + REPLIES + "\nexit 1\n")
+    sink.chmod(0o700)
+
+    source = (DASHBOARD / "SmartHome.qml").read_text()
+
+    def replace(old, new):
+        nonlocal source
+        assert source.count(old) == 1, old
+        source = source.replace(old, new)
+
+    replace('command: ["visus-ha-save-approval"]', f'command: ["{helper}"]')
+    replace('["visusctl", "ha." + action]', f'["{sink}", "ha." + action]')
+    replace("id: view\n", """id: view
+    property int trial: 0
+    property var oldHold: null
+    property var oldCall: null
+    function replay() {
+        const owner = saveHold, current = client, before = notice
+        oldCall.started()
+        oldCall.exited(0, 0)
+        oldCall.startup.triggered()
+        oldHold.exited(0, 0)
+        oldHold.deadline.triggered()
+        receive(oldCall, '{"entities":[],"url":""}')
+        request("status")
+        if (saveHold !== owner || client !== current || notice !== before || !reviewingSave)
+            throw Error("Obsolete callback changed the new review")
+        console.log("fixture replay", current ? 1 : 0)
+    }
+""")
+    replace("hold.running = true", f"""
+        trial++
+        if (trial === 1) hold.command = ["{root}/missing-helper"]
+        if (trial === 2) hold.command = ["{helper}", "silent"]
+        hold.running = true""")
+    replace("call.running = true", f"""
+        if (approval && trial === 3) call.command = ["{root}/missing-client"]
+        if (approval) console.log("fixture configure", trial)
+        call.running = true""")
+    # Keep one expired pair alive solely to deliver obsolete signals:
+    # first during an unapproved review, then during the new client start.
+    replace("hold.destroy()", """
+        if (trial === 3) oldHold = hold
+        else hold.destroy()
+        console.log("fixture retired", trial, client ? 1 : 0)""")
+    replace("call.destroy()", """
+        if (trial === 3 && call.approval) oldCall = call
+        else call.destroy()""")
+    replace("approved = true", """
+                if (view.trial === 4) view.replay()
+                approved = true""")
+    replace("if (view.client !== call || !waiting) return", """
+                if (approval && view.client === call && waiting) {
+                    if (view.trial === 4) view.replay()
+                    if (view.trial === 5 || view.trial === 6) {
+                        const box = view.trial === 5 ? address : token
+                        box.insert(box.length, "x")
+                        box.remove(box.length - 1, box.length)
+                    }
+                    if (view.trial === 7) approval.readyAt -= 15000
+                    if (view.trial === 8) approval.requestedAt -= 17000
+                    if (view.trial === 9) view.finishEditing()
+                }
+                if (view.client !== call || !waiting) return""")
+    replace("sent = true", """
+                sent = true
+                if (approval) { console.log("fixture sent", view.trial); call.started() }""")
+    replace("snapshot = reply", """
+        snapshot = reply
+        console.log("fixture response", call.action)""")
+    assert "visusctl" not in source and "visus-ha-save-approval" not in source
+    (root / "SmartHome.qml").write_text(source)
+    (root / "shell.qml").write_text("""import QtQuick
+import Quickshell
+ShellRoot {
+    FloatingWindow {
+        fullscreen: true; visible: true
+        SmartHome {
+            anchors.fill: parent; focus: true
+            coreOnline: true; localKeyRequired: true
+        }
+    }
+}
+""")
+    tv.start("qs", "--path", str(root / "shell.qml"))
+
+    def messages():
+        return (root / "log").read_text(errors="replace")
+
+    async def marker(value):
+        await tv.wait_for(lambda: "fixture " + value in messages())
+
+    async def edit():
+        await tv.keys("Up", "Return", "Down", "q", "q", "q", "Down")
+
+    await marker("response status")
+    await edit()
+    calls = root / "calls"
+    for trial in range(1, 11):
+        await tv.keys("Return")
+        if trial == 3:
+            await marker("configure 3")
+            await asyncio.sleep(1)  # allow for the five-second client startup timer
+        success = trial in (4, 10)
+        await marker(f"retired {trial} {int(success)}")
+        if success:
+            await tv.wait_for(lambda: messages().count("fixture response configure") == (1 if trial == 4 else 2))
+            assert calls.read_text().splitlines() == ["saved"]
+            calls.write_text("")
+        else:
+            assert not calls.stat().st_size
+        if trial in (4, 9):
+            await edit()
+    log = messages()
+    assert re.findall(r"fixture replay (\d)", log) == ["0", "1"]
+    assert re.findall(r"fixture configure (\d+)", log) == list(map(str, range(3, 11)))
+    assert re.findall(r"fixture sent (\d+)", log) == ["4", "10"]
+    assert not any(word in log for word in ("qqq", "https://ha.invalid", "TypeError", "ReferenceError",
+                                             "Binding loop", "Error: "))
+    print("HA missing helper, silent helper, missing client and fresh reviews passed")
+    print("Injected stale/duplicate callbacks, edits, original deadlines and Back passed")
+
+
+run(launches, replies=None)
 run(check, REPLIES)
