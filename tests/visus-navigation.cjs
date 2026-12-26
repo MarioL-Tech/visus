@@ -1404,6 +1404,85 @@ app.whenReady().then(async () => {
         await browserKey("Escape", 27, "poster");
         assert(await js("!document.querySelector('dialog').open"));
         console.log(host, "poster OK, native dialog autofocus, fresh activation and Escape passed");
+        // Chromium can autofocus the next form before its entrance animation
+        // exposes any hit-testable choices. One OK must not make two decisions.
+        for (const opener of ["poster", "prefs"]) {
+            for (const transition of ["", "fade", "slide"]) {
+                const choice = opener === "poster" ? "accept" : "reject";
+                await js(`{
+                    document.body.innerHTML = (${opener === "poster"} ?
+                        '<a id="start" href="${prefix}31">First</a> <a id="poster" href="${prefix}32">Second</a>' :
+                        '<section id="cookie-banner"><button id="prefs">Preferences</button></section>') +
+                        '<dialog id="cookie-consent"><form><input type="submit" id="reject" value="Reject">' +
+                        '<button id="accept">Accept</button></form></dialog>';
+                    const panel = document.querySelector("dialog");
+                    const form = panel.querySelector("form");
+                    window.visits = [];
+                    form.onsubmit = e => { e.preventDefault(); window.visits.push(e.submitter.id); };
+                    document.getElementById("${choice}").autofocus = true;
+                    document.getElementById("${opener}").onclick = e => {
+                        e.preventDefault();
+                        window.visits.push("${opener}");
+                        if ("${opener}" === "prefs") e.target.hidden = true;
+                        if ("${transition}" === "fade") form.style.opacity = "0";
+                        if ("${transition}" === "slide") panel.style.transform = "translateX(110vw)";
+                        panel.showModal();
+                    };
+                    document.querySelector("#start, #prefs").focus();
+                }`);
+                if (opener === "poster") {
+                    await paintShelf();
+                    await browserKey("ArrowRight", 39, "poster");
+                    assert(await rendered("poster"));
+                }
+                await pressOK(false);
+                await paintShelf();
+                assert.equal(await js("document.activeElement.id"), choice);
+                if (transition === "slide")
+                    assert(await js("document.activeElement.getBoundingClientRect().left > innerWidth"));
+                if (transition === "fade")
+                    assert(!await js("document.activeElement.checkVisibility({opacityProperty:true})"));
+                assert.deepEqual(await js("window.visits"), [opener]);
+                await pressOK(true);
+                assert.deepEqual(await js("window.visits"), [opener], "Held " + opener + " OK chose " + choice);
+                if (transition) {
+                    await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+                    await pressOK(false);
+                    assert.deepEqual(await js("window.visits"), [opener], "Fresh OK chose invisible " + choice);
+                    await js(`document.querySelector("dialog").style.transform = "";
+                        document.querySelector("form").style.opacity = "1";`);
+                }
+                await paintShelf();
+                await pressOK(true);
+                await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+                assert.deepEqual(await js("window.visits"), [opener], "Making a choice visible spent an earlier OK");
+                if (!transition) {
+                    await browserKey("ArrowLeft", 37, "reject");
+                    await browserKey("ArrowRight", 39, "accept");
+                    if (choice === "reject") await browserKey("ArrowLeft", 37, "reject");
+                }
+                assert(await js(`(() => {
+                    const el = document.activeElement, r = el.getBoundingClientRect();
+                    return el.id === "${choice}" && el.checkVisibility({opacityProperty:true}) &&
+                        document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el;
+                })()`));
+                await browserKey("Enter", 13, choice);
+                assert.deepEqual(await js("window.visits"), [opener, choice]);
+                await js('document.querySelector("dialog").close()');
+            }
+        }
+        // An unrelated form still owns native Enter, even on repeat.
+        await js(`{
+            document.body.innerHTML = '<form><button id="native">Details</button></form>';
+            window.submissions = 0;
+            document.querySelector("form").onsubmit = e => { e.preventDefault(); window.submissions++; };
+            document.querySelector("#native").focus();
+        }`);
+        await pressOK(false);
+        await pressOK(true);
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+        assert.equal(await js("window.submissions"), 2);
+        console.log(host, "consent autofocus, fade, slide-in, deliberate choices and native form passed");
         // The middle of a poster can be clickable while its title and
         // the top of the focus ring are under the sticky catalog header.
         await js(`{

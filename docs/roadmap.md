@@ -337,6 +337,14 @@ The paired phone cannot operate either full Chrome session.
     Menu → Next field / Previous field moves native browser focus once,
     including on YouTube. Toggle pointer is available in the browser menu.
     HDMI actions are grouped under TV controls. Jellyfin is unchanged.
+  - **Consent during a transition.** A catalog poster or Preferences
+    button can open a form that takes focus before its choices appear.
+    In four fictional catalogs, both held and fresh OK used to submit
+    that form while transparent or offscreen. With no exposed choices,
+    OK on a recognized consent control now does nothing. Once visible,
+    the focused choice needs a fresh OK. Guarded Chromium checks covered
+    both transitions, ordinary arrows and an unrelated native form.
+    This does not establish coverage of unrecognized provider prompts.
   - **Local evidence.** The offline Electron suite exercised Reject,
     Accept and Preferences on dummy Netflix, Prime Video, Disney+, Joyn,
     Spotify player and Spotify Accounts origins. These are sample banners.

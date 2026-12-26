@@ -2,6 +2,8 @@
 // consent controls. Never infer a preferred choice from labels or IDs.
 (() => {
     if (window !== top) return;
+    const catalog = ["https://www.netflix.com", "https://www.primevideo.com",
+        "https://www.disneyplus.com", "https://www.joyn.at"].includes(location.origin);
     const containers = [
         "#onetrust-pc-sdk", "#onetrust-banner-sdk", "#sp-cc", "#consent-page",
         "#cookie-banner", "#cookie-consent", "#didomi-host", "#usercentrics-root",
@@ -14,6 +16,7 @@
         '[role=button],[role=checkbox],[role=switch],[role=radio],[role=tab]';
     const visible = el => !el.closest('[inert],[hidden],[aria-hidden=true]') &&
         el.checkVisibility({opacityProperty:true, visibilityProperty:true});
+    const inPrompt = el => el.closest(containers) || el.getRootNode().host?.matches(containers);
     function activeControl() {
         const active = document.activeElement;
         return active?.shadowRoot?.activeElement || active;
@@ -107,9 +110,20 @@
         const key = event.key;
         if (!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Enter"].includes(key)) return;
         const items = choices();
-        if (!items.length) return;
+        if (!items.length) {
+            // Autofocus can precede exposure (e.g. a fade or slide-in).
+            // Until choices() finds a target, neither held nor fresh OK
+            // may activate a recognized consent control.
+            if (!catalog || key !== "Enter" || window.visusLoginActive?.()) return;
+            const active = activeControl();
+            if (active?.matches(controls) && inPrompt(active)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+            return;
+        }
         const active = activeControl();
-        if ((active.closest(containers) || active.getRootNode().host?.matches(containers)) &&
+        if (inPrompt(active) &&
                 active.matches("textarea,select,input:not([type=checkbox],[type=radio],[type=button],[type=submit])")) return;
         const here = items.find(item => !item.pane && item.el === active);
         // Only a fresh OK on a focused control can activate it. Keep native
