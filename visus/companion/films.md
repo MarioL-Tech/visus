@@ -57,6 +57,38 @@ the release before POST; if already posted, report the actual receipt
 or unknown. A lost receipt is unknown. Cancellation cannot recall a
 submitted turn, in-flight POST or displayed cards.
 
+## VR1 · optional reading study (tests only)
+
+**Show once remains visual only.** No speech fields, grants, listeners
+or audio operations are added to this exchange. Ordinary OK on Picks opens
+Details. There is no Read button on the real TV. The two Python test files
+below model a separate private decision and a possible local action.
+
+- `tests/test_visus_read.py` runs the existing card validator and in-memory
+  overlay with fictional cards. Its local stub defaults to visual only.
+  An explicit index in the test owner's one `show` represents an additional
+  permission for exactly that title and reason, not a second visual send.
+  The opaque handles stand for one TV/session and presentation, audience
+  generation and deliberately selected output generation. No model input.
+- `tests/visus_read.py` attaches once at acceptance. The matching Details
+  must be visible. Only simulated local **Down → Read once → fresh OK**
+  can initiate a claim. Default selection is zero. A test supplying index
+  one starts there; it does not demonstrate navigation. Moving away and
+  back cannot restore permission. Missing or unverified output stays silent.
+- The fixture checks the same decision object before each step, consumes
+  it once before preparation, and checks through a separate simulated drain.
+  Owner invalidation precedes the close wake. The driver supplies time and
+  loss events; there is no autonomous timer. Stop, lost focus, a changed
+  audience, output or scene retire reading without dismissing the cards.
+  A missing result after a possible effect stays unknown. No retry.
+
+Run `PYTHONPATH=tests python3 -B -m unittest test_visus_read` for the
+standalone synthetic cases. The separate `exercise(review)` entry accepts a
+reviewed in-process owner fixture. Neither exercise tests real consent,
+rendering, physical input, bystanders, speech, audio routing or drain.
+Discard markers count attempted output only. They cannot establish that
+a physical device would stay silent after a route change.
+
 ## Exercising the Visus side
 
 [`films.run_once`](films.py) is an injectable, one-request adapter on
