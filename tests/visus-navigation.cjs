@@ -1452,6 +1452,65 @@ app.whenReady().then(async () => {
         await visiblePoster("rail3");
         assert.deepEqual(await js("window.visits"), ["rail5"]);
         console.log(host, "clipped end, sticky header, short row and Back passed");
+        // Results mount below the fold after Back closes the keyboard.
+        // Their arrival must not move focus. A fresh Down should reveal them.
+        const joynResults = host === "www.joyn.at";
+        const wideSearch = joynResults || host === "www.disneyplus.com";
+        await js(`{
+            history.replaceState({}, "", "${route}");
+            document.body.innerHTML = '<main data-testid="SRCHPM" style="overflow:auto;height:255px">' +
+                '<form class="searchInput" action="/search" method="get">' +
+                '<input type="search" style="width:${wideSearch ? 480 : 150}px" id="${fieldId}" name="${fieldName}" data-testid="SRCHINP">' +
+                '</form><div style="height:260px">Search library</div><section style="display:flex"></section></main>';
+            window.visits = [];
+            document.querySelector("main").onclick = e => { e.preventDefault(); window.visits.push(e.target.id); };
+            document.querySelector("form").onsubmit = e => { e.preventDefault(); window.visits.push("submit"); };
+            const input = document.querySelector("input");
+            input.oninput = () => {
+                window.showResults = () => new Promise(resolve => requestAnimationFrame(() => {
+                    document.querySelector("section").innerHTML = [0,1,2].map(i =>
+                        '<div data-testid="CS" style="position:relative;width:160px;height:110px">' +
+                        '<a id="late'+i+'" data-testid="SRCHCRESSTD-Series" href="${joynResults ? "/serien/" : prefix}'+i+
+                        '" style="display:block;${joynResults ? "width:0;height:0" : "height:110px"}"><span style="position:absolute;inset:0">Series</span></a></div>').join("");
+                    resolve(true);
+                }));
+            };
+            input.focus();
+        }`);
+        await paintShelf();
+        await typeKeys(fieldId, "Enter", "Enter", "Escape");
+        assert(!await searchBoard() && await js('document.activeElement.value === "q" && !document.querySelector("section a")'));
+        await js("window.showResults()");
+        await paintShelf();
+        assert.equal(await js("document.activeElement.id"), fieldId);
+        assert(await js(`document.querySelector("section").getBoundingClientRect().top >=
+            document.querySelector("main").getBoundingClientRect().bottom`));
+        if (wideSearch) {
+            // Expanded suggestions still own Down, even after the grid arrives.
+            await js(`document.activeElement.setAttribute("aria-expanded", "true");
+                document.activeElement.onkeydown = e => {
+                    if (e.key === "ArrowDown") { e.preventDefault(); window.suggestionKey = true; }
+                }; true`);
+            await typeKeys(fieldId, "ArrowDown");
+            assert(await js("window.suggestionKey"));
+            await js('document.activeElement.removeAttribute("aria-expanded"); document.activeElement.onkeydown = null');
+        }
+        await typeKeys("late0", "ArrowDown");
+        await paintShelf();
+        assert(await js(`(() => {
+            const link = document.activeElement;
+            const r = link.parentElement.getBoundingClientRect();
+            const ring = document.documentElement.querySelector(":scope > div[aria-hidden=true]")?.getBoundingClientRect();
+            return ring && ring.left === r.left && ring.top === r.top && ring.width === r.width && ring.height === r.height &&
+                link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        })()`));
+        await typeKeys("late1", "ArrowRight");
+        await typeKeys(fieldId, "ArrowUp", "Enter");
+        assert(await searchBoard());
+        await typeKeys(fieldId, "Escape");
+        assert(!await searchBoard() && await js('document.activeElement.value === "q" && !window.visits.length'));
+        await js(`history.replaceState({}, "", ${JSON.stringify(originalPath)})`);
+        console.log(host, "async results and query re-entry passed");
         // Back can rebuild another shelf with the same film before the
         // shelf we left. Its first matching URL is not our occurrence.
         for (const mode of ["reordered", "unnamed", "ambiguous", "duplicate-id", "site", "arrow", "unique"]) {

@@ -389,12 +389,17 @@
         // A wide search box otherwise drops into the middle of the row.
         if (key === "ArrowDown" && window.visusCatalogSearch?.(current)) {
             const bottom = current.getBoundingClientRect().bottom;
-            const first = cards.find(el => {
+            let first;
+            for (const el of cards) {
                 const r = bounds(el);
                 // Joyn scrolls the top of the poster under its sticky input.
                 const y = joyn ? r.top + r.height / 2 : r.top;
-                return y >= bottom && onPage(el) && hit(el, r);
-            });
+                if (y < bottom || !onPage(el)) continue;
+                if (hit(el, r)) return selectCard(el, 0);
+                first ??= el;
+            }
+            // Results may arrive entirely below the fold. Only on Down,
+            // try revealing the first card and recheck the native link hit.
             if (first) return selectCard(first, 0);
         }
         const row = sliderSelector && current.closest(sliderSelector);

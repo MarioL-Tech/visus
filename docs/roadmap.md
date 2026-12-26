@@ -1100,6 +1100,14 @@ replacement with focus on the page, a same-ID input or Search. Only a
 fresh press submits, and reopening the keyboard starts a new edit.
 This tests the in-page catalog keyboard, not the separate Menu overlay.
 
+**Results arriving after Back.** When the whole result row appeared
+below a scroll panel, Down stayed in the Joyn query or landed on the
+middle Disney+ poster. Both now prefer a visible result and otherwise
+try to reveal the first card on Down. Loading results alone never moves
+focus. The four offline catalogs check the query, outline, Right and
+Up to edit again without opening a title or submitting. The two wide
+search fixtures also leave Down to the site's expanded suggestions.
+
 **Menu → Search keyboard: do not use.** In an isolated browser with two
 fictional search fields, the Menu keyboard still attempted to type after
 the original field lost focus, was replaced with a copy or yielded focus
