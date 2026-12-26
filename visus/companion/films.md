@@ -138,12 +138,29 @@ and store for trust and credentials. Use the same IP for SSH and HTTPS.
 No automatic host learning, inherited config, agent, forwarding, multiplexing
 or retry. The TLS context trusts only the configured TV leaf or dedicated root.
 
-After private enrollment and one explicit **Start**, construct one
-`handoff.Start(binding)` and await its `run(channel, now_ms=trusted_clock)`.
-Never recreate it on failure, reconnect or refresh. The existing channel
-must already authenticate this binding, invalidate it on owner loss, and be
-closed by the caller on exit. The adapter checks it before requesting a ticket
-and again before WSS. Relay and the provider never receive the ticket.
+After private enrollment and one explicit **Start** confirmation, the
+trusted caller constructs one `handoff.Start(binding)` and awaits its
+`run(channel, now_ms=trusted_clock)`. **Start does not pin the channel.**
+It consumes the binding once, but the caller supplies the channel at run
+time. Keep the same immutable binding and exact transport from claim
+through ticket acquisition, dispatch and return. An observer may wrap
+only that transport. A new channel with identical labels is not a substitute.
+Never reconstruct a lost approval from status or recreate Start on
+failure, reconnect or refresh.
+
+The channel must already authenticate the binding. On owner loss,
+invalidate `current` before waking `wait_closed`. The caller closes the
+channel on exit. The adapter checks it before requesting a ticket and
+again before WSS. After observed loss, discard any late ticket without
+using it. Ending the attempt cannot undo issuance. Never retry or send a global
+cancel from a failed Start. Relay and the provider never receive the ticket.
+
+In the optional `--start` walkthrough, `TrialStart.claim` checks identity
+and spends even a mismatched confirmed claim. `walk` wraps the original
+channel in `Trace` and passes that observer to `Start.run`. This tests the
+caller convention, not production authentication or how revocation
+reaches another process. Both remain open.
+
 The default walkthrough models Start after enrollment with a disposable
 stand-in for SSH, not a human decision or proof of host configuration.
 
