@@ -243,6 +243,11 @@ selected text. Back closes the keyboard without submitting. If the site
 replaces the input, the keyboard closes rather than moving your draft.
 Release OK and check which field is focused before starting a new edit.
 
+On Netflix, Prime Video, Disney+ and Joyn, holding Escape to close the
+keyboard won't clear the query through repeated keydowns while the same
+search box stays active and eligible. A new Back goes to the page as
+usual and may clear the box. Separate remote commands count as new presses.
+
 **Netflix search:** Open the site's Search and focus its text box.
 On recognized browse and search pages, OK opens the in-page keyboard.
 Back or Done closes it without submitting. Down moves to a result

@@ -1183,6 +1183,70 @@ app.whenReady().then(async () => {
         await typeKeys(fieldId, "Enter", "ArrowDown", "ArrowDown", "ArrowDown",
             ...Array(8).fill("ArrowRight"), "Enter", "Escape");
         assert(!await searchBoard() && await js('document.activeElement.value === "q " && !window.submissions'));
+        // Chromium clears a focused type=search on Escape. Only repeats
+        // of the press that dismissed this field's keyboard belong to us.
+        const backKey = (type, autoRepeat = false) => page.debugger.sendCommand("Input.dispatchKeyEvent",
+            {key:"Escape", code:"Escape", windowsVirtualKeyCode:27, type, autoRepeat});
+        await js(`{
+            const form = document.querySelector("form");
+            form.onkeydown = e => { if (e.key === "Escape") window.backs.push(e.repeat); };
+            form.onkeyup = e => { if (e.key === "Escape") window.releases++; };
+            form.oninput = () => window.changes++;
+            true;
+        }`);
+        for (const mode of ["held", "released", "fresh", "button", "restored", "replacement", "readonly", "route"]) {
+            await js(`{
+                const input = document.querySelector("input");
+                input.focus();
+                input.value = "";
+                window.backs = [];
+                window.releases = 0;
+                window.changes = 0;
+            }`);
+            await typeKeys(fieldId, "Enter", "Enter", "ArrowRight", "Enter");
+            assert(await searchBoard());
+            await backKey("keyDown");
+            assert(!await searchBoard());
+            assert(await js('document.activeElement.value === "qw" && changes === 2 && !backs.length'));
+            if (mode === "released") await backKey("keyUp");
+            if (mode === "button" || mode === "restored") await js('document.querySelector("#submit").focus()');
+            if (mode === "restored") await js('document.querySelector("input").focus()');
+            if (mode === "replacement") await js(`{
+                const input = document.querySelector("input"), next = input.cloneNode();
+                input.replaceWith(next); next.value = "qw"; next.focus();
+            }`);
+            if (mode === "readonly") {
+                await js('document.activeElement.readOnly = true');
+                await js('document.activeElement.readOnly = false');
+            }
+            if (mode === "route") {
+                await js('history.replaceState({}, "", "/other")');
+                await js(`history.replaceState({}, "", "${route}")`);
+            }
+            if (mode === "held") {
+                await backKey("keyDown", true);
+                await backKey("keyDown", true);
+                await backKey("keyUp");
+                assert.deepEqual(await js('[document.activeElement.value, backs, releases, changes]'),
+                    ["qw", [], 1, 2], host + " held Back edited the search");
+            }
+            // A fresh press (even without a previous keyup), or a repeat
+            // after losing the field, must still reach the native control.
+            const repeat = mode !== "held" && mode !== "fresh";
+            await backKey("keyDown", repeat);
+            await backKey("keyUp");
+            const button = mode === "button";
+            assert.deepEqual(await js(`[document.activeElement.id, document.querySelector("input").value,
+                backs, releases, changes, location.pathname, submissions]`),
+                [button ? "submit" : fieldId, button ? "qw" : "", [repeat],
+                 mode === "held" || mode === "released" ? 2 : 1, button ? 2 : 3, route, 0], host + " " + mode);
+        }
+        await typeKeys(fieldId, "Enter", "Enter", "Escape");
+        const letter = {key:"x", code:"KeyX", windowsVirtualKeyCode:88};
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...letter, type:"keyDown", text:"x"});
+        await page.debugger.sendCommand("Input.dispatchKeyEvent", {...letter, type:"keyUp"});
+        assert(!await searchBoard() && await js('document.activeElement.value === "qx" && !submissions'));
+        console.log(host, "search Back repeats, fresh Escape and field handoff passed");
         for (const focus of ["body", "replacement", "submit"]) {
             await js(`{
                 const input = document.querySelector("input");

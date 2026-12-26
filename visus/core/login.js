@@ -8,6 +8,7 @@
     const prime = search && location.origin === "https://www.primevideo.com";
     const disney = search && location.origin === "https://www.disneyplus.com";
     const joyn = search && location.origin === "https://www.joyn.at";
+    const catalogSearch = search && (netflix || prime || disney || joyn);
     const spotifyOrigin = search ? "https://open.spotify.com" : "https://accounts.spotify.com";
     if (window !== top || (!netflix && !prime && !disney && !joyn && location.origin !== spotifyOrigin)) return;
     function catalog() {
@@ -60,19 +61,26 @@
     const firstField = () => [...document.querySelectorAll(fields)].find(visible);
     if (disney || joyn) window.visusCatalogSearch = el => el.matches(fields) && visible(el) && !blocked();
 
-    // Only monitor CSS changes while typing. Catalog pages can change
-    // thousands of classes without ever showing a login field.
+    // Only monitor CSS changes while typing or finishing a Back press.
+    // Keep the dismissed field's identity, never a copy of the query.
+    let dismissed;
     function checkPrompt() {
-        if (field && (blocked() || (prime && !primeSearch(field)) ||
-                (search && (!field.isConnected || !field.matches(fields) || !visible(field))))) close();
+        const input = field || dismissed;
+        if (input && (blocked() || (prime && !primeSearch(input)) ||
+                (search && (!input.isConnected || !input.matches(fields) || !visible(input))) ||
+                (dismissed && input !== document.activeElement))) close();
     }
     const promptChanges = new MutationObserver(checkPrompt);
+    function removeBoard() {
+        host?.remove();
+        host = panel = field = null;
+    }
     function close() {
         promptChanges.disconnect();
         document.removeEventListener("transitionend", checkPrompt, true);
         document.removeEventListener("animationend", checkPrompt, true);
-        host?.remove();
-        host = panel = field = null;
+        dismissed = null;
+        removeBoard();
     }
     function keys() {
         const chars = special ? symbols : caps ? letters.replace(/[a-zäöü]/g, c => c.toUpperCase()) : letters;
@@ -171,8 +179,15 @@
         // Search is live: providers update the route while typing. Never
         // auto-focus an input, take over catalog keys or reset on URL changes.
         if (search) {
-            if (netflix || prime || disney || joyn) window.navigation?.addEventListener("currententrychange", checkPrompt);
+            if (catalogSearch) {
+                window.navigation?.addEventListener("currententrychange", checkPrompt);
+                window.addEventListener("keyup", event => {
+                    if (dismissed && event.isTrusted && event.key === "Escape") close();
+                }, true);
+                window.addEventListener("blur", () => { if (dismissed) close(); });
+            }
             window.addEventListener("focusout", () => {
+                if (dismissed) close();
                 if (field) queueMicrotask(() => {
                     if (field && field !== document.activeElement) close();
                 });
@@ -221,8 +236,19 @@
                     input.matches(fields) && visible(input) && !blocked()) open(input);
         }, true);
         function handleKey(event) {
+            if (dismissed && event.isTrusted && !event.repeat) close();
             if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
                     event.shiftKey || event.isComposing) return;
+            // Chromium otherwise clears type=search on the first repeated
+            // Escape. Never swallow a separate Back or follow a new field.
+            if (dismissed && event.key === "Escape" && event.repeat) {
+                checkPrompt();
+                if (dismissed && event.target === dismissed) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                }
+                return;
+            }
             if (search && event.key === "Enter") {
                 if (!event.repeat) editingOK = false;
                 else if (editingOK && !field && !blocked()) {
@@ -240,7 +266,14 @@
                 if (!direction && key !== "Enter" && key !== "Escape") return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                if (key === "Escape") return close();
+                if (key === "Escape") {
+                    if (catalogSearch && !event.repeat && field === active && event.target === field) {
+                        dismissed = field;
+                        removeBoard();
+                        checkPrompt();
+                    } else close();
+                    return;
+                }
                 if (key === "Enter") {
                     if (!event.repeat) {
                         editingOK = search;
