@@ -59,8 +59,8 @@ async def virtual_pointer(root, env):
         request(4, 1, struct.pack("=IIIII", 1, x, y, 1920, 1080))
         request(4, 4, b"")
 
-    def click():
-        for state in (1, 0):
+    def click(*, states=(1, 0)):
+        for state in states:
             request(4, 2, struct.pack("=III", 2, 272, state))
             request(4, 4, b"")
 

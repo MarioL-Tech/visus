@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 
-from visus_wayland import DASHBOARD, picks_layers, run, wait_for_dock
+from visus_wayland import DASHBOARD, picks_layers, run, virtual_pointer, wait_for_dock
 
 
 async def picks(tv):
@@ -126,6 +126,107 @@ async def picks(tv):
         await tv.keys("Home")
         await tv.expect("assistant.withdraw", {"id": "third"})
     print("Ask AI: offline moods, details, broker opt-in, Back and Home cancellation passed")
+
+
+async def ask_pointer(tv):
+    """Press and release on the shared part of the Ask and Waiting buttons."""
+    tv.start("wtype", "-s", "60000")
+    await tv.event("snapshot", preferences=dict(homeLayout="dock", animations=False,
+                   wallpaper="solid", textSize=100, saver=0, timeout=0), active="", spotifyPid=0)
+    await wait_for_dock(tv)
+    await tv.keys("Down", "Down", "Right", "Right", "Return", "Right")
+    writer, move, click = await virtual_pointer(tv.calls.parent, tv.env)
+
+    def waiting():
+        data = subprocess.check_output(["grim", "-t", "ppm", "-g", "500,961 120x40", "-"], env=tv.env)
+        return data.count(bytes.fromhex("83f7d1")) > 1200
+
+    async def offer(name):
+        await tv.event("films", filmOffer=name)
+        await tv.wait_for(lambda: not waiting())
+
+    async def button(pressed):
+        if pressed:
+            move(235, 982)
+            await asyncio.sleep(.2)
+        click(states=(int(pressed),))
+        await writer.drain()
+        await asyncio.sleep(.2 if pressed else .5)
+
+    async def fresh(name):
+        await button(True)
+        assert not tv.calls.read_text()
+        await button(False)
+        await tv.expect("assistant.ask", dict(id=name, mood=1))
+        await tv.wait_for(waiting)
+        await button(True)
+        assert not tv.calls.read_text()
+        await button(False)
+        await tv.expect("assistant.withdraw", dict(id=name))
+
+    async def discard():
+        assert not tv.calls.read_text()
+        await button(False)
+        assert not tv.calls.read_text(), "Release acted on a changed Ask or Waiting button"
+
+    await offer("control")
+    await fresh("control")
+    for start_waiting in (True, False):
+        name = "waiting" if start_waiting else "available"
+        await offer(name)
+        if start_waiting:
+            await tv.keys("Down", "Return")
+            await tv.expect("assistant.ask", dict(id=name, mood=1))
+            await tv.wait_for(waiting)
+        await button(True)
+        await offer(name + "-replacement")
+        await discard()
+        await fresh(name + "-replacement")
+
+    # A focused layer takes the keyboard without hiding the home window.
+    prompt = dict(id="prompt", revision=1, type="confirmation", focus=True,
+                  remainingMs=5000, components=[], text="Continue?")
+    for change in ("offer", "mood", "visibility", "focus", "shelf", "outside"):
+        await offer(change)
+        await button(True)
+        if change == "offer":
+            await offer("temporary")
+            await offer(change)
+        elif change == "mood":
+            await tv.keys("Right", "Left")
+        elif change == "visibility":
+            await tv.event("active", active="mpv")
+            await tv.event("active", active="")
+        elif change == "focus":
+            await tv.event("overlay", layers=dict(overlay=prompt))
+            await tv.event("overlay", layers=dict(overlay=None))
+        elif change == "shelf":
+            await tv.keys("Return", "Escape")
+        else:
+            move(1050, 980)
+            await asyncio.sleep(.2)
+        await discard()
+        await fresh(change)
+
+    # A keyboard Ask while held must not turn release into a withdrawal.
+    await offer("operation")
+    await button(True)
+    await tv.keys("Down", "Return")
+    await tv.expect("assistant.ask", dict(id="operation", mood=1))
+    await tv.wait_for(waiting)
+    await discard()
+    assert waiting()
+    # Independent loss of control still withdraws exactly once.
+    await button(True)
+    await tv.event("overlay", layers=dict(overlay=prompt))
+    await tv.expect("assistant.withdraw", {"id": "operation"})
+    await tv.event("overlay", layers=dict(overlay=None))
+    await offer("returned")
+    await discard()
+    await fresh("returned")
+    writer.close()
+    await writer.wait_closed()
+    print("Ask pointer: replacement, restoration, independent withdrawal and fresh gestures passed")
 
 
 async def return_hint(tv):
@@ -276,7 +377,9 @@ async def external(tv):
         print("External Picks passed", size, count)
 
 
-if sys.argv[1:] == ["--return-hint"]:
+if sys.argv[1:] == ["--ask-pointer"]:
+    run(ask_pointer)
+elif sys.argv[1:] == ["--return-hint"]:
     run(return_hint)
 else:
     run(external if sys.argv[1:] == ["--external"] else picks)

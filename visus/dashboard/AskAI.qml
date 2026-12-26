@@ -301,7 +301,21 @@ FocusScope {
             }
             MouseArea {
                 anchors.fill: parent
-                onClicked: if (view.waiting) view.withdraw(); else view.ask(view.mood)
+                // A new offer, mood or operation gets a new identity, even
+                // when it changes back before the pointer is released.
+                readonly property var intent: visible && enabled && view.inControl && view.offer
+                    ? { offer: view.offer, cancel: view.waiting, mood: view.mood } : null
+                property var held: null
+                onIntentChanged: held = null
+                onPressed: held = intent
+                onCanceled: held = null
+                onReleased: mouse => {
+                    const original = held
+                    held = null
+                    if (!original || original !== intent || !contains(Qt.point(mouse.x, mouse.y))) return
+                    if (original.cancel) view.withdraw()
+                    else view.ask(original.mood)
+                }
             }
         }
         Text {
