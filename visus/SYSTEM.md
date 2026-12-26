@@ -11,9 +11,21 @@ HDMI source, input, wake and standby. It starts on **Back to menu**.
 Back from that submenu returns to Quick settings; standby still needs
 separate confirmation. Mute and the volume-key target stay in Quick settings.
 
+In **Settings → Audio**, **System default** shows the output the system
+currently reports, not necessarily the one an app uses. **Next output**,
+**HDMI** and **Bluetooth** request a change. **Last request** stays visible
+until you leave Audio. **Not current** means the requested output isn't
+the default; the change may be delayed or refused. **No match** means
+there was no matching output to request. **Unavailable** means the requested
+device disappeared. **Now default** confirms only the system default.
+
 Leave card profile selection to WirePlumber. The HDMI priority rule ranks
 existing sinks only. Active PipeWire links do not guarantee audible output.
 Check the default sink with `wpctl status -n` and confirm sound by ear.
+
+The [isolated check](#offline-keyboard-checks)
+`python3 -IB tests/visus_display.py tests/visus-audio.py` uses fictional
+outputs at 720p. It checks status labels and layout, not audio routing.
 
 `SystemSettings.qml` takes a `category` of `display`, `network` or `system`.
 The dashboard applies the following preferences from the Core snapshot and

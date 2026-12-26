@@ -101,11 +101,17 @@ ShellRoot {
         { title: "Power", action: "power" }
     ]
     readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && n.audio && !n.isStream)
+    // A preference is a request, not the current default. Keep the name
+    // for this visit even if the device disappears; never match by name.
+    property var outputRequest: null
+    function outputName(node) {
+        return node.description?.replace(/\s+/g, " ").trim() || "Unnamed output"
+    }
     readonly property var audioTiles: [
         { title: "Quieter", action: "down" },
         { title: muted ? "Unmute" : "Mute", action: "mute" },
         { title: "Louder", action: "up" },
-        { title: "Next output", detail: Pipewire.defaultAudioSink?.description ?? "No audio output", action: "output", icon: "mute" },
+        { title: "Next output", action: "output", icon: "mute" },
         { title: "HDMI", detail: outputLabel("hdmi"), action: "hdmi", icon: "cec" },
         { title: "Bluetooth", detail: outputLabel("bluez"), action: "bluez", icon: "bluetooth" }
     ]
@@ -114,7 +120,8 @@ ShellRoot {
     }
     function outputLabel(kind) {
         const options = devices(kind)
-        return options.length ? options[0].description : "Not available"
+        if (options.length > 1) return options.length + " available"
+        return options.length ? outputName(options[0]) : "Not available"
     }
     readonly property var powerTiles: [
         { title: "Restart", action: "reboot" },
@@ -470,6 +477,7 @@ ShellRoot {
 
     function navigate(destination) {
         withdrawMedia()
+        outputRequest = null
         library.remembered = ""
         if (home && row === 1 && !dock) homeChoice = selected
         preferredColumn = -1
@@ -664,10 +672,14 @@ ShellRoot {
             break
         case "output": case "hdmi": case "bluez": {
             const options = action === "output" ? sinks : devices(action)
-            if (!options.length) { message = "No matching audio output available"; break }
+            if (!options.length) {
+                const label = action === "hdmi" ? "HDMI" : action === "bluez" ? "Bluetooth" : "Next output"
+                outputRequest = {label, missing: true}
+                break
+            }
             const next = options[(options.indexOf(Pipewire.defaultAudioSink) + 1) % options.length]
+            outputRequest = {label: outputName(next), node: next}
             Pipewire.preferredDefaultAudioSink = next
-            message = "Requested output: " + next.description
             break
         }
         case "reboot": case "poweroff":
@@ -815,6 +827,41 @@ ShellRoot {
                     }
                 }
                 Label { text: root.volume; font.pixelSize: Appearance.px(32) }
+            }
+            Item {
+                id: outputStatus
+                visible: root.page === "audio"
+                x: 94; y: 807; width: 1732; height: 126
+                readonly property var current: Pipewire.defaultAudioSink
+                readonly property var request: root.outputRequest
+                Label {
+                    text: "System default"; color: Appearance.accent
+                    font.pixelSize: Appearance.px(32); font.weight: Font.DemiBold
+                }
+                Label {
+                    x: 330; width: parent.width - x
+                    text: outputStatus.current ? root.outputName(outputStatus.current) : "No default output"
+                    font.pixelSize: Appearance.px(32); elide: Text.ElideMiddle
+                }
+                Item {
+                    visible: !!outputStatus.request
+                    y: 66; width: parent.width; height: 54
+                    Label { text: "Last request"; color: Appearance.muted }
+                    Label {
+                        x: 330; width: result.x - x - 40; elide: Text.ElideMiddle
+                        text: outputStatus.request?.label ?? ""
+                    }
+                    Label {
+                        id: result
+                        anchors.right: parent.right
+                        readonly property var device: outputStatus.request?.node
+                        readonly property bool available: !!device && root.sinks.includes(device)
+                        readonly property bool applied: available && device === outputStatus.current
+                        text: outputStatus.request?.missing ? "No match" :
+                              !available ? "Unavailable" : applied ? "Now default" : "Not current"
+                        color: applied ? Appearance.accent : "#ffcc88"
+                    }
+                }
             }
             Row {
                 x: 92; y: 58; spacing: 18
