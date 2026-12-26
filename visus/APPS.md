@@ -222,6 +222,11 @@ the side arrow and press OK once to change pages. Visus highlights the
 first visible poster going forward or the last going back. Press OK again
 to open it. Up/Down counts columns on the visible page of each row.
 
+**Editing a search.** Typing replaces selected text. Back closes the
+keyboard without submitting. If the site replaces the input, the
+keyboard closes rather than moving your draft. Release OK, check
+which field is focused and press OK on the search box to edit again.
+
 **Netflix search:** Open the site's Search and focus its text box.
 On recognized browse and search pages, OK opens the TV keyboard.
 Back or Done closes it without submitting. Down moves to a result

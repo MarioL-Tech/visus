@@ -163,6 +163,9 @@
         marked?.setAttribute("data-visus-login-focus", "");
     }
     function setup() {
+        // A live search can replace the input and focus its submit button
+        // during choose(). Don't let the same OK press submit the new form.
+        let editingOK = false;
         window.addEventListener("keydown", handleKey, true);
         window.addEventListener("pagehide", close);
         // Search is live: providers update the route while typing. Never
@@ -218,10 +221,19 @@
                     input.matches(fields) && visible(input) && !blocked()) open(input);
         }, true);
         function handleKey(event) {
+            if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
+                    event.shiftKey || event.isComposing) return;
+            if (search && event.key === "Enter") {
+                if (!event.repeat) editingOK = false;
+                else if (editingOK && !field && !blocked()) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    return;
+                }
+            }
             if (search && !field && (event.key !== "Enter" || !document.activeElement?.matches(fields))) return;
             if (prime && !field && !primeSearch(document.activeElement)) return;
-            if (!event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
-                    event.shiftKey || event.isComposing || blocked()) return;
+            if (blocked()) return;
             const key = event.key, active = document.activeElement;
             const direction = ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(key);
             if (field) {
@@ -230,7 +242,10 @@
                 event.stopImmediatePropagation();
                 if (key === "Escape") return close();
                 if (key === "Enter") {
-                    if (!event.repeat) choose(selected);
+                    if (!event.repeat) {
+                        editingOK = search;
+                        choose(selected);
+                    }
                     return;
                 }
                 if (key === "ArrowLeft" && selected % 10) selected--;

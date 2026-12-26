@@ -1154,6 +1154,76 @@ app.whenReady().then(async () => {
             page.debugger.detach();
             console.log("Joyn search keyboard, full card focus, scrolling and query return passed");
         }
+        page.focus();
+        page.debugger.attach();
+        // Replace the live search field during a selected-text edit. The
+        // new input has the same selector, but is not the previous draft.
+        const fieldId = host === "www.primevideo.com" ? "pv-search-nav" : "query";
+        const originalPath = await js("location.pathname");
+        const fieldName = host === "www.netflix.com" ? "searchInput" : "phrase";
+        const route = host === "www.joyn.at" ? "/suche" : "/search";
+        await js(`{
+            history.replaceState({}, "", "${route}");
+            document.body.innerHTML = '<form class="searchInput" data-testid="SRCHPM" action="/search" method="get">' +
+                '<input type="search" id="${fieldId}" name="${fieldName}" data-testid="SRCHINP">' +
+                '<br><button id="submit" type="submit">Search</button></form>';
+            window.submissions = 0;
+            document.querySelector("form").onsubmit = e => { e.preventDefault(); window.submissions++; };
+            const input = document.querySelector("input");
+            input.focus();
+            input.value = "Blue Moon";
+            input.setSelectionRange(0,4);
+        }`);
+        await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        await typeKeys(fieldId, "Enter");
+        assert(await searchBoard());
+        await typeKeys(fieldId, "Enter", "Escape");
+        assert(!await searchBoard() && await js('document.activeElement.value === "q Moon" && !window.submissions'));
+        await js('document.activeElement.setSelectionRange(2,6)');
+        await typeKeys(fieldId, "Enter", "ArrowDown", "ArrowDown", "ArrowDown",
+            ...Array(8).fill("ArrowRight"), "Enter", "Escape");
+        assert(!await searchBoard() && await js('document.activeElement.value === "q " && !window.submissions'));
+        for (const focus of ["body", "replacement", "submit"]) {
+            await js(`{
+                const input = document.querySelector("input");
+                input.focus();
+                input.value = "Blue Moon";
+                input.setSelectionRange(0,4);
+                window.edited = false;
+                input.oninput = () => {
+                    window.edited = input.value === "w Moon";
+                    const next = input.cloneNode(false);
+                    next.value = "New";
+                    input.replaceWith(next);
+                    if ("${focus}" === "replacement") next.focus();
+                    if ("${focus}" === "submit") document.querySelector("#submit").focus();
+                };
+                true;
+            }`);
+            await typeKeys(fieldId, "Enter", "ArrowRight");
+            assert(await searchBoard());
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyDown", text:"\r"});
+            await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+            assert(!await searchBoard());
+            assert.equal(await js("document.activeElement.id"), focus === "body" ? "" : focus === "submit" ? "submit" : fieldId);
+            assert(await js('window.edited && document.querySelector("input").value === "New" && !window.submissions'));
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyDown", autoRepeat:true, text:"\r"});
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+            assert(!await searchBoard() && await js('document.querySelector("input").value === "New"'));
+            assert.equal(await js("window.submissions"), 0, "Held editing OK submitted after focus moved to " + focus);
+            if (focus === "body") await typeKeys(fieldId, "ArrowDown");
+            if (focus === "submit") {
+                await typeKeys("submit", "Enter");
+                assert.equal(await js("window.submissions"), 1, "Fresh search must still submit once");
+                await js("window.submissions = 0");
+                await typeKeys(fieldId, "ArrowUp");
+            }
+            await typeKeys(fieldId, "Enter", "Enter", "Escape");
+            assert(!await searchBoard() && await js('document.activeElement.value === "Newq" && !window.submissions'));
+        }
+        await js(`history.replaceState({}, "", ${JSON.stringify(originalPath)})`);
+        console.log(host, "selected text, replacement, focus and explicit search passed");
+        page.debugger.detach();
         // A non-scrolling grid must not jump to the next row at its edge.
         await js(`document.body.innerHTML = '<button id="edge">First</button>' +
             '<div style="margin-left:120px"><button id="below">Second</button></div>';

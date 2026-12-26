@@ -1069,6 +1069,15 @@ activation, including its own repeat behavior. The fixture checks the
 click sequence and Escape returning focus to the poster. This is separate
 from the case where a dialog leaves focus in the background.
 
+**Search field replacement.** A synthetic live search replaced the input
+while inserting a letter and focused its submit button. A repeat of the
+typing press submitted the form. The search keyboard now consumes that
+repeat without retaining a draft or taking focus back. The four offline
+catalog fixtures check replacing and erasing selected text, Back and
+replacement with focus on the page, a same-ID input or Search. Only a
+fresh press submits, and reopening the keyboard starts a new edit.
+This tests the in-page catalog keyboard, not the separate Menu overlay.
+
 - [ ] Fix shared edge cases: clipped and off-screen cards, focus trapped in
   dialogs, dynamically loaded rows, text editing, held arrows and restoring
   focus after the on-screen keyboard. Add offline fixtures for regressions.
