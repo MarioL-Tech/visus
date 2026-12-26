@@ -46,20 +46,27 @@ at zero. Keep it aligned with the titles in `dashboard/AskAI.qml`.
 
 Only while the [one-use broker](OVERLAYS.md#actuarius-companion-trial)
 is connected, **Down → Ask Actuarius → OK** requests the selected mood.
-OK on the mood itself still opens offline films. Back withdraws a pending
-request and restores the mood. The owner has to allow the turn privately
+OK on the mood itself still opens offline films. While **Sending request**
+is shown, use **Back** to withdraw this request, or click the sending button.
+Stop is a media control and can still close background music if it reaches
+Core before the selection. **Waiting for private review** means Core
+acknowledged the request, not that anyone approved it.
+The owner has to allow the turn privately
 and then review any suggestions before sharing. Neither action can be
 approved on the TV. No broker starts automatically on the TV host.
 
 If a review ends while you are still waiting here, the footer briefly
 reads **Session ended · OK for offline picks**. This says nothing about
-the private decision or delivery. Back and Stop quietly restore the mood.
+the private decision or delivery. Back quietly restores the mood. Stop
+also cancels while Core has a pending review, but does not target a request ID.
 Moving to another mood or opening a shelf clears the hint.
 
 Run `python3 -I -B tests/visus_display.py tests/visus-picks.py` with the private Wayland test
 dependencies and grim. It checks both motion settings, four moods,
 focus restoration and cancellation with a disposable Core stub.
-Add `--return-hint` for the focused footer, interruption and replacement checks.
+Add `--ask-ack` for delayed client replies and withdrawal, or `--ask-pointer`
+for gestures across changing offers. Use `--return-hint --picks-clock "$clock"`
+with the packaged Picks clock for footer, interruption and replacement checks.
 
 In Videos or Music, use **Up/Down** for one file and **Left/Right**
 for five files. The counter shows the current position. OK plays the

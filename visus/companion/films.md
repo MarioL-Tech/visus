@@ -147,7 +147,9 @@ walkthrough below exercises the following path with disposable trust:
    the same reader but always declines; it consumes its own ticket.
 3. Wait for **Ask Actuarius** on the TV. OK on a mood is always offline.
    The extra action expires after 90 seconds. Private Ask and Show decisions
-   are separate. Stop or Back cancels a pending request; Home exits.
+   are separate. While **Sending request** is shown, use Back to withdraw
+   this request. Stop is not ID-bound and can control media if it reaches
+   Core before the selection. Home exits.
    The owner can also end the session with local `visusctl assistant.cancel`.
 
 Real operation still needs Relay to authenticate the owner and enrolled
@@ -288,8 +290,9 @@ repository and remove it after viewing.
 
 1. **Ask AI → Unwind → OK** opens local picks without contacting Relay.
 2. The browser enrolls this disposable target. **Down → Ask Actuarius → OK**
-   sends one mood; the TV waits for private review. Back or Stop cancels
-   the pending request without closing background music. Home exits.
+   sends one mood. Once Core acknowledges it, the TV shows **Waiting for
+   private review**, not an owner decision. Back targets this request;
+   Stop cancels a review still pending in Core. Home exits.
 3. The browser clicks **Ask once** for one fictional answer, then reviews
    the two suggestions and shared audience before clicking **Show once**.
 4. The TV displays those exact suggestions in order. **Right → OK** opens

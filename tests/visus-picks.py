@@ -1,5 +1,6 @@
 """Exercise offline Ask AI and a one-shot broker stub with no model or library."""
 import asyncio
+import os
 import re
 import subprocess
 import sys
@@ -229,6 +230,129 @@ async def ask_pointer(tv):
     print("Ask pointer: replacement, restoration, independent withdrawal and fresh gestures passed")
 
 
+DELAY_ASK = """
+if [ "$1" = assistant.ask ]; then
+    n=$(cat attempt)
+    echo "$1 $2" >> calls
+    read -r status < "release-$n" || exit 1
+    touch "done-$n"
+    exit "$status"
+fi
+"""
+
+
+async def ask_ack(tv):
+    """The button must describe this invocation, not the last matching ID."""
+    root = tv.calls.parent
+    tv.start("wtype", "-s", "60000")
+    prefs = dict(homeLayout="dock", animations=False, wallpaper="solid", textSize=100, saver=0, timeout=0)
+    await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0)
+    await wait_for_dock(tv)
+    await tv.keys("Down", "Down", "Right", "Right", "Return", "Right")
+    writer, move, click = await virtual_pointer(root, tv.env)
+
+    def label():
+        # Compare actual dark text on the mint button at the two stages.
+        data = subprocess.check_output(["grim", "-t", "ppm", "-g", "190,961 960x40", "-"], env=tv.env)
+        pixels = data.split(b"\n", 3)[3]
+        if pixels.count(bytes.fromhex("83f7d1")) < 12000:
+            return ()
+        return tuple(m.start() for m in re.finditer(bytes.fromhex("101525"), pixels))
+
+    async def begin(n, name):
+        path = root / f"release-{n}"
+        os.mkfifo(path)
+        # Keep a reader while the dummy client starts; never block teardown.
+        gate = tv.stack.enter_context(os.fdopen(os.open(path, os.O_RDWR | os.O_NONBLOCK), "w"))
+        (root / "attempt").write_text(str(n))
+        await tv.event("films", filmOffer=name)
+        await tv.keys("Down", "Return")
+        await tv.expect("assistant.ask", {"id": name, "mood": 1})
+        await tv.wait_for(lambda: len(label()) > 300)
+        return gate
+
+    async def finish(n, gate, status=0):
+        print(status, file=gate, flush=True)
+        await tv.wait_for((root / f"done-{n}").exists)
+        await asyncio.sleep(.35)
+
+    first = await begin(1, "control")
+    sending = label()
+    await tv.keys("Return")
+    assert label() == sending and not tv.calls.read_text()
+    await finish(1, first)
+    await tv.wait_for(lambda: label() != sending)
+    waiting = label()
+    assert len(waiting) > 300 and max(i % (960 * 3) for i in waiting) > max(i % (960 * 3) for i in sending)
+    await tv.keys("Escape")
+    await tv.expect("assistant.withdraw", {"id": "control"})
+
+    # Back and pointer withdrawal both work before acknowledgement.
+    back = await begin(2, "back")
+    assert label() == sending
+    await tv.keys("Escape")
+    await tv.expect("assistant.withdraw", {"id": "back"})
+    await finish(2, back)
+    assert not label() and not tv.calls.read_text()
+    pointer = await begin(3, "pointer")
+    move(235, 982)
+    await asyncio.sleep(.2)
+    click()
+    await writer.drain()
+    await tv.expect("assistant.withdraw", {"id": "pointer"})
+    await finish(3, pointer, 1)
+    assert not label() and not tv.calls.read_text()
+
+    # Even if the same offer reappears after a watch restart, its old
+    # successful or failed client must not affect the new request.
+    for n, status in ((4, 0), (6, 1)):
+        old = await begin(n, "again")
+        await tv.reconnect()
+        await tv.expect("assistant.withdraw", {"id": "again"})
+        await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0, filmOffer="again")
+        new = await begin(n + 1, "again")
+        assert label() == sending
+        await finish(n, old, status)
+        assert label() == sending and not tv.calls.read_text()
+        await finish(n + 1, new)
+        await tv.wait_for(lambda: label() == waiting)
+        await tv.keys("Escape")
+        await tv.expect("assistant.withdraw", {"id": "again"})
+
+    failed = await begin(8, "failure")
+    await finish(8, failed, 1)
+    await tv.expect("assistant.withdraw", {"id": "failure"})
+    covered = await begin(9, "covered")
+    await tv.event("active", active="mpv")
+    await tv.expect("assistant.withdraw", {"id": "covered"})
+    await tv.event("active", active="")
+    await finish(9, covered)
+    assert not label() and not tv.calls.read_text()
+
+    # Acknowledgement changes the caption, not the withdrawal target.
+    held = await begin(10, "held")
+    move(235, 982)
+    await asyncio.sleep(.2)
+    click(states=(1,))
+    await writer.drain()
+    await asyncio.sleep(.2)
+    assert label() == sending
+    await finish(10, held)
+    await tv.wait_for(lambda: label() == waiting)
+    assert not tv.calls.read_text()
+    click(states=(0,))
+    await writer.drain()
+    await tv.expect("assistant.withdraw", {"id": "held"})
+
+    stopped = await begin(11, "stopped")
+    await tv.event("films", filmOffer="", filmQuiet=True)
+    await finish(11, stopped, 1)
+    assert not label() and not tv.calls.read_text()
+    writer.close()
+    await writer.wait_closed()
+    print("Ask acknowledgements: sending, withdrawal, focus, exact client and stale exits passed")
+
+
 async def return_hint(tv):
     """Check the rendered footer and focus without a broker or owner."""
     sys.path.insert(0, str(DASHBOARD.parent / "core"))
@@ -377,7 +501,9 @@ async def external(tv):
         print("External Picks passed", size, count)
 
 
-if sys.argv[1:] == ["--ask-pointer"]:
+if sys.argv[1:] == ["--ask-ack"]:
+    run(ask_ack, replies=DELAY_ASK)
+elif sys.argv[1:] == ["--ask-pointer"]:
     run(ask_pointer)
 elif sys.argv[1:] == ["--return-hint"]:
     run(return_hint)

@@ -90,8 +90,11 @@ itself or remove the requirement for local approval.
   click:true. These affect the focused window, not a sandboxed app.
 - volume.control takes command up/down/mute; remote.media (local: media.control) takes playpause,
   forward, rewind, previous, next or stop. During a pending Ask Actuarius
-  review, Stop (including handset Stop) cancels that request instead of
-  closing background music. Stop itself uses local process control.
+  review already selected in Core, Stop (including handset Stop) cancels
+  the review instead of closing background music. Stop is not addressed to
+  a request ID. If it arrives before Core receives the selection, it may
+  still control media. Use Back to withdraw that specific request even
+  while the dashboard says Sending. Stop itself uses local process control.
   mpv uses its private IPC socket. Quick settings
   remembers which process and player role its transport controls describe.
   If that changes, a stale choice only dismisses the menu. A direct control

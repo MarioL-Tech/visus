@@ -218,9 +218,11 @@ to the button. The owner must separately authorize the mood before a turn.
 The broker has 210 seconds for the request. After a successful turn it
 sends the literal `invite` once on the same connection to begin the
 review grant (at most 90 seconds, capped by the remaining request time).
-Delivery still requires verified HTTPS. Back
-(`assistant.withdraw` with that ID), Stop, Home, timeout or disconnect ends
-the request and invalidates any unused grant. This cannot recall data
+Delivery still requires verified HTTPS. Back (`assistant.withdraw` with
+that ID) targets this request even while the dashboard is sending it.
+Stop does not carry the request ID: before Core selects the mood it can
+still control media. Once selected, Stop, Home, timeout or broker disconnect
+ends the request and invalidates any unused grant. This cannot recall data
 already sent to a provider or retract displayed cards. Do not retry.
 Only the dashboard's private Unix watch can receive the optional
 `filmQuiet` flag on offer removal. It suppresses a transient footer for

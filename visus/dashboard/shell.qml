@@ -25,13 +25,13 @@ ShellRoot {
             wireless.item.localKeyRequired = true
     }
     property string filmOffer: ""
-    property string filmRequest: ""
-    onFilmOfferChanged: filmRequest = ""
+    property var filmRequest: null
+    onFilmOfferChanged: filmRequest = null
     function filmEnded() {
         if (filmRequest && wireless.item?.sessionEnded) wireless.item.sessionEnded()
     }
     function withdrawFilm() {
-        const id = filmRequest
+        const id = filmRequest?.id
         if (!id) return
         filmOffer = ""
         if (online) send("assistant.withdraw", {id})
@@ -315,6 +315,7 @@ ShellRoot {
         const payload = toggle
             ? {pid: data.pid, command: music.isPlaying ? "pause" : "play"} : data
         const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(payload)] })
+        if (name === "assistant.ask") filmRequest = {id: data.id, client: call}
         if (name === "spotify.control") call.widgetCommand = data.command
         if (media) pendingMedia = call
         call.running = true
@@ -329,8 +330,13 @@ ShellRoot {
                     if (root.pendingMedia !== invocation) { destroy(); return }
                     root.pendingMedia = null
                 }
-                if (command[1] === "assistant.ask" && (code || status) &&
-                        root.filmRequest === JSON.parse(command[2]).id) root.withdrawFilm()
+                if (command[1] === "assistant.ask") {
+                    // A watch restart can advertise the same ID again.
+                    // Only this invocation can acknowledge or fail its Ask.
+                    if (root.filmRequest?.client !== invocation) { destroy(); return }
+                    if (code === 0 && status === 0) root.filmRequest = {id: root.filmRequest.id}
+                    else root.withdrawFilm()
+                }
                 if (command[1] === "assistant.withdraw") { destroy(); return }
                 if ((code !== 0 || status !== 0) && !root.pendingPower) root.message = "Action unavailable"
                 destroy()
@@ -655,7 +661,8 @@ ShellRoot {
         case "assistant":
             wireless.setSource("AskAI.qml", {
                 offer: Qt.binding(() => root.filmOffer),
-                waiting: Qt.binding(() => !!root.filmRequest)
+                waiting: Qt.binding(() => !!root.filmRequest),
+                sending: Qt.binding(() => !!root.filmRequest?.client)
             })
             break
         case "photo": case "video": case "screen":
@@ -1099,7 +1106,6 @@ ShellRoot {
                     ignoreUnknownSignals: true
                     function onAsk(mood) {
                         if (!root.online || !root.filmOffer || root.filmRequest) return
-                        root.filmRequest = root.filmOffer
                         root.send("assistant.ask", {id: root.filmOffer, mood})
                     }
                     function onWithdraw() { root.withdrawFilm() }
