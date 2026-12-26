@@ -296,7 +296,20 @@ The Applications editor uses `visus-jellyfin-approval` and the separate
 is sent to this helper. Only a fresh Jellyfin reply while the same address
 is under review can save or clear it. A changed draft, opening the keyboard,
 Back, loss of focus or watch interruption disarms the check. Local F12
-remains available. Test with `python3 -I -B tests/visus_display.py tests/visus-prompts.py --picks-clock "$clock"` in the
+remains available. The same dialog, draft and protection must remain in
+effect until the one address write to the client's stdin, including for
+F12 and ordinary OK. Each attempt owns its own processes. A five-second
+startup timer releases a missing executable, not a running approval;
+there is no automatic resubmission.
+
+After the write, Back dismisses the editor but cannot undo the request.
+The row shows a pending change until that client exits. A successful
+response supplies the saved address (including an explicitly empty one).
+Missing or null readback means unknown, not cleared. Test this boundary
+with `python3 -I -B tests/visus_display.py tests/visus-jellyfin-review.py`
+using inert helpers. It counts stdin handoffs, not HTTP requests or
+changes on disk. Test the surrounding prompts with
+`python3 -I -B tests/visus_display.py tests/visus-prompts.py --picks-clock "$clock"` in the
 private Wayland fixture, never against a real server or account.
 
 ## Physical Home Assistant Save confirmation

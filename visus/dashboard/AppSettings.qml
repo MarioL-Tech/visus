@@ -16,41 +16,136 @@ FocusScope {
     property int choice: 0
     readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
     onInControlChanged: if (!inControl && dialog === "reset") choice = 0
-    readonly property bool serverPrompt: inControl && localKeyRequired && dialog === "server" &&
+    // One review owns its optional hold and its own stdin client. A launch
+    // request is reserved before started, independent of Process.running.
+    property var serverReview: null
+    readonly property bool serverPrompt: inControl && dialog === "server" && server.activeFocus &&
         !editingAddress && !request.running
-    onServerPromptChanged: if (!serverPrompt) cancelServerHold()
-    function cancelServerHold() {
-        if (!serverHold.armed) return
-        serverHold.armed = false
-        serverHold.address = ""
-        notice = ""
-        if (serverHold.running) serverHold.running = false
-    }
-    Process {
-        id: serverHold
-        command: ["visus-jellyfin-approval"]
-        property string address: ""
-        property bool armed: false
-        property bool pending: false
-        property bool ready: false
-        stdout: SplitParser {
-            onRead: line => {
-                if (line !== "ready" || !serverHold.armed || !view.serverPrompt) return
-                serverHold.ready = true
-                view.notice = "Hold G20S OK for 2–6 seconds, then release to " +
-                    (serverHold.address ? "save" : "clear") + " the server.   Back   Cancel"
-            }
+    onServerPromptChanged: if (!serverPrompt) cancelServerReview()
+    onLocalKeyRequiredChanged: cancelServerReview()
+    function cancelServerReview() {
+        const save = serverReview
+        if (!save) return
+        if (save.issued) {
+            // Do not close a changed dialog on a late response. The write
+            // cannot be recalled; keep the slot until the client exits.
+            save.discard = true
+            return
         }
-        onExited: (code, status) => {
-            pending = false
-            const reviewed = address
-            const accepted = ready && code === 0 && status === 0 && reviewed === server.text.trim()
-            address = ""
-            ready = false
-            if (!armed || !view.serverPrompt) return
-            armed = false
-            if (accepted) view.call("app.server", {url: reviewed})
-            else view.notice = "No confirmation. OK to retry, F12 to save, or Back to cancel."
+        serverReview = null
+        notice = ""
+        if (save.hold.running) save.hold.running = false
+        save.destroy()
+    }
+    function reviewServer(url, localKey) {
+        if (!serverPrompt || serverReview?.saving) return
+        if (serverReview && !localKey) return
+        cancelServerReview() // F12 is independent of an outstanding hold.
+        const save = serverClient.createObject(view, {
+            address: url, protectedSave: localKeyRequired, needsHold: localKeyRequired && !localKey
+        })
+        serverReview = save
+        if (save.needsHold) {
+            notice = "Release OK and wait for the G20S prompt…"
+            save.hold.startup.start()
+            save.hold.running = true
+        } else save.submit()
+    }
+    Component {
+        id: serverClient
+        Process {
+            id: save
+            required property string address
+            required property bool protectedSave
+            required property bool needsHold
+            property bool approved: false
+            property bool saving: false
+            property bool issued: false
+            property bool discard: false
+            property var reply: null
+
+            function current() {
+                return view.serverReview === save && view.serverPrompt &&
+                    view.localKeyRequired === protectedSave && server.text.trim() === address
+            }
+            function refuse() {
+                if (view.serverReview !== save || issued) return
+                view.cancelServerReview()
+                view.notice = "Address not sent. Review it and confirm again."
+            }
+            function submit() {
+                if (saving || !current() || (needsHold && !approved)) return
+                saving = true
+                view.notice = ""
+                startup.start()
+                running = true
+            }
+
+            // These timers cover failed exec only, not the physical hold.
+            property Process hold: Process {
+                command: ["visus-jellyfin-approval"]
+                property bool ready: false
+                property bool launched: false
+                property Timer startup: Timer {
+                    interval: 5000
+                    onTriggered: if (!save.hold.launched && !save.saving) save.refuse()
+                }
+                onStarted: { launched = true; startup.stop() }
+                stdout: SplitParser {
+                    onRead: line => {
+                        if (line !== "ready" || !save.current() || save.saving) return
+                        save.hold.ready = true
+                        view.notice = "Hold G20S OK for 2–6 seconds, then release to " +
+                            (save.address ? "save" : "clear") + " the server.   Back   Cancel"
+                    }
+                }
+                onExited: (code, status) => {
+                    if (view.serverReview !== save || save.saving) return
+                    if (!ready || code !== 0 || status !== 0 || !save.current()) {
+                        save.refuse()
+                        return
+                    }
+                    save.approved = true
+                    save.submit()
+                }
+            }
+
+            command: ["visusctl", "app.server"]
+            stdinEnabled: true
+            property Timer startup: Timer { interval: 5000; onTriggered: save.refuse() }
+            onStarted: {
+                if (view.serverReview !== save || !saving || issued) return
+                startup.stop()
+                if (!current() || (needsHold && !approved)) { refuse(); return }
+                issued = true
+                write(JSON.stringify({url: address}) + "\n")
+                stdinEnabled = false
+            }
+            stdout: SplitParser {
+                onRead: line => {
+                    if (view.serverReview !== save || !save.issued) return
+                    try { save.reply = JSON.parse(line) } catch (_) { save.reply = null }
+                }
+            }
+            onExited: (code, status) => {
+                if (view.serverReview !== save || !saving) return
+                if (!issued) { refuse(); return }
+                const show = !discard && current()
+                // Back can dismiss the dialog after submission. Only this
+                // client's readback can settle the row, not the old address
+                // or the value we tried to write. Never reopen the dialog.
+                const known = code === 0 && status === 0 && Array.isArray(reply?.apps) &&
+                    typeof reply.server === "string"
+                view.state = Object.assign({}, view.state, {server: known ? reply.server : null})
+                view.serverReview = null
+                if (show && known && reply.server === address) {
+                    view.cancel()
+                    view.state = reply
+                    view.notice = address ? "Jellyfin address saved. Open Jellyfin to connect."
+                                          : "Jellyfin address cleared. Choose a server in Jellyfin."
+                } else if (show) view.notice = "Save not confirmed. Check the Jellyfin server setting."
+                destroy()
+            }
         }
     }
     readonly property bool chromePrompt: inControl && localKeyRequired &&
@@ -104,24 +199,22 @@ FocusScope {
         else if (canSignIn) call("app.chromeSignIn", {id: selected.id})
     }
     function call(name, payload) {
-        if (request.running) return
+        if (request.running || serverReview || name === "app.server") return
         notice = ""
         action = name
-        // Keep the reviewed address out of process arguments and launch logs.
-        request.addressInput = name === "app.server" ? JSON.stringify(payload) : ""
-        request.stdinEnabled = !!request.addressInput
-        request.command = payload && !request.stdinEnabled ? ["visusctl", name, JSON.stringify(payload)] : ["visusctl", name]
+        request.command = payload ? ["visusctl", name, JSON.stringify(payload)] : ["visusctl", name]
         request.running = true
     }
     function cancel() {
+        cancelServerReview()
         editingAddress = false
         dialog = ""
-        notice = ""
+        notice = serverReview?.issued ? "Request submitted. Check the Jellyfin server setting." : ""
         choice = 0
         keys.forceActiveFocus()
     }
     function select(index) {
-        if (request.running || dialog || !state.apps.length) return
+        if (request.running || serverReview || dialog || !state.apps.length) return
         list.currentIndex = index
         notice = ""
         if (!index) {
@@ -137,7 +230,7 @@ FocusScope {
     }
     function accept(localKey = false) {
         if (!coreOnline || (dialog === "reset" && !inControl)) return
-        if (request.running) return
+        if (request.running || serverReview?.saving) return
         if (chromePrompt && !localKey) {
             if (!approval.pending) {
                 notice = "Release OK and wait for the G20S prompt…"
@@ -161,18 +254,7 @@ FocusScope {
                 notice = "Use http:// or https:// without credentials, query or fragment."
                 return
             }
-            if (localKeyRequired && !localKey) {
-                if (!serverPrompt || serverHold.pending) return
-                notice = "Release OK and wait for the G20S prompt…"
-                serverHold.address = url
-                serverHold.ready = false
-                serverHold.pending = true
-                serverHold.armed = true
-                serverHold.running = true
-                return
-            }
-            cancelServerHold()
-            call("app.server", {url: url})
+            reviewServer(url, localKey)
         } else if (dialog === "app") {
             if (choices[choice] === "reset" && canReset) { choice = 0; dialog = "reset" }
             else if (!selected.installed) notice = "Client not installed."
@@ -192,14 +274,6 @@ FocusScope {
     }
     Process {
         id: request
-        property string addressInput: ""
-        onStarted: {
-            if (!addressInput) return
-            write(addressInput + "\n")
-            stdinEnabled = false
-            addressInput = ""
-        }
-        onExited: addressInput = ""
         stdout: StdioCollector {
             onStreamFinished: {
                 let result = null
@@ -223,7 +297,6 @@ FocusScope {
                     }
                 }
                 if (view.action === "app.launch" || view.action === "app.spotifySignIn" || view.action === "app.chromeSignIn") view.closed(true)
-                else if (view.action === "app.server") view.notice = "Jellyfin address saved. Open Jellyfin to connect."
                 else if (view.action === "app.reset") view.notice = "Previous profile archived. Open the app to sign in again."
             }
         }
@@ -231,7 +304,7 @@ FocusScope {
     Item { id: keys; focus: true }
     Keys.onPressed: event => {
         event.accepted = true
-        if (event.key === Qt.Key_Home) { closed(true); return }
+        if (event.key === Qt.Key_Home) { cancelServerReview(); closed(true); return }
         if (editingAddress) {
             addressBoard.keyPress(event)
             return
@@ -283,7 +356,8 @@ FocusScope {
             Caption {
                 x: 700; width: 1020; anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: Text.AlignRight
-                text: !index ? view.state.server === null ? "Check client settings" : view.state.server || "Set address" :
+                text: !index ? view.serverReview?.issued ? "Checking change…" :
+                      view.state.server == null ? "Check client settings" : view.state.server || "Set address" :
                       !app ? view.state.localInstalled ? "mpv   ·   Installed" : "mpv unavailable" :
                       !app.installed ? "Not installed" : view.state.active === app.id ? "Running" :
                       (app.id === "jellyfin" ? "Native" : "Chrome") + (app.profile ? "   ·   Saved profile" : "   ·   Ready")
@@ -300,7 +374,9 @@ FocusScope {
         }
         Caption {
             x: 190; y: view.editingAddress ? 185 : 370; width: 1540; height: 148; wrapMode: Text.Wrap; color: Appearance.muted
-            text: view.dialog === "server" ? "Only use a trusted Jellyfin server. HTTP sends data unencrypted.\nExample: https://media.example.org  ·  Clear to choose in Jellyfin." :
+            text: view.dialog === "server" && view.state.server == null ?
+                  "Saved address unknown. Check Jellyfin settings. Saving a blank address clears it.\nOnly use a trusted server. HTTP sends data unencrypted." :
+                  view.dialog === "server" ? "Only use a trusted Jellyfin server. HTTP sends data unencrypted.\nExample: https://media.example.org  ·  Clear to choose in Jellyfin." :
                   view.dialog === "reset" ? "Your previous profile, including local sign-ins, will be archived on this TV. This will not revoke sessions on the server. Sign out in the app first to revoke access." :
                   view.spotify && view.state.active === "spotify" ?
                       "Spotify is open. Go Home, then Menu → Close Spotify. Return here for Sign in with Chrome or Open original." :
@@ -317,12 +393,12 @@ FocusScope {
             x: 190; y: 550; width: 1540; height: 110; highlighted: true; visible: view.dialog === "server" && !view.editingAddress
             TextInput {
                 id: server
-                onTextChanged: view.cancelServerHold()
+                onTextChanged: view.cancelServerReview()
                 // TextInput normally consumes Home as a cursor command.
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Home) {
                         event.accepted = true
-                        view.cancelServerHold()
+                        view.cancelServerReview()
                         view.closed(true)
                     }
                 }
@@ -341,10 +417,10 @@ FocusScope {
         }
         Text {
             x: 190; y: 680; width: 1540; height: 235
-            visible: serverHold.armed
+            visible: !!view.serverReview?.needsHold && !view.serverReview.issued
             color: "white"; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere
             font.pixelSize: Appearance.px(32); fontSizeMode: Text.Fit; minimumPixelSize: 22
-            text: serverHold.address || "Clear the saved address and choose a server in Jellyfin"
+            text: view.serverReview?.address || "Clear the saved address and choose a server in Jellyfin"
         }
         AddressKeyboard {
             id: addressBoard
@@ -384,7 +460,7 @@ FocusScope {
         x: 95; y: 937; width: 1720; color: Appearance.accent
         visible: !view.editingAddress
         text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
-              request.running ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
+              request.running || view.serverReview?.saving ? "Working…" : view.notice || (view.dialog === "app" && view.choices[view.choice] === "signin" && view.localKeyRequired ?
               "OK   Start G20S confirmation      F12   Open Chrome      Back   Cancel" : view.dialog === "server" ?
               "↓   Keyboard      " + (view.localKeyRequired ? "OK   Start G20S confirmation      F12" : "OK") + "   Save      Back   Cancel" :
               "")
