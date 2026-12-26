@@ -19,7 +19,7 @@ approval, preference or chat text in these messages.
 | R → A | film.ready | After private Ask once and one successful isolated turn. No result text yet. |
 | A → R | film.audience | After obtaining one fresh TV grant, snapshot the paired browser labels. Keep the bearer on A. |
 | R → A | film.release | Only after private Show once for the exact ordered cards, destination, audience and up to 30 seconds of shared display. |
-| A → R | film.receipt | One result for this delivery: accepted (Core 204), refused (400/401/409), unknown (possibly delivered). Never resend. |
+| A → R | film.receipt | One result for this delivery: accepted (Core 204), refused (adapter veto before POST or Core 400/401/409), unknown (possibly delivered). Never resend. |
 | Either | film.cancel | Stop before release. No reason, model status or owner decision disclosed. |
 
 Use the exact keys shown, strict UTF-8 JSON, no duplicate keys or unknown
@@ -44,12 +44,29 @@ the exact values before preview; A validates again and sends only the
 cards object to Core. Nothing else crosses to the TV. No launch or URLs
 as actions. Use the existing Visus picks UI, not a passive display card.
 
-The synthetic release clock is 1900000000000 UTC ms. expires_at_ms is
-a **dispatch** cutoff, not the TV display lifetime. Require trusted time,
-integer milliseconds and 1–10000 ms remaining, capped by the active
-grant. Check again immediately before dispatch. No queue, recovery or
-retry. Core still enforces its own monotonic deadlines (210 s from
-selection, 90 s from grant). Allow at most 75 s for private review.
+The adapter starts the private review clock **before requesting the TV
+invitation**. The limit is 75 seconds or the grant’s `expiresIn`, whichever
+is shorter, measured from that same start. Both the local event-loop
+clock and suspend-inclusive `CLOCK_BOOTTIME` must be strictly within
+the limit before sending the audience and at dispatch. Missing, invalid
+or regressing clock readings block delivery. Core independently enforces
+its own limits (210 seconds from selection, at most 90 seconds from grant).
+
+The synthetic release clock is 1900000000000 UTC ms. `expires_at_ms` is
+a **dispatch** cutoff, not the TV display lifetime. A release must have
+1–10000 integer milliseconds left at validation against trusted UTC.
+That remaining duration also caps both local clocks from validation;
+it cannot extend review. Recheck UTC and both local limits immediately
+before POST. Reaching any cutoff is too late.
+
+An invalid release, including one already expired at validation, gets no
+delivery receipt. If a valid release later fails the adapter’s dispatch
+check, there is no POST. While the channel is current, the adapter tries
+to send a matching `refused` receipt. The same status also covers Core
+rejecting a POST; it does not prove the TV received a request. Once
+issued, a POST keeps its own result even if review expires. No queue,
+recovery or retry.
+
 Reject unexpected directions, out-of-order, duplicate or stale messages.
 On logout, revocation, disconnect, withdrawal or timeout invalidate
 pending work on both sides. If cancellation crosses release, discard

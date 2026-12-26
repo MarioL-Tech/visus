@@ -1,8 +1,11 @@
 """One draft film exchange. No Relay connection, authentication or provider here."""
 import asyncio
 import json
+import math
 import re
 import secrets
+import time
+from typing import NamedTuple
 
 import actuarius
 
@@ -25,6 +28,26 @@ def frame(raw, base, expected, extra):
     if data.get("type") != expected or set(data) != set(base) | {"type"} | extra:
         raise ValueError("Unexpected film message")
     return data
+
+
+class _Stamp(NamedTuple):
+    awake: float
+    boot_ns: int
+
+
+def _review_time(loop, previous=None):
+    """Local clocks only. Neither can replace missing or regressing evidence."""
+    try:
+        awake = loop.time()
+        elapsed = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        if (type(awake) not in (int, float) or not math.isfinite(awake) or awake < 0
+                or type(elapsed) is not int or elapsed < 0):
+            return None
+    except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+        return None
+    if previous is not None and (awake < previous.awake or elapsed < previous.boot_ns):
+        return None
+    return _Stamp(awake, elapsed)
 
 
 async def run_once(channel, *, origin, target_id, pairing_id, now_ms, link=None, tls=None, acquire=None):
@@ -91,15 +114,22 @@ async def run_once(channel, *, origin, target_id, pairing_id, now_ms, link=None,
                 return "declined"
             if not active():
                 return "withdrawn"
-            start = loop.time()
-            async with asyncio.timeout_at(start + 75) as review, invitation() as grant:
+            start = _review_time(loop)
+            if start is None:
+                return "refused"
+            async with asyncio.timeout_at(start.awake + 75) as review, invitation() as grant:
                 seconds = grant.get("expiresIn")
                 if (grant.get("origin") != origin or type(seconds) is not int or not 1 <= seconds <= 90
-                        or not active() or loop.time() >= start + seconds):
+                        or not active()):
+                    return "refused"
+                limit = min(seconds, 75)
+                deadline = start.awake + limit
+                until_ns = start.boot_ns + limit * 1_000_000_000
+                granted = _review_time(loop, start)
+                if granted is None or granted.awake >= deadline or granted.boot_ns >= until_ns:
                     return "refused"
                 labels = actuarius.browser_labels(grant["audience"])
                 audience = secrets.token_hex(16)
-                deadline = start + min(seconds, 75)
                 review.reschedule(deadline)
 
                 def release(raw):
@@ -108,28 +138,44 @@ async def run_once(channel, *, origin, target_id, pairing_id, now_ms, link=None,
                     if row is None:
                         return None
                     expiry = row["expires_at_ms"]
+                    released = _review_time(loop, offered)
                     now = now_ms()
                     if (row["audience_id"] != audience or not identifier(row["delivery_id"], 16)
                             or type(expiry) is not int or type(now) is not int
                             or not 1 <= expiry - now <= 10000):
                         raise ValueError("Invalid film release")
-                    cutoff = min(deadline, loop.time() + (expiry - now) / 1000)
                     cards = actuarius.suggestions(json.dumps({"cards": row["cards"]}, ensure_ascii=False))
-                    return row["delivery_id"], cards, now, expiry, cutoff
+                    return row["delivery_id"], cards, now, expiry, released
 
-                response = await exchange(encode("film.audience", audience_id=audience, browsers=labels), release)
+                # The timeout callback may still be queued when the invitation
+                # resumes. Check both clocks at the actual audience handoff.
+                message = encode("film.audience", audience_id=audience, browsers=labels)
+                offered = _review_time(loop, granted)
+                if offered is None or offered.awake >= deadline or offered.boot_ns >= until_ns:
+                    return "refused"
+                response = await exchange(message, release)
                 if response is None:
                     cancel = False
                     return "declined"
                 if not active() and channel.closed_reply() is not None:
                     return "withdrawn"
-                delivery, cards, now, expiry, cutoff = response
+                delivery, cards, now, expiry, released = response
 
                 def can_dispatch():
                     nonlocal sending
+                    if released is None or not active():
+                        return False
                     current = now_ms()
-                    sending = (type(current) is int and now <= current < expiry and loop.time() < cutoff
-                               and active() and dispatch())
+                    if type(current) is not int or not now <= current < expiry:
+                        return False
+                    # The release can shorten, never renew, the review. Spend
+                    # its original remaining duration on both local clocks.
+                    ttl = expiry - now
+                    cutoff = min(deadline, released.awake + ttl / 1000)
+                    cutoff_ns = min(until_ns, released.boot_ns + ttl * 1_000_000)
+                    stamp = _review_time(loop, released)
+                    sending = (stamp is not None and stamp.awake < cutoff and stamp.boot_ns < cutoff_ns
+                               and dispatch())
                     return sending
 
                 # Dispatch has its own cutoff. Do not lose the HTTPS result
