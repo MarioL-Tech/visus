@@ -139,6 +139,54 @@ ShellRoot {
         power: powerTiles, edit: shortcuts, pick: catalog
     })[page] ?? []
     property int slot: 0
+    // The picker shows a slot number, not subsequent changes to its pin.
+    // Keep the entire reviewed order: a swap also replaces a second slot.
+    property var pinReview: null
+    property bool pinsKnown: false
+    property var pinWrite: null
+    function samePins(a, b) {
+        return a.length === 6 && b.length === 6 && a.every((id, i) => id === b[i])
+    }
+    readonly property string pinHint: {
+        if (page !== "edit") return ""
+        if (pinWrite?.uncertain) return pinWrite.settled
+            ? "Editing paused · Waiting for matching shortcuts · Back to leave"
+            : "Editing paused · No client result yet · Back to leave"
+        if (pinWrite) return "Saving shortcuts… · Back to leave"
+        if (!pinsKnown) return "Waiting for shortcuts · Back to leave"
+        return ""
+    }
+    // Saving replaces all six IDs. A client exit and a watch update can
+    // arrive in either order. Never let a timer stand in for either one.
+    // A match shows current pins, not who wrote them. If evidence never
+    // arrives, editing stays paused. A separate refresh needs Core review:
+    // restarting or adding a watch would also affect Ask sessions.
+    Component {
+        id: pinClient
+        Process {
+            id: save
+            required property var ids
+            property bool settled: false
+            property bool matched: false
+            property bool uncertain: false
+            property Timer reminder: Timer {
+                interval: 5000; running: true
+                onTriggered: if (root.pinWrite === save) save.uncertain = true
+            }
+            command: ["visusctl", "shortcuts.set", JSON.stringify({ids})]
+            function check() {
+                if (root.pinWrite !== save || !settled || !matched) return
+                root.pinWrite = null
+                destroy()
+            }
+            onExited: (code, status) => {
+                if (root.pinWrite !== save || settled) return
+                settled = true
+                if (code !== 0 || status !== 0) uncertain = true
+                check()
+            }
+        }
+    }
     property string activeApp: ""
     property bool fullBrowser: false
     Process {
@@ -362,6 +410,9 @@ ShellRoot {
     function eventReceived(e) {
         if (e.event === "heartbeat") return
         if (e.event === "snapshot") {
+            pinReview = null
+            pinsKnown = false
+            if (pinWrite) pinWrite.matched = false
             localKeyRequired = e.remoteEnabled !== false
             filmOffer = e.filmOffer ?? ""
             online = true
@@ -372,7 +423,16 @@ ShellRoot {
         }
         if (e.preferences) Appearance.apply(e.preferences)
         if (e.photo !== undefined) photo = e.photo
-        if (e.shortcuts) pinned = e.shortcuts
+        if (e.shortcuts) {
+            if (!samePins(pinned, e.shortcuts)) pinReview = null
+            pinned = e.shortcuts
+            pinsKnown = online
+            if (pinWrite) {
+                pinWrite.matched = online && samePins(pinWrite.ids, pinned)
+                if (!pinWrite.matched) pinWrite.uncertain = true
+                pinWrite.check()
+            }
+        }
         if (e.layers) overlays.sync(e.layers)
         if (e.event === "signin-ok") overlays.signInOK(e.id)
         if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
@@ -426,6 +486,9 @@ ShellRoot {
             root.filmEnded()
             root.withdrawFilm()
             root.online = false
+            root.pinReview = null
+            root.pinsKnown = false
+            if (root.pinWrite) root.pinWrite.matched = false
             root.launchRequest = null
             root.withdrawMedia()
             root.localKeyRequired = true
@@ -500,6 +563,7 @@ ShellRoot {
     }
 
     function navigate(destination) {
+        pinReview = null
         launchRequest = null
         withdrawMedia()
         outputRequest = null
@@ -651,16 +715,26 @@ ShellRoot {
             return
         }
         if (page === "edit" && row === 1) {
+            if (!online || !pinsKnown || pinWrite || pinned[selected] !== action) return
             slot = selected
             navigate("pick")
+            pinReview = {slot, ids: pinned.slice()}
             return
         }
         if (page === "pick" && row === 1) {
-            const ids = pinned.slice()
+            const review = pinReview
+            if (!review || !online || !pinsKnown || pinWrite ||
+                    review.slot !== slot || !samePins(review.ids, pinned)) {
+                back()
+                message = "Review shortcuts and choose again"
+                return
+            }
+            const ids = review.ids.slice()
             const other = ids.indexOf(action)
             if (other >= 0) ids[other] = ids[slot]
             ids[slot] = action
-            send("shortcuts.set", {ids})
+            pinWrite = pinClient.createObject(root, {ids})
+            pinWrite.running = true
             navigate("edit")
             selected = slot
             return
@@ -952,7 +1026,8 @@ ShellRoot {
                 Label {
                     visible: root.home || root.page === "edit" || root.page === "pick"
                     text: root.home ? Qt.formatDate(root.now, "dddd, d MMMM") :
-                          root.page === "edit" ? "Replace a shortcut" : "Slot " + (root.slot + 1)
+                          root.page === "edit" ? "Replace a shortcut" :
+                          root.pinReview ? "Slot " + (root.slot + 1) : "Review ended · Back to shortcuts"
                     font.pixelSize: Appearance.px(26); font.weight: Font.DemiBold
                     font.letterSpacing: 1; color: Appearance.accent
                 }
@@ -1082,7 +1157,7 @@ ShellRoot {
                 y: root.dock ? 625 : root.home ? 485 : root.page === "apps" ? 1007 : 969
                 width: Math.min(1400, parent.width - x - 88)
                 text: root.browsing && library.count && library.currentIndex < 0
-                      ? "File removed · Down to select another" : root.message
+                      ? "File removed · Down to select another" : root.pinHint || root.message
                 color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
             }
             NowPlaying {
