@@ -11,13 +11,26 @@ HDMI source, input, wake and standby. It starts on **Back to menu**.
 Back from that submenu returns to Quick settings; standby still needs
 separate confirmation. Mute and the volume-key target stay in Quick settings.
 
-In **Settings → Audio**, **System default** shows the output the system
-currently reports, not necessarily the one an app uses. **Next output**,
-**HDMI** and **Bluetooth** request a change. **Last request** stays visible
-until you leave Audio. **Not current** means the requested output isn't
-the default; the change may be delayed or refused. **No match** means
-there was no matching output to request. **Unavailable** means the requested
-device disappeared. **Now default** confirms only the system default.
+In **Settings → Audio**, choose **Outputs** (all), **HDMI** or **Bluetooth**.
+With one unambiguous match, OK requests it directly. With several listed,
+OK opens a list on **Back** without changing anything. Use Up/Down, then
+press OK again to request the highlighted output, or click a row directly.
+Back cancels. Home leaves. If the list changes, go Back and reopen it to
+see new outputs. The count includes disabled rows.
+
+Letters stay with each software output for this visit to Audio only. A
+nickname or an excerpt from a long name may help tell similar rows apart.
+Letters don't identify physical ports. **Unavailable** means the original
+output disappeared. **Ambiguous** means its system name was missing or
+shared with another sink, possibly outside this list. Don't guess: check
+the devices and reopen Audio for a fresh list. **No match** means there
+was nothing to request.
+
+**System default** shows what the system currently reports, not necessarily
+what an app uses. **Last request** is separate and lasts until you leave
+Audio. **Not current** can mean a delay or refusal. **Now default** only
+means the reported default matches the request, not that it caused the
+change or that sound reached the TV.
 
 Leave card profile selection to WirePlumber. The HDMI priority rule ranks
 existing sinks only. Active PipeWire links do not guarantee audible output.
@@ -25,7 +38,8 @@ Check the default sink with `wpctl status -n` and confirm sound by ear.
 
 The [isolated check](#offline-keyboard-checks)
 `python3 -IB tests/visus_display.py tests/visus-audio.py` uses fictional
-outputs at 720p. It checks status labels and layout, not audio routing.
+outputs at 720p. It checks selection, preference attempts, status labels
+and layout, not audio routing.
 
 `SystemSettings.qml` takes a `category` of `display`, `network` or `system`.
 The dashboard applies the following preferences from the Core snapshot and

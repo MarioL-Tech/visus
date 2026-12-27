@@ -100,28 +100,149 @@ ShellRoot {
         { title: "HDMI-CEC", action: "cec" },
         { title: "Power", action: "power" }
     ]
-    readonly property var sinks: Pipewire.nodes.values.filter(n => n.isSink && n.audio && !n.isStream)
-    // A preference is a request, not the current default. Keep the name
-    // for this visit even if the device disappears; never match by name.
+    // Classify with the same audio candidates as before, but check names
+    // against every sink, not just the current category or ready devices.
+    readonly property var sinkNodes: Pipewire.nodes.values.filter(n => n.isSink)
+    readonly property var sinks: sinkNodes.filter(n => n.audio && !n.isStream)
+    property var outputVisit: []
+    property var ambiguousOutputs: []
     property var outputRequest: null
+    property string outputKind: ""
+    property var outputRows: []
+    property int outputIndex: -1
+    property int outputTop: 0
+    readonly property bool reviewingOutputs: outputKind !== ""
+    readonly property bool audioFocused: page === "audio" && online && !activeApp && !photo &&
+        !overlays.interactive && !wireless.item && content.activeFocus && content.Window.active
+    onAudioFocusedChanged: if (!audioFocused) closeOutputs()
+    onSinksChanged: syncOutputs()
+
+    function uniqueOutput(node) {
+        return !!node?.name?.trim() && sinkNodes.filter(n => n.name === node.name).length === 1
+    }
+    function outputText(value, node) {
+        const text = value?.replace(/\s+/g, " ").trim()
+        return text && text !== node.name ? text : ""
+    }
+    function syncOutputs() {
+        if (page !== "audio") return
+        // Never reuse a letter or revive a retired row, even if the same
+        // object returns. A name collision also outlives a chooser reopen.
+        const seen = outputVisit.map(e => e?.node && sinks.includes(e.node) ? e : null)
+        const blocked = ambiguousOutputs.slice()
+        for (const node of sinks) {
+            const known = seen.some(e => e?.node === node)
+            if (!known && seen.length >= 702) continue
+            if (!uniqueOutput(node) && !blocked.includes(node)) blocked.push(node)
+            if (known) continue
+            const i = seen.length
+            const tag = (i < 26 ? "" : String.fromCharCode(64 + Math.floor(i / 26))) +
+                        String.fromCharCode(65 + i % 26)  // A through ZZ
+            const title = outputText(node.description, node) || "Unnamed output"
+            seen.push({node, tag, title, label: tag + "   ·   " + title})
+        }
+        ambiguousOutputs = blocked
+        outputVisit = seen
+    }
     function outputName(node) {
-        return node.description?.replace(/\s+/g, " ").trim() || "Unnamed output"
+        return outputVisit.find(e => e?.node === node)?.label ||
+            outputText(node.description, node) || "Unnamed output"
+    }
+    function devices(kind) {
+        if (kind === "output") return sinks
+        return sinks.filter(n => (n.name + " " + n.description).toLowerCase().includes(kind))
+    }
+    function outputProblem(entry) {
+        if (!entry?.node || !outputVisit.includes(entry) || !sinks.includes(entry.node)) return "Unavailable"
+        return !uniqueOutput(entry.node) || ambiguousOutputs.includes(entry.node) ? "Ambiguous" : ""
+    }
+    function outputLabel(kind) {
+        const options = devices(kind)
+        if (options.length > 1) return options.length + " listed"
+        return options.length ? outputName(options[0]) : "Not available"
     }
     readonly property var audioTiles: [
         { title: "Quieter", action: "down" },
         { title: muted ? "Unmute" : "Mute", action: "mute" },
         { title: "Louder", action: "up" },
-        { title: "Next output", action: "output", icon: "mute" },
+        { title: "Outputs", detail: outputLabel("output"), action: "output", icon: "mute" },
         { title: "HDMI", detail: outputLabel("hdmi"), action: "hdmi", icon: "cec" },
         { title: "Bluetooth", detail: outputLabel("bluez"), action: "bluez", icon: "bluetooth" }
     ]
-    function devices(kind) {
-        return sinks.filter(n => (n.name + " " + n.description).toLowerCase().includes(kind))
-    }
-    function outputLabel(kind) {
+    function openOutputs(kind) {
+        if (!audioFocused || reviewingOutputs) return
+        message = ""
         const options = devices(kind)
-        if (options.length > 1) return options.length + " available"
-        return options.length ? outputName(options[0]) : "Not available"
+        const rows = outputVisit.filter(e => e && options.includes(e.node))
+        if (!options.length) {
+            const label = kind === "hdmi" ? "HDMI" : kind === "bluez" ? "Bluetooth" : "Outputs"
+            if (outputRequest && !outputRequest.missing) message = "No match · " + label
+            else outputRequest = {label, missing: true}
+        } else if (rows.length !== options.length) {
+            message = "Output list changed · Leave Audio and return"
+        } else if (rows.length === 1) {
+            requestOutput(rows[0], kind)
+        } else {
+            // Freeze exact rows, including disabled ones. Never collapse
+            // this review to a single direct request as devices disappear.
+            outputRows = rows
+            outputKind = kind
+        }
+    }
+    function closeOutputs() {
+        outputKind = ""
+        outputIndex = -1
+        outputTop = 0
+        outputRows = []
+    }
+    function requestOutput(entry, kind) {
+        if (!audioFocused || outputProblem(entry) || !devices(kind).includes(entry.node)) {
+            if (!reviewingOutputs) message = "Cannot distinguish this output · No request"
+            return
+        }
+        closeOutputs()
+        outputRequest = entry
+        Pipewire.preferredDefaultAudioSink = entry.node
+    }
+    function moveOutput(step) {
+        outputIndex = Math.max(-1, Math.min(outputRows.length - 1, outputIndex + step))
+        outputTop = Math.max(0, Math.min(outputTop, outputIndex), outputIndex - 2)
+    }
+    function outputKey(event) {
+        if (event.key === Qt.Key_Up) moveOutput(-1)
+        else if (event.key === Qt.Key_Down) moveOutput(1)
+        else if (!event.isAutoRepeat) {
+            switch (event.key) {
+            case Qt.Key_Home: closeOutputs(); send("app.home"); break
+            case Qt.Key_Escape: case Qt.Key_Backspace: case Qt.Key_Back: closeOutputs(); break
+            case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Select:
+                if (outputIndex < 0) closeOutputs()
+                else requestOutput(outputRows[outputIndex], outputKind)
+                break
+            }
+        }
+        event.accepted = true
+    }
+    function outputHint(entry) {
+        const problem = outputProblem(entry)
+        if (problem === "Unavailable") return "No longer listed · Back to refresh"
+        if (problem) return "Device name missing or shared · No request this visit"
+        const peers = outputRows.filter(e => e !== entry)
+        const nick = outputText(entry.node.nickname, entry.node)
+        if (nick && nick !== entry.title && !peers.some(e => e.node && outputText(e.node.nickname, e.node) === nick))
+            return nick
+        const title = entry.title
+        if (peers.some(e => e.title === title)) return "Same name · physical connection unknown"
+        if (title.length < 45) return ""
+        // Show the distinguishing part even when the middle is elided.
+        let at = 0
+        for (const peer of peers) {
+            let i = 0
+            while (i < title.length && title[i] === peer.title[i]) ++i
+            at = Math.max(at, i)
+        }
+        return "Name detail: " + (at > 12 ? "…" : "") + title.slice(Math.max(0, at - 12), at + 22) +
+            (at + 22 < title.length ? "…" : "")
     }
     readonly property var powerTiles: [
         { title: "Restart", action: "reboot" },
@@ -567,6 +688,9 @@ ShellRoot {
         launchRequest = null
         withdrawMedia()
         outputRequest = null
+        closeOutputs()
+        outputVisit = []
+        ambiguousOutputs = []
         library.remembered = ""
         if (home && row === 1 && !dock) homeChoice = selected
         preferredColumn = -1
@@ -576,6 +700,7 @@ ShellRoot {
         returnPage = row === 1 && (page === "apps" || page === "settings") ? page : "home"
         row = 1
         page = destination
+        if (page === "audio") syncOutputs()
         selected = destination === "settings" ? settingsChoice : 0
         clearPower()
         message = ""
@@ -770,18 +895,7 @@ ShellRoot {
         case "down": case "up": case "mute":
             send("volume.control", {command: action})
             break
-        case "output": case "hdmi": case "bluez": {
-            const options = action === "output" ? sinks : devices(action)
-            if (!options.length) {
-                const label = action === "hdmi" ? "HDMI" : action === "bluez" ? "Bluetooth" : "Next output"
-                outputRequest = {label, missing: true}
-                break
-            }
-            const next = options[(options.indexOf(Pipewire.defaultAudioSink) + 1) % options.length]
-            outputRequest = {label: outputName(next), node: next}
-            Pipewire.preferredDefaultAudioSink = next
-            break
-        }
+        case "output": case "hdmi": case "bluez": openOutputs(action); break
         case "reboot": case "poweroff":
             pendingPower = action
             message = (remotePower ? "Phone: " : "") + (action === "reboot" ? "Restart" : "Shut down") +
@@ -880,6 +994,10 @@ ShellRoot {
                     event.accepted = true
                     return
                 }
+                if (root.reviewingOutputs) {
+                    root.outputKey(event)
+                    return
+                }
                 switch (event.key) {
                 case Qt.Key_Home: root.send("app.home"); break
                 case Qt.Key_F12:
@@ -904,6 +1022,24 @@ ShellRoot {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
             }
+            // Both the single-output shortcut and the list can change
+            // under a held pointer. Retire the press even on reorder/restore.
+            component OutputClick: MouseArea {
+                anchors.fill: parent
+                required property var target
+                signal confirmed()
+                readonly property var intent: visible && enabled && root.audioFocused && target
+                    ? {target, visit: root.outputVisit, cursor: root.outputIndex} : null
+                property var held: null
+                onIntentChanged: held = null
+                onPressed: held = intent
+                onCanceled: held = null
+                onClicked: {
+                    const original = held
+                    held = null
+                    if (original && original === intent) confirmed()
+                }
+            }
             Horizon {
                 anchors.fill: parent
                 home: root.home; dock: root.dock
@@ -915,7 +1051,7 @@ ShellRoot {
                 category: root.page === "power" ? "power" : "audio"
             }
             Row {
-                visible: root.page === "audio"
+                visible: root.page === "audio" && !root.reviewingOutputs
                 x: 440; y: 243; spacing: 24
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
@@ -954,11 +1090,10 @@ ShellRoot {
                     Label {
                         id: result
                         anchors.right: parent.right
-                        readonly property var device: outputStatus.request?.node
-                        readonly property bool available: !!device && root.sinks.includes(device)
-                        readonly property bool applied: available && device === outputStatus.current
+                        readonly property string problem: root.outputProblem(outputStatus.request)
+                        readonly property bool applied: !problem && outputStatus.request?.node === outputStatus.current
                         text: outputStatus.request?.missing ? "No match" :
-                              !available ? "Unavailable" : applied ? "Now default" : "Not current"
+                              problem || (applied ? "Now default" : "Not current")
                         color: applied ? Appearance.accent : "#ffcc88"
                     }
                 }
@@ -1020,7 +1155,7 @@ ShellRoot {
             }
             Column {
                 id: heading
-                visible: !root.dock
+                visible: !root.dock && !root.reviewingOutputs
                 x: 94; y: root.home ? 226 : root.page === "edit" || root.page === "pick" ? 184 : 211
                 spacing: 12
                 Label {
@@ -1070,7 +1205,7 @@ ShellRoot {
                 transform: Translate { id: lift }
                 onVisibleChanged: if (visible && Appearance.animations) arrive.restart()
                 NumberAnimation { id: arrive; target: lift; property: "y"; from: 42; to: 0; duration: 310; easing.type: Easing.OutQuart }
-                visible: !root.browsing && !root.home
+                visible: !root.browsing && !root.home && !root.reviewingOutputs
                 columns: root.tileColumns
                 spacing: root.compact ? 18 : 24
                 Repeater {
@@ -1084,6 +1219,11 @@ ShellRoot {
                         page: root.page
                         chosen: root.row === 1 && root.selected === index
                         onActivated: root.choose(1, index, modelData.action)
+                        OutputClick {
+                            visible: root.page === "audio" && index >= 3
+                            target: modelData.action
+                            onConfirmed: root.choose(1, index, modelData.action)
+                        }
                     }
                 }
             }
@@ -1158,7 +1298,105 @@ ShellRoot {
                 width: Math.min(1400, parent.width - x - 88)
                 text: root.browsing && library.count && library.currentIndex < 0
                       ? "File removed · Down to select another" : root.pinHint || root.message
+                visible: !root.reviewingOutputs
                 color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
+            }
+            Item {
+                visible: root.reviewingOutputs
+                anchors.fill: parent
+                MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+                Label {
+                    x: 94; y: 162; font.pixelSize: Appearance.px(62); font.weight: Font.DemiBold
+                    text: root.outputKind === "hdmi" ? "Choose HDMI" :
+                          root.outputKind === "bluez" ? "Choose Bluetooth" : "Choose output"
+                }
+                Label {
+                    x: 96; y: 256; color: Appearance.muted
+                    text: "Letters identify outputs for this visit only, not physical ports."
+                }
+                Rectangle {
+                    x: 1550; y: 175; width: 278; height: 84; radius: 42
+                    color: root.outputIndex < 0 ? Appearance.accent : "#182841"
+                    Label {
+                        anchors.centerIn: parent; text: "Back"; font.weight: Font.DemiBold
+                        color: root.outputIndex < 0 ? "#0a1923" : "#f6f9ff"
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.closeOutputs() }
+                }
+                Repeater {
+                    // Index the original records; a QVariant model can copy them.
+                    model: Math.min(3, root.outputRows.length - root.outputTop)
+                    Rectangle {
+                        id: option
+                        required property int index
+                        readonly property var entry: root.outputRows[root.outputTop + index]
+                        readonly property bool chosen: root.outputTop + index === root.outputIndex
+                        readonly property string problem: root.outputProblem(entry)
+                        readonly property string hint: root.outputHint(entry)
+                        x: 94; y: 326 + index * 136; width: 1732; height: 118; radius: 22
+                        border.width: chosen ? 4 : 1
+                        border.color: chosen ? Appearance.accent : "#284158"
+                        color: chosen ? "#14363f" : "#111e33"
+                        Rectangle {
+                            x: 25; y: 23; width: 90; height: 72; radius: 18
+                            color: option.chosen ? Appearance.accent : "#293d56"
+                            Label {
+                                anchors.centerIn: parent
+                                text: option.entry?.tag ?? ""
+                                font.pixelSize: Appearance.px(34); font.weight: Font.Bold
+                                color: option.chosen ? "#071d22" : Appearance.accent
+                            }
+                        }
+                        Label {
+                            x: 135; y: option.hint ? 15 : 36; width: 1100; elide: Text.ElideMiddle
+                            font.pixelSize: Appearance.px(34); font.weight: Font.DemiBold
+                            text: option.entry?.title ?? ""
+                        }
+                        Label {
+                            x: 135; y: 66; width: 1150; font.pixelSize: Appearance.px(25)
+                            color: Appearance.muted; text: option.hint
+                        }
+                        Label {
+                            anchors.right: parent.right; anchors.rightMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            font.pixelSize: Appearance.px(26); font.weight: Font.Medium
+                            color: option.problem ? "#ffcc88" : Appearance.accent
+                            text: option.problem || (outputStatus.current === option.entry?.node ? "System default" :
+                                  root.outputRequest === option.entry ? "Last request" : option.chosen ? "OK to request" : "")
+                        }
+                        OutputClick {
+                            target: option.problem ? null : option.entry
+                            onConfirmed: root.requestOutput(option.entry, root.outputKind)
+                        }
+                    }
+                }
+                Label {
+                    x: 94; y: 960; color: Appearance.muted
+                    text: root.outputIndex < 0 ? "Down to select   ·   Back to cancel" :
+                          root.outputProblem(root.outputRows[root.outputIndex]) ? "No request   ·   Back to review outputs" :
+                          "Up / Down to select   ·   OK to request   ·   Back to cancel"
+                }
+                Label {
+                    anchors.right: parent.right; anchors.rightMargin: 94; y: 960
+                    color: Appearance.muted
+                    text: root.outputIndex < 0 ? root.outputRows.length + " listed" :
+                          (root.outputIndex + 1) + " of " + root.outputRows.length
+                }
+                Row {
+                    visible: root.outputRows.length > 3
+                    x: 1400; y: 168; spacing: 12
+                    Repeater {
+                        model: ["↑", "↓"]
+                        Label {
+                            required property int index
+                            required property string modelData
+                            text: modelData; width: 64; height: 94
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: Appearance.px(46); color: Appearance.accent
+                            MouseArea { anchors.fill: parent; onClicked: root.moveOutput(index ? 1 : -1) }
+                        }
+                    }
+                }
             }
             NowPlaying {
                 id: playerView
