@@ -3,7 +3,7 @@ import asyncio
 import subprocess
 import sys
 
-from visus_wayland import run, wait_for_dock
+from visus_wayland import run, virtual_pointer, wait_for_dock
 
 
 async def library(tv):
@@ -207,6 +207,108 @@ async def reconnect(tv):
         assert not selected_row(tv, 0) and not tv.calls.read_text()
         (folder / "5.mp4").rename(folder / name)
     print("Library reconnect, live resort, removal and repeated Home passed")
+
+
+async def pointer(tv):
+    """Press row 1 and change its name or interrupt focus before release."""
+    root = tv.calls.parent
+    folder = root / "Videos"
+    folder.mkdir()
+    a, b = "A – Grüße #100%.mp4", "B.mp4"
+    for name in ("0.mp4", a, b):
+        (folder / name).touch()
+    tv.start("wtype", "-s", "90000")
+    writer, move, click = await virtual_pointer(root, tv.env)
+
+    def pixels(box):
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", box, "-"], env=tv.env)
+        return ppm.split(b"\n", 3)[-1]
+
+    def title(index):
+        # Compare actual rendered, unhighlighted titles. A directory event
+        # alone doesn't tell us when the delegate has changed.
+        return pixels(f"185,{422 + index * 110} 600x72")
+
+    async def button(pressed):
+        if pressed:
+            move(1080, 569)
+            await writer.drain()
+            await asyncio.sleep(.2)
+        click(states=(int(pressed),))
+        await writer.drain()
+        await asyncio.sleep(.25 if pressed else .5)
+
+    async def play(name):
+        await tv.expect("media.play", {"folder": "Videos", "file": name})
+
+    try:
+        for layout in ("classic", "dock"):
+            prefs = dict(homeLayout=layout, animations=False, wallpaper="solid", saver=0, timeout=0)
+            await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0)
+            for change in ("resort", "resort-back", "remove", "menu", "notice"):
+                await tv.event("navigate", page="home")
+                if layout == "dock":
+                    await wait_for_dock(tv)
+                    await tv.keys("Down")
+                await tv.keys("Return")
+                await tv.wait_for(lambda: selected_row(tv, 0))
+                first, second = title(1), title(2)
+                assert first != second
+                await button(True)
+                assert not tv.calls.read_text()
+                if change in ("resort", "resort-back"):
+                    # Neither A nor B changes. The same delegate can show
+                    # first A, then B, then even A again during one press.
+                    (folder / "0.mp4").rename(folder / "Z.mp4")
+                    await tv.wait_for(lambda: title(1) == second)
+                    if change == "resort-back":
+                        (folder / "Z.mp4").rename(folder / "0.mp4")
+                        await tv.wait_for(lambda: title(1) == first)
+                elif change == "remove":
+                    (folder / a).unlink()
+                    await tv.wait_for(lambda: title(1) == second)
+                else:
+                    # Check the panel itself, not unrelated changes to the clock.
+                    region = "1400,500 300x80" if change == "menu" else "1400,120 300x50"
+                    before = pixels(region)
+                    if change == "menu":
+                        panel = dict(id="menu", revision=1, type="ui", focus=True, remainingMs=20000,
+                                     components=[dict(kind="grid", id="buttons", items=["Home", "Settings"])])
+                        await tv.event("overlay", layers=dict(overlay=panel, handset=["home", "settings"]))
+                    else:
+                        panel = dict(id="notice", revision=1, type="system", focus=False, remainingMs=20000,
+                                     components=[], text="Fixture")
+                        await tv.event("overlay", layers=dict(overlay=panel))
+                    await tv.wait_for(lambda: pixels(region) != before)
+                    await tv.event("overlay", layers=dict(overlay=None))
+                    await tv.wait_for(lambda: pixels(region) == before)
+                assert not tv.calls.read_text()
+                await button(False)
+                if change == "notice":
+                    await play(a)
+                    continue
+                assert not tv.calls.read_text(), (layout, change, tv.calls.read_text())
+                assert selected_row(tv, 0), (layout, change)
+                await button(True)
+                assert not tv.calls.read_text()
+                await button(False)
+                await play(b if change in ("resort", "remove") else a)
+                assert selected_row(tv, 1)
+                if change == "resort":
+                    # The fresh click remembered B. OK must follow it on resort.
+                    (folder / "Z.mp4").rename(folder / "0.mp4")
+                    await tv.wait_for(lambda: selected_row(tv, 2))
+                    await tv.keys("Return")
+                    await play(b)
+                elif change == "remove":
+                    (folder / a).touch()
+            assert not tv.calls.read_text()
+            print(layout, "four stale releases suppressed, four fresh clicks, passive click and keyboard OK passed")
+        log = (root / "log").read_text(errors="replace")
+        assert not any(error in log for error in ("TypeError", "ReferenceError", "Binding loop"))
+    finally:
+        writer.close()
+        await writer.wait_closed()
 
 
 DELAY = """
@@ -482,7 +584,9 @@ exec {client} "$@"
             bus.disconnect()
 
 
-if sys.argv[1:] == ["--continuity"]:
+if sys.argv[1:] == ["--pointer"]:
+    run(pointer)
+elif sys.argv[1:] == ["--continuity"]:
     for layout in ("classic", "dock"):
         run(lambda tv: continuity(tv, layout), replies=None)
 else:

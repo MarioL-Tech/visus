@@ -1040,13 +1040,35 @@ ShellRoot {
                 onCountChanged: Qt.callLater(restoreFile)
                 delegate: Panel {
                     required property string fileName
+                    required property url fileUrl
                     required property int index
                     width: library.width; height: 98; radius: 20
                     highlighted: root.row === 1 && ListView.isCurrentItem
                     scale: 1
                     Glyph { x: 32; anchors.verticalCenter: parent.verticalCenter; width: 42; name: root.page }
                     Label { x: 100; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 132; text: fileName; font.pixelSize: Appearance.px(33); elide: Text.ElideMiddle }
-                    MouseArea { anchors.fill: parent; onClicked: root.play(index, true) }
+                    MouseArea {
+                        anchors.fill: parent
+                        // A resort can reuse this pressed delegate for another file
+                        // without canceling the click. Even A → B → A retires it.
+                        readonly property var intent: visible && enabled && root.online &&
+                            content.activeFocus && Window.active && !overlays.interactive &&
+                            files.status === FolderListModel.Ready && index >= 0 && index < files.count
+                            ? { folder: root.page, slot: index, name: fileName, url: fileUrl.toString() } : null
+                        property var held: null
+                        function matches(item) {
+                            return item && item === intent && files.get(item.slot, "fileName") === item.name &&
+                                files.get(item.slot, "fileUrl").toString() === item.url
+                        }
+                        onIntentChanged: held = null
+                        onPressed: held = matches(intent) ? intent : null
+                        onCanceled: held = null
+                        onClicked: {
+                            const original = held
+                            held = null
+                            if (matches(original)) root.play(original.slot, true)
+                        }
+                    }
                 }
                 Label {
                     visible: !files.count
