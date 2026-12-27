@@ -38,6 +38,7 @@ Rectangle {
         switch (event.key) {
         case Qt.Key_Home: dismissed(); break
         case Qt.Key_Backspace: case Qt.Key_Escape: case Qt.Key_Back:
+            if (event.isAutoRepeat) return
             if (details) details = false
             else dismissed()
             break
