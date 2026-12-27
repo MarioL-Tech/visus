@@ -43,7 +43,13 @@ def main():
     body = json.dumps({"action": action, "data": json.loads(payload or "{}")})
     client.request("POST", "/api/v1/action", body, {"Content-Type": "application/json"})
     response = client.getresponse()
-    print(response.read().decode())
+    result = response.read().decode()
+    print(result)
+    # Keep stdout and zero/nonzero semantics. Only the exact Core response
+    # distinguishes an absent app from a generic failure on the dashboard.
+    if (action == "app.launch" and response.status == 400
+            and result == json.dumps({"error": "App not installed. Check Settings → Applications."})):
+        return 42
     return int(response.status != 200)
 
 

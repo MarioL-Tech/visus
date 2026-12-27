@@ -44,10 +44,14 @@ def executable(app):
     return "jellyfin-desktop" if app == "jellyfin" else "google-chrome-stable"
 
 
+class ClientNotInstalled(ValueError):
+    """The executable for a supported client was absent at lookup."""
+
+
 def require_client(app):
     program = executable(app)
     if not shutil.which(program):
-        raise ValueError("Client not installed")
+        raise ClientNotInstalled("Client not installed")
     return program
 
 

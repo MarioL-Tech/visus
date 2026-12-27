@@ -15,6 +15,7 @@ import time
 
 from aiohttp import web
 
+from apps import ClientNotInstalled
 from mpris import PlaybackError
 
 
@@ -511,7 +512,12 @@ def application(core, assets, local=False):
         if not local and request["key"] not in pairing.devices:
             raise web.HTTPUnauthorized()
         async with asyncio.timeout(40):
-            result = await core.handle(name, data, local)
+            try:
+                result = await core.handle(name, data, local)
+            except ClientNotInstalled:
+                if name != "app.launch" or set(data) != {"id"}:
+                    raise
+                return web.json_response({"error": "App not installed. Check Settings → Applications."}, status=400)
         if not local:
             result = phone_fields(result)
         if not local and name == "remote.state":

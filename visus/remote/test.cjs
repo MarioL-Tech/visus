@@ -91,6 +91,65 @@ async function serve(request) {
     headers: { 'Content-Type': type, 'Content-Security-Policy': csp }
   });
 }
+async function launchFeedback(js, click, waitFor) {
+  const missing = 'App not installed. Check Settings → Applications.';
+  const body = '{"error": "App not installed. Check Settings \\u2192 Applications."}';
+  await waitFor('!checking && !busy');
+  await js(`{
+    const fetchBefore = window.fetch, reportBefore = message, originalToken = token;
+    window.restoreLaunch = () => { window.fetch = fetchBefore; message = reportBefore; token = originalToken; };
+    window.posts = [];
+    window.notices = [];
+    message = (...args) => { notices.push(args[0]); reportBefore(...args); };
+    window.fetch = (url, options) => {
+      if (url !== '/api/v1/action') return fetchBefore(url, options);
+      const request = JSON.parse(options.body);
+      posts.push(request);
+      if (request.action !== 'app.launch') return fetchBefore(url, options);
+      return new Promise(resolve => { window.finishLaunch = (body, status) => {
+        delete window.finishLaunch;
+        resolve(new Response(body, {status}));
+      }; });
+    };
+    true;
+  }`);
+  const reject = 'Request rejected.';
+  const lost = 'No response. Check your connection to Visus.';
+  for (const [status, text, expected, superseded] of [
+    [400, body, missing],
+    [400, '{"error": "Unsupported or invalid request"}', 'Unsupported or invalid request'],
+    [400, body + '\n', reject], [400, body.slice(0, -1) + ', "extra":true}', reject],
+    [400, '{"error":"private-marker"}', reject], [400, '{', lost],
+    [403, body, reject], [503, body, reject], [200, body, reject],
+    ...['launch', 'home', 'disconnect', 'replace'].map(kind => [400, body, null, kind]),
+  ]) {
+    await click('[data-panel=apps]');
+    await js('posts.length = notices.length = 0');
+    await click('[data-app=youtube]');
+    await waitFor('!!window.finishLaunch');
+    if (superseded === 'launch') await click('[data-app=youtube]');
+    if (superseded === 'home') await click('[data-key=Home]');
+    if (superseded === 'disconnect') await js('interruptInput()');
+    if (superseded === 'replace') await js("token = 'replacement-test-token'");
+    await js(`finishLaunch(${JSON.stringify(text)}, ${status})`);
+    await waitFor('!busy && !checking');
+    const shown = await js('notices.filter(Boolean)');
+    assert(!shown.includes('private-marker'));
+    if (expected) {
+      assert.equal(shown[0], expected);
+      assert.equal(await js("$('#status').textContent"), expected);
+    } else assert(!shown.includes(missing), 'Superseded launch flashed missing guidance');
+    assert.equal(await js("$('#apps').hidden"), superseded === 'home', 'Only Home leaves Apps on failure');
+    assert(await js('document.documentElement.scrollWidth <= innerWidth'));
+    // Failure already drops queued input and refreshes playback state once.
+    const sent = [{action: 'app.launch', data: {id: 'youtube'}}];
+    if (superseded !== 'replace') sent.push({action:'remote.state', data:{}});
+    assert.deepEqual(await js('posts.slice()'), sent);
+  }
+  await js('restoreLaunch(); panel("remote")');
+  console.log('Missing app, generic errors, existing refresh and stale launch fences passed');
+}
+
 async function run() {
   const s = session.fromPartition('visus-test');
   s.protocol.handle('https', serve);
@@ -305,6 +364,7 @@ async function run() {
     await js('resumeState(); delete window.resumeState');
     await waitFor('!checking && !!mediaView');
   }
+  await launchFeedback(js, click, waitFor);
   for (const id of ['jellyfin','youtube','netflix','prime','disney','spotify','joyn','Videos','Music']) {
     await click('[data-panel=apps]');
     await click(`[data-app=${id}]`);

@@ -130,6 +130,8 @@ ShellRoot {
     ]
     readonly property bool browsing: page === "Videos" || page === "Music"
     property var pendingMedia: null
+    property var launchRequest: null
+    readonly property string missingApp: "App not installed. Check Settings → Applications."
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
     readonly property int tileColumns: home || page === "apps" ? 4 : 3
     readonly property var tiles: ({
@@ -298,7 +300,11 @@ ShellRoot {
     }
     function send(name, data = {}) {
         if (!online) { message = "Waiting for Visus Core"; return }
-        if (name === "app.home" || name === "app.launch") withdrawMedia()
+        const switching = name === "app.home" || name === "app.launch"
+        if (switching) {
+            withdrawMedia()
+            if (message === missingApp) message = ""
+        }
         const media = name === "media.play" || name === "spotify.control"
         if (media) {
             // Some receivers send distinct OK presses, not auto-repeat.
@@ -315,6 +321,7 @@ ShellRoot {
         const payload = toggle
             ? {pid: data.pid, command: music.isPlaying ? "pause" : "play"} : data
         const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(payload)] })
+        if (switching) launchRequest = call
         if (name === "assistant.ask") filmRequest = {id: data.id, client: call}
         if (name === "spotify.control") call.widgetCommand = data.command
         if (media) pendingMedia = call
@@ -326,6 +333,15 @@ ShellRoot {
             id: invocation
             property string widgetCommand: ""
             onExited: (code, status) => {
+                if (command[1] === "app.launch" || command[1] === "app.home") {
+                    if (root.launchRequest !== invocation) { destroy(); return }
+                    root.launchRequest = null
+                    if (command[1] === "app.launch" && status === 0 && code === 42) {
+                        if (!root.pendingPower) root.message = root.missingApp
+                        destroy()
+                        return
+                    }
+                }
                 if (widgetCommand || command[1] === "media.play") {
                     if (root.pendingMedia !== invocation) { destroy(); return }
                     root.pendingMedia = null
@@ -361,6 +377,7 @@ ShellRoot {
         if (e.event === "signin-ok") overlays.signInOK(e.id)
         if (e.fullBrowser !== undefined) fullBrowser = e.fullBrowser
         if (e.active !== undefined) {
+            launchRequest = null
             activeApp = e.active
             if (activeApp && (activeApp !== "mpv" || pendingMedia?.widgetCommand)) withdrawMedia()
         }
@@ -409,6 +426,7 @@ ShellRoot {
             root.filmEnded()
             root.withdrawFilm()
             root.online = false
+            root.launchRequest = null
             root.withdrawMedia()
             root.localKeyRequired = true
             if (root.pendingPower) root.back()
@@ -482,6 +500,7 @@ ShellRoot {
     }
 
     function navigate(destination) {
+        launchRequest = null
         withdrawMedia()
         outputRequest = null
         library.remembered = ""

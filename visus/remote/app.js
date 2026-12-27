@@ -2,6 +2,8 @@
 
 const $ = selector => document.querySelector(selector);
 const storageKey = 'visus.remote.token';
+const missingApp = 'App not installed. Check Settings → Applications.';
+const missingReply = '{"error": "App not installed. Check Settings \\u2192 Applications."}';
 let token;
 let pairing = false;
 let revision = 0;
@@ -54,6 +56,7 @@ function forget() {
 }
 
 async function post(endpoint, body, bearer, background = false) {
+  const launch = endpoint === 'action' && body.action === 'app.launch';
   const headers = { 'Content-Type': 'application/json' };
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   const controller = new AbortController();
@@ -71,6 +74,18 @@ async function post(endpoint, body, bearer, background = false) {
       }
       return false;
     }
+    // Defer launch feedback until sendActions has checked the original
+    // connection, pairing and input. Never display arbitrary launch errors.
+    if (launch) {
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await response.arrayBuffer());
+      if (response.status === 400 && text === missingReply) return { launchError: missingApp };
+      const result = JSON.parse(text);
+      if (response.ok && result && typeof result === 'object' && !Array.isArray(result) && !('error' in result))
+        return { result };
+      if (result?.error === 'Unsupported or invalid request' || result?.error === 'Operation failed or unavailable')
+        return { launchError: result.error };
+      return { launchError: 'Request rejected.' };
+    }
     const result = await response.json();
     if (!response.ok || result?.error) {
       if (!background) message(typeof result?.error === 'string' ? result.error.slice(0, 160) : 'Request rejected.', true);
@@ -78,6 +93,7 @@ async function post(endpoint, body, bearer, background = false) {
     }
     return { result };
   } catch {
+    if (launch) return { launchError: 'No response. Check your connection to Visus.' };
     if (!background) message('No response. Check your connection to Visus.', true);
     return false;
   } finally {
@@ -189,7 +205,9 @@ function action(action, data = {}, onSuccess) {
     message('Visus is busy. Please wait.', true);
     return;
   }
-  pending.push({ action, data, onSuccess, time: Date.now() });
+  if ((action === 'app.launch' || (action === 'input.key' && data.key === 'Home')) &&
+      $('#status').textContent === missingApp) message('');
+  pending.push({ action, data, onSuccess, time: Date.now(), revision });
   if (!busy) sendActions();
 }
 
@@ -197,7 +215,7 @@ async function sendActions() {
   busy = true;
   let checkMedia = false, notice = '';
   while (pending.length) {
-    const { action, data, onSuccess, time } = pending.shift();
+    const { action, data, onSuccess, time, revision: requested } = pending.shift();
     const age = Date.now() - time;
     if (age < 0 || age > 2000) {
       message('Slow connection. Input dropped.', true);
@@ -217,11 +235,14 @@ async function sendActions() {
       checkMedia = true;
       continue;
     }
-    if (!reply) {
+    if (!reply || reply.launchError) {
       if (updatesPlayer) {
         setMediaView(null);
         checkMedia = true;
-        notice = $('#status').textContent;
+        if (reply?.launchError) {
+          notice = requested === revision ? reply.launchError : '';
+          if (notice) message(notice, true);
+        } else notice = $('#status').textContent;
       }
       cancelGestures();
       pending.length = 0;

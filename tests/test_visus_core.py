@@ -2504,6 +2504,71 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(media.held)
             self.assertEqual(media.active, "youtube")
 
+    async def test_missing_client_feedback(self):
+        import client
+        import transport
+
+        class Request(dict):
+            path = "/api/v1/action"
+            content_type = "application/json"
+            host = "receiver.invalid"
+            headers = {"Authorization": "Bearer fixture"}
+
+        self.pair.origin = "https://receiver.invalid"
+        self.pair.devices = {transport.digest("fixture"): "Test"}
+        missing = b'{"error": "App not installed. Check Settings \\u2192 Applications."}'
+        generic = b'{"error": "Unsupported or invalid request"}'
+        for local in (True, False):
+            app = application(self.core, self.root, local)
+            handler = next(r.handler for r in app.router.routes() if r.resource.canonical == Request.path)
+
+            async def post(action, **data):
+                request = Request()
+                request.match_info = Mock(handler=handler)
+                request.json = AsyncMock(return_value=dict(action=action, data=data))
+                return await app.middlewares[0](request, handler)
+
+            with patch("transport.same_user", return_value=True), patch("apps.shutil.which", return_value=None), \
+                    patch("apps.Apps._start") as spawn:
+                status = json.loads((await post("app.status")).body)
+                self.assertFalse(any(row["installed"] for row in status["apps"]))
+                self.assertEqual("server" in status, local)
+                for target in ("jellyfin", "youtube"):
+                    response = await post("app.launch", id=target)
+                    self.assertEqual((response.status, response.body), (400, missing))
+                for data in ({"id": "unknown"}, {"id": "youtube", "extra": True}):
+                    response = await post("app.launch", **data)
+                    self.assertEqual((response.status, response.body), (400, generic))
+                with patch("media.require_client", side_effect=ValueError("Client not installed")):
+                    self.assertEqual((await post("app.launch", id="youtube")).body, generic)
+                if local:
+                    self.assertEqual((await post("app.chromeSignIn", id="prime")).body, generic)
+                else:
+                    for data in ({"id": "browser"}, {"id": "spotify", "original": True}):
+                        with self.assertRaises(web.HTTPForbidden):
+                            await post("app.launch", **data)
+                spawn.assert_not_awaited()
+
+        # Old callers still get the response on stdout and test zero/nonzero.
+        for action, code, payload, expected in (
+            ("app.launch", 400, missing, 42), ("app.launch", 400, generic, 1),
+            ("app.launch", 400, missing + b"\n", 1), ("app.launch", 400, missing[:-1], 1),
+            ("app.launch", 400, missing[:-1] + b', "extra": true}', 1),
+            ("app.launch", 403, missing, 1), ("app.launch", 503, missing, 1),
+            ("app.home", 400, missing, 1), ("app.launch", 200, b"{}", 0),
+        ):
+            with self.subTest(action=action, code=code, expected=expected), patch.object(client, "Local") as conn, \
+                    patch.dict(os.environ, XDG_RUNTIME_DIR=str(self.root)), patch.object(sys, "stdout", io.StringIO()) as out, \
+                    patch.object(sys, "argv", ["visusctl", action, '{"id":"youtube"}']):
+                response = conn.return_value.getresponse.return_value
+                response.status = code
+                response.read.return_value = payload
+                result = client.main()
+                self.assertEqual(result, expected)
+                self.assertEqual(bool(result), code != 200)
+                self.assertEqual(out.getvalue(), payload.decode() + "\n")
+                conn.return_value.request.assert_called_once()
+
     async def test_missing_client_keeps_local_player_until_a_real_switch(self):
         media = self.core.media
         media.player = movie = Mock(returncode=None, wait=AsyncMock())

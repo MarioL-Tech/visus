@@ -28,6 +28,22 @@ JSON objects. Handle 400 invalid input, 401 missing/expired authentication,
 403 forbidden, 409 stale controls, 413 too large, 415 wrong content type and 503 unavailable.
 Do not retry non-idempotent input automatically.
 
+For an ordinary `app.launch` with just an ID, a missing client executable
+returns HTTP 400 with the single error `App not installed. Check Settings → Applications.`
+in the existing JSON error object. This is the same installation information
+available from `app.status`. It does not confirm the state of any player.
+Sharing still ends on a switch request. A missing executable at the initial
+check leaves playback alone; a later failure can interrupt it.
+
+`visusctl` still prints the response and returns zero on success, nonzero
+on failure. For `app.launch` only, exit 42 distinguishes that exact canonical
+400 response. Treat other failures generically. Older clients can return
+1 for the same error; an older dashboard treats 42 as an ordinary failure.
+An older phone page can already display the server's error text, but cannot
+discard it when a newer launch or Home supersedes the request. Close old
+remote tabs and reopen the remote after updating. A new page talking to an
+older Core gets the generic error.
+
 GET /api/v1/events upgrades to a read-only WebSocket. Use the same bearer
 header as POST on HTTPS (a non-browser client supporting custom headers).
 Local GET /api/v1/watch streams newline-delimited JSON. Local subscriptions
