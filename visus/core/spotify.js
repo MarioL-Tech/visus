@@ -69,7 +69,7 @@
             ["Login", '#main', '[data-testid="login-button"],a[href*="accounts.spotify.com/login"]']
         ];
         const links = [];
-        let current, highlight, selected, panelReturn;
+        let current, highlight, selected, selectedResult, panelReturn;
         let column = 0;
         const cardGroup = '[data-testid="home-card"],[data-encore-id="card"]';
         const group = el => el.closest(cardGroup) || el.closest('[data-testid="card-click-handler"]');
@@ -122,6 +122,7 @@
         }
         function clearSelection() {
             panelReturn = null;
+            selectedResult = null;
             highlight?.removeAttribute("data-visus-entry");
             highlight = selected = null;
         }
@@ -139,6 +140,10 @@
             rail.removeAttribute("data-open");
             clearSelection();
             selected = control;
+            // A live result can keep its node and outline but change albums.
+            // Bind only the selected main-pane link, not player controls.
+            if (control.matches(music) && control.closest(browse))
+                selectedResult = {href: control.href, stale: false};
             for (const link of links) {
                 if (control.closest(link.region) && control.matches(link.controls)) {
                     link.last = control;
@@ -351,7 +356,14 @@
                     document.activeElement?.closest('[aria-expanded=true],[role=dialog]')) return;
             const focused = selected?.isConnected ? selected : document.activeElement;
             if (event.key === "Enter" && current && !focused.matches("input,textarea,[contenteditable=true]")) {
-                if (event.repeat) {
+                // Check before candidate lookup: a recycled href may no
+                // longer be a music link, but Enter would still follow it.
+                // Only a new selection can re-arm this row, never another OK.
+                if (focused === selected && selectedResult && focused.href !== selectedResult.href) {
+                    selectedResult.stale = true;
+                    opening = null;
+                }
+                if (event.repeat || (focused === selected && selectedResult?.stale)) {
                     event.preventDefault();
                     event.stopImmediatePropagation();
                     return;

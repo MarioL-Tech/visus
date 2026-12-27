@@ -343,6 +343,9 @@ the Menu. Spotify updates results as you type. Done or Back
 closes the keyboard without clearing the query. If suggestions appear,
 press Down and OK on the matching search term to open the full results.
 Use the arrows to highlight a result and OK to open it.
+If OK detects that the highlighted link now points somewhere else,
+pressing OK again won't open it. Use the arrows to move away and back,
+check the title, then press OK.
 Back from a playlist or album returns to the selected result. From the
 top row, Up returns to the search field. A mint outline marks the selected
 card or track. Visus enlarges the player layout, including artwork and

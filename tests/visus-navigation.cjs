@@ -42,7 +42,7 @@ app.whenReady().then(async () => {
     // Intercept the whole origin in memory. Never contact Spotify or use an account.
     const spotify = fs.readFileSync(path.join(__dirname, dir, "core/spotify.js"), "utf8");
     const login = fs.readFileSync(path.join(__dirname, dir, "core/login.js"), "utf8");
-    page.session.protocol.handle("https", () => new Response(`
+    const spotifyPage = `
       <style>body{margin:0}button,input,a{display:inline-block;padding:12px;margin:6px}</style>
       <div id="main"><div data-testid="root">
         <form role="search" onsubmit="event.preventDefault();window.submitted=true"><input type="search" id="query" value="one"></form>
@@ -51,7 +51,8 @@ app.whenReady().then(async () => {
         <main><button>Install</button><a id="first" href="/album/1">First</a><a id="second" href="/album/2">Second</a></main>
         <footer data-testid="now-playing-bar"><button>Queue</button><button id="play" data-testid="control-button-playpause" disabled>Play</button></footer>
         <dialog><button id="dialogButton">Cancel</button></dialog>
-      </div></div>`, {headers: {"Content-Type": "text/html"}}));
+      </div></div>`;
+    page.session.protocol.handle("https", () => new Response(spotifyPage, {headers: {"Content-Type": "text/html"}}));
     await win.loadURL("https://open.spotify.com/");
     await page.executeJavaScriptInIsolatedWorld(42, [{code: [consent, login, navigationScript, spotify].join("\n")}]);
     const js = code => page.executeJavaScript(code);
@@ -459,6 +460,142 @@ app.whenReady().then(async () => {
     assert.equal(await isolated("requests"), 2);
     page.debugger.detach();
     console.log("Spotify compact layout: consent priority, first arrow and multiple shelves passed");
+    // Exercise Chromium's default navigation, not just a canceled click.
+    // The logical grid activates its link with click(); ordinary results
+    // have real DOM focus and follow the link natively on Enter.
+    {
+        const requests = [], commits = [];
+        const record = () => {
+            const dest = new URL(page.getURL()).pathname;
+            if (dest !== "/") commits.push(dest);
+        };
+        page.on("did-navigate", record);
+        page.session.protocol.unhandle("https");
+        page.session.protocol.handle("https", request => {
+            const dest = new URL(request.url).pathname;
+            if (dest === "/favicon.ico") return new Response(null, {status:204});
+            if (dest !== "/") requests.push(dest);
+            return new Response(dest === "/" ? spotifyPage : "<p id=landing>Fictional details</p>",
+                {headers: {"Content-Type":"text/html"}});
+        });
+        const clicks = () => js('JSON.parse(sessionStorage.getItem("clicks"))');
+        const paint = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+        async function resultOK(held = false) {
+            for (const repeat of held ? [false, true, true] : [false])
+                await page.debugger.sendCommand("Input.dispatchKeyEvent",
+                    {...ok, type:"keyDown", autoRepeat:repeat, text:"\r"});
+            await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+        }
+        for (const grid of [false, true]) {
+            for (const mode of ["unchanged", "changed", "outside", "tab", "pointer"]) {
+                const label = (grid ? "logical" : "native") + " " + mode;
+                requests.length = commits.length = 0;
+                await win.loadURL("https://open.spotify.com/");
+                await page.executeJavaScriptInIsolatedWorld(42,
+                    [{code: [consent, login, navigationScript, spotify].join("\n")}]);
+                await js(`{
+                    const query = document.querySelector("#query");
+                    query.value = "";
+                    query.oninput = () => history.replaceState({}, "", "/search/q");
+                    const main = document.querySelector("main");
+                    if (${grid}) {
+                        main.setAttribute("role", "grid");
+                        main.style.display = "flex";
+                        for (const a of main.querySelectorAll("a")) {
+                            const card = document.createElement("div");
+                            card.dataset.encoreId = "card";
+                            main.append(card);
+                            card.append(a);
+                        }
+                    }
+                    document.querySelector("footer button").id = "queue";
+                    window.original = document.querySelector("#first");
+                    sessionStorage.setItem("clicks", "[]");
+                    document.addEventListener("click", e => {
+                        if (!e.target.matches("main a,#queue")) return;
+                        const log = JSON.parse(sessionStorage.getItem("clicks"));
+                        log.push([e.target.id, e.target.getAttribute("href"), e.isTrusted, e.defaultPrevented]);
+                        sessionStorage.setItem("clicks", JSON.stringify(log));
+                    });
+                    true;
+                }`);
+                page.focus();
+                await paint();
+                assert.equal(await enter("Search"), "query");
+                page.debugger.attach();
+                await browserKey("Enter", 13, "query");
+                await browserKey("Enter", 13, "query");
+                for (let i=0; i<3; i++) await browserKey("ArrowDown", 40, "query");
+                for (let i=0; i<9; i++) await browserKey("ArrowRight", 39, "query");
+                await browserKey("Enter", 13, "query");
+                assert(!await searchBoard() && await js('query.value === "q" && !window.submitted'));
+                await browserKey("ArrowDown", 40, grid ? "" : "first");
+                const selection = () => js(`[document.activeElement === original,
+                    document.querySelector("#first") === original,
+                    document.querySelector("[data-visus-entry]")?.contains(original),
+                    original.textContent, original.getBoundingClientRect().toJSON()]`);
+                const initial = await selection();
+                assert.deepEqual(initial.slice(0,4), [!grid, true, true, "First"], label);
+                if (mode !== "unchanged") {
+                    await js('original.href = "' + (mode === "outside" ? "/other" : "/album/3") + '"');
+                    await paint();
+                    assert.deepEqual(await selection(), initial, label);
+                    await resultOK(true);
+                    await resultOK();
+                    await new Promise(resolve => setTimeout(resolve, 120));
+                    assert.deepEqual(await clicks(), [], label);
+                    assert.deepEqual(requests, [], label);
+                    assert.deepEqual(commits, [], label);
+                    assert.deepEqual(await selection(), initial, label);
+                }
+                if (mode === "outside") {
+                    // Once observed, restoring the href alone is not re-selection.
+                    await js('original.href = "/album/1"');
+                    await resultOK();
+                    await paint();
+                    assert.deepEqual(await clicks(), []);
+                } else if (mode === "tab" || mode === "pointer") {
+                    if (mode === "tab") {
+                        for (let i=0; i<8 && !await js('document.activeElement.id === "queue"'); i++)
+                            for (const type of ["keyDown","keyUp"])
+                                await page.debugger.sendCommand("Input.dispatchKeyEvent",
+                                    {key:"Tab", code:"Tab", windowsVirtualKeyCode:9, type});
+                    } else {
+                        const pos = await js(`(() => {
+                            const r = document.querySelector("#queue").getBoundingClientRect();
+                            return {x:r.x + 5, y:r.y + 5};
+                        })()`);
+                        for (const type of ["mousePressed","mouseReleased"])
+                            await page.debugger.sendCommand("Input.dispatchMouseEvent", {...pos,type,button:"left",clickCount:1});
+                    }
+                    assert(await js('document.activeElement.id === "queue" && !document.querySelector("[data-visus-entry]")'));
+                    await browserKey("Enter", 13, "queue");
+                    assert.deepEqual(await clicks(), Array(mode === "tab" ? 1 : 2).fill(["queue",null,true,false]));
+                } else {
+                    if (mode === "changed") {
+                        await browserKey("ArrowRight", 39, grid ? "" : "second");
+                        assert(await js('document.querySelector("[data-visus-entry]").contains(second)'));
+                        await browserKey("ArrowLeft", 37, grid ? "" : "first");
+                        assert.deepEqual(await selection(), initial);
+                    }
+                    const dest = mode === "changed" ? "/album/3" : "/album/1";
+                    await resultOK();
+                    for (let i=0; i<80 && !commits.length; i++) await new Promise(r => setTimeout(r, 20));
+                    assert.deepEqual(await clicks(), [["first",dest,!grid,false]], label);
+                    assert.deepEqual(requests, [dest], label);
+                    assert.deepEqual(commits, [dest], label);
+                    assert(await js('!!document.querySelector("#landing")'));
+                }
+                if (["outside","tab","pointer"].includes(mode)) {
+                    assert.deepEqual(requests, []);
+                    assert.deepEqual(commits, []);
+                }
+                page.debugger.detach();
+                console.log("Spotify result", label, "passed", commits);
+            }
+        }
+        page.removeListener("did-navigate", record);
+    }
     // Test only synthetic login forms. No account, outgoing requests,
     // credential storage or real submission.
     page.session.protocol.unhandle("https");
