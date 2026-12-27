@@ -2474,7 +2474,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
 
             (self.root / "Videos").mkdir()
             (self.root / "Videos/movie.mp4").touch()
-            await self.core.handle("media.play", {"folder": "Videos", "file": "movie.mp4"}, True)
+            with patch("media.which", return_value="mpv"):
+                await self.core.handle("media.play", {"folder": "Videos", "file": "movie.mp4"}, True)
             self.assertEqual(media.active, "mpv")
             movie = media.player
             await launch("spotify")
@@ -3032,6 +3033,70 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(fresh, 1)
             play.assert_awaited_once_with(data)
 
+    async def test_missing_file_or_player_keeps_playback(self):
+        media = self.core.media
+        previous = media.player = Mock(returncode=None, wait=AsyncMock())
+        media.title = "Prior"
+        data = {"folder": "Videos", "file": "fixture.mp4"}
+        (self.root / "Videos").mkdir()
+        handoff = self.core.handoff
+        with patch("media.which", return_value=None) as lookup, \
+                patch("media.asyncio.create_subprocess_exec") as spawn, \
+                patch.object(self.core, "notify") as notice:
+            with self.assertRaises(ValueError):
+                await self.core.handle("media.play", data, True)
+            lookup.assert_not_called()
+            notice.assert_not_called()
+            (self.root / "Videos" / data["file"]).touch()
+            with self.assertRaises(FileNotFoundError) as failure:
+                await self.core.handle("media.play", data, True)
+            self.assertEqual(failure.exception.filename, "mpv")
+            lookup.assert_called_once_with("mpv")
+            notice.assert_called_once_with("system", "Local player unavailable")
+            spawn.assert_not_awaited()
+        previous.terminate.assert_not_called()
+        self.assertIs(media.player, previous)
+        self.assertEqual(media.title, "Prior")
+        self.assertEqual(self.core.handoff, handoff)
+
+    async def test_missing_mpv_before_and_after_music_handoff(self):
+        media = self.core.media
+        browser = media.apps.process = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.apps.current = "spotify"
+        media.parked = True
+        data = {"folder": "Music", "file": "fixture.flac"}
+        (self.root / "Music").mkdir()
+        (self.root / "Music" / data["file"]).touch()
+        handoff = self.core.handoff
+        watch = Mock(states=asyncio.StreamReader(), close=AsyncMock())
+        with patch("media.which", side_effect=[None, "mpv"]) as lookup, \
+                patch("media.pause_spotify", return_value=watch) as pause, \
+                patch("media.move_spotify") as move, \
+                patch("media.asyncio.create_subprocess_exec", side_effect=FileNotFoundError(
+                    2, "Synthetic launch failure", "mpv")) as spawn:
+            with self.assertRaises(FileNotFoundError):
+                await self.core.handle("media.play", data, True)
+            pause.assert_not_awaited()
+            move.assert_not_awaited()
+            spawn.assert_not_awaited()
+            self.assertEqual(media.spotify_pid, browser.pid)
+            self.assertEqual(self.core.handoff, handoff)
+            # A fresh selection passes lookup, but the executable disappears.
+            with self.assertRaises(FileNotFoundError):
+                await self.core.handle("media.play", data, True)
+            self.assertEqual(lookup.call_count, 2)
+            pause.assert_awaited_once()
+            spawn.assert_awaited_once()
+            self.assertEqual(spawn.await_args.args[0], "mpv")
+            self.assertEqual([call.kwargs["hide"] for call in move.await_args_list], [True, False])
+            watch.close.assert_awaited_once()
+        self.assertEqual(self.core.overlays.current["text"], "Local player unavailable")
+        self.assertIs(media.apps.process, browser)
+        browser.terminate.assert_not_called()
+        self.assertEqual(media.spotify_pid, browser.pid)
+        self.assertIsNone(media.held)
+        self.assertEqual(self.core.handoff, handoff)
+
     async def test_file_waiting_during_spawn_and_exit(self):
         data = {"folder": "Videos", "file": "fixture.mp4"}
         (self.root / "Videos").mkdir()
@@ -3045,7 +3110,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             await release.wait()
             return movie
 
-        with patch("apps.Apps._status", return_value={}), \
+        handoff = self.core.handoff
+        with patch("apps.Apps._status", return_value={}), patch("media.which", return_value="mpv") as lookup, \
                 patch("media.asyncio.create_subprocess_exec", side_effect=spawn) as launch:
             first = asyncio.create_task(self.core.handle("media.play", data, True))
             await asyncio.wait_for(started.wait(), 1)
@@ -3064,6 +3130,8 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(ValueError, "Player changed"):
                 await asyncio.wait_for(pending, 1)
             launch.assert_awaited_once()
+            lookup.assert_called_once_with("mpv")
+            self.assertEqual(self.core.handoff, handoff + 1)
             movie.terminate.assert_not_called()
 
     async def test_direct_controls_waiting_on_replacement(self):

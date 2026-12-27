@@ -1,6 +1,8 @@
 """Session-local playback and a closed set of Wayland input operations."""
 import asyncio
+import errno
 from pathlib import Path
+from shutil import which
 import json
 import os
 
@@ -328,6 +330,9 @@ class Media:
 
     async def play(self, data):
         file = resolve_file(data["folder"], data["file"])
+        # Fail before interrupting playback. Spawn can still fail after handoff.
+        if not which("mpv"):
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), "mpv")
         # Only local videos resume. Keep positions in the private Core
         # runtime directory, not in a persistent shared TV history.
         resume = ["--no-resume-playback"]

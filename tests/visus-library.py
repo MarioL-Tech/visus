@@ -330,7 +330,7 @@ exec {client} "$@"
             patch("media.pause_spotify", pause), patch("media.move_spotify", move), \
             patch("media.run", new_callable=AsyncMock) as control, \
             patch("apps.Apps._status", return_value={}), patch("apps.Apps._launch", new_callable=AsyncMock) as launch, \
-            patch("asyncio.create_subprocess_exec", start):
+            patch("media.which", return_value="mpv"), patch("asyncio.create_subprocess_exec", start):
         core = Core(runtime, tv.root / "config-dir")
         core.notify = Mock(wraps=core.notify)
         media = core.media
