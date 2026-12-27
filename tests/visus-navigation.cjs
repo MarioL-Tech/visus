@@ -1065,6 +1065,88 @@ app.whenReady().then(async () => {
             page.debugger.detach();
             assert.equal(await js("!!window.ordered"), false);
             console.log("Prime Video overlay cards, access cue, visible columns and row arrows passed");
+
+            // The focused card can gain or lose its access marker in place.
+            // Blue means no explicit warning, not that the title is included.
+            await js(`{
+                document.body.innerHTML = '<section id="cueRow" style="display:flex;gap:40px;margin:50px">' +
+                    '<a id="cueFirst" style="width:180px;height:110px" href="/detail/first">First</a>' +
+                    '<article id="cueTile" data-testid="card"><a id="cueLink" style="display:block;width:180px;height:110px" ' +
+                    'href="/detail/lantern">Lantern</a></article></section>';
+                window.cueVisits = [];
+                window.cueBack = 0;
+                document.querySelector("#cueRow").onclick = e => {
+                    e.preventDefault();
+                    cueVisits.push(e.target.pathname);
+                    const shelf = document.body.innerHTML;
+                    history.pushState({}, "", e.target.pathname);
+                    document.body.innerHTML = "<p>Details</p>";
+                    window.addEventListener("popstate", () => {
+                        cueBack++;
+                        document.body.innerHTML = shelf;
+                    }, {once:true});
+                };
+                document.querySelector("#cueFirst").focus();
+            }`);
+            await key("ArrowRight", "cueLink");
+            const blue = "rgb(157, 228, 255)", amber = "rgb(255, 195, 97)";
+            async function cue(color, id = "cueLink") {
+                await js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))");
+                assert.equal(await js("document.activeElement.id"), id);
+                assert.equal(await outline(), color);
+            }
+            await cue(blue);
+            await js(`{
+                window.cueAnchor = document.activeElement;
+                window.cueMotion = 0;
+                window.movedCue = () => cueMotion++;
+                for (const type of ["scroll", "resize", "focusin", "focusout"])
+                    window.addEventListener(type, movedCue, true);
+            }`);
+            await js('document.querySelector("#cueTile").dataset.cardEntitlement = "Unentitled"');
+            await cue(amber);
+            await js('document.querySelector("#cueTile").removeAttribute("data-card-entitlement")');
+            await cue(blue);
+            assert(await js(`(() => {
+                for (const type of ["scroll", "resize", "focusin", "focusout"])
+                    window.removeEventListener(type, movedCue, true);
+                return cueMotion === 0 && document.activeElement === cueAnchor &&
+                    cueAnchor.pathname === "/detail/lantern";
+            })()`));
+            // Observing attributes must not replace the child-list watch
+            // on this same tile. Restore only the matching detail link.
+            await js("cueAnchor.replaceWith(cueAnchor.cloneNode(true))");
+            await cue(blue);
+            assert(await js("document.activeElement !== cueAnchor"));
+            await js('document.querySelector("#cueTile").dataset.cardEntitlement = "unentitled"');
+            await cue(blue);
+            await key("ArrowLeft", "cueFirst");
+            await js('document.querySelector("#cueTile").dataset.cardEntitlement = "Unentitled"');
+            await cue(blue, "cueFirst");
+            // A plain detail link is itself the tile.
+            await js('document.activeElement.dataset.cardEntitlement = "Unentitled"');
+            await cue(amber, "cueFirst");
+            await key("ArrowRight", "cueLink");
+            await cue(amber);
+            await js('document.querySelector("#cueTile").removeAttribute("data-card-entitlement")');
+            await cue(blue);
+            assert.deepEqual(await js("cueVisits"), []);
+            page.focus();
+            page.debugger.attach();
+            await browserKey("Enter", 13, "");
+            assert.deepEqual(await js("cueVisits"), ["/detail/lantern"]);
+            await browserKey("Escape", 27, "cueLink");
+            await cue(blue);
+            assert.deepEqual(await js("[cueVisits, cueBack]"), [["/detail/lantern"], 1]);
+            // Redrawing a cue must not accept a recycled destination.
+            await js(`document.activeElement.onclick = e => { e.preventDefault(); cueVisits.push(e.target.pathname); };
+                document.activeElement.href = "/detail/reused";
+                document.querySelector("#cueTile").dataset.cardEntitlement = "Unentitled"`);
+            await cue(amber);
+            await browserKey("Enter", 13, "cueLink");
+            assert.deepEqual(await js("cueVisits"), ["/detail/lantern"]);
+            page.debugger.detach();
+            console.log("Prime in-place access cue, same-card link replacement and deliberate details/Back passed");
         } else {
             await js('document.querySelector("#lane").insertAdjacentHTML("beforeend", \'<a id="live" href="#live">Live</a>\')');
             await key("ArrowRight", "three");

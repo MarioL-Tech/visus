@@ -353,8 +353,16 @@
         shelfEntry = window.navigation?.currentEntry;
         // Only watch direct changes along this card's path, not the
         // whole catalog, previews or our ring on the document element.
-        for (let node = el.parentElement; node && node !== document.documentElement; node = node.parentElement)
-            shelfChanges.observe(node, {childList:true});
+        // Prime can change the cue without replacing or moving the link.
+        // Register each node once: a second observe would replace its options.
+        const cueTile = prime ? tile(el) : null;
+        for (let node = el; node && node !== document.documentElement; node = node.parentElement) {
+            if (node === cueTile) {
+                shelfChanges.observe(node, {childList: node !== el, attributeFilter: ["data-card-entitlement"]});
+            } else if (node !== el) {
+                shelfChanges.observe(node, {childList:true});
+            }
+        }
     }
     const shelfChanges = new MutationObserver(records => {
         if (!watched || watched !== target) return;
