@@ -209,6 +209,9 @@ selected poster when Visus can still identify it. If the site reuses
 that link for a different title, or replaces the whole shelf and Visus
 keeps your column, the first OK only highlights the new choice.
 Check the title, release OK and press again to open it.
+If the page shifts and the outline is missing or on the wrong card,
+OK redraws it without opening anything. Release OK and check the
+outlined title before pressing again.
 
 If the row disappears while loading, release OK. When the titles
 return, use an arrow to highlight a card, then press OK. Visus

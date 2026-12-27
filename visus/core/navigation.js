@@ -50,6 +50,13 @@
             width: rect.width + "px", height: rect.height + "px"
         });
     }
+    function ringAligned(el) {
+        if (!ring.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+        const shown = ring.getBoundingClientRect();
+        const card = tile(el).getBoundingClientRect();
+        // A transformed tile can have finer coordinates than the fixed ring.
+        return ["left", "top", "right", "bottom"].every(edge => Math.abs(shown[edge] - card[edge]) < .5);
+    }
     function clear() {
         shelfChanges.disconnect();
         watched = target = null;
@@ -598,6 +605,15 @@
                     event.stopImmediatePropagation();
                     if (!modal && !event.repeat && available(current))
                         selectCard(current, current === selected ? column : undefined);
+                    return;
+                }
+                // A spacer can move a visible poster without any watched
+                // mutation or scroll. Show the real target before accepting OK.
+                if (!modal && current === watched && !ringAligned(current)) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    opening = null;
+                    draw();
                     return;
                 }
             }

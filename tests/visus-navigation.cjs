@@ -1345,6 +1345,9 @@ app.whenReady().then(async () => {
             assert(!await searchBoard() && await js('document.activeElement.value === "qw"'));
             await typeKeys("joy0", "ArrowDown");
             assert.equal(await js('document.documentElement.querySelector(":scope > div[aria-hidden=true]").style.width'), "150px");
+            await browserKey("Enter", 13, "joy0");
+            assert(await js("window.chosen"), "OK must compare the card, not the zero-sized anchor");
+            await js("window.chosen = false");
             for (const id of ["joy1","joy2","joy3"]) await typeKeys(id, "ArrowRight");
             await typeKeys("query", "ArrowUp");
             await js('document.querySelectorAll("[data-testid=CS]").forEach((el,i) => {if(i) el.remove()})');
@@ -1599,6 +1602,70 @@ app.whenReady().then(async () => {
         // put focus on a new card even though the viewer never moved there.
         const pressOK = autoRepeat => page.debugger.sendCommand("Input.dispatchKeyEvent",
             {...ok, type:"keyDown", autoRepeat, text:"\r"});
+        // An existing spacer can move every card without replacing a node
+        // or firing a scroll/resize event. The fixed ring still covers row 1.
+        for (const wrapped of [false, true]) {
+            await js(`{
+                const row = n => '<section style="display:flex;gap:24px;height:112px">' +
+                    [n,n+1,n+2].map(i => {
+                        const link = '<a id="film'+i+'" href="${prefix}'+i+'" ' +
+                            'style="display:block;width:160px;height:72px">Film '+i+'</a>';
+                        return ${wrapped} ? '<div data-testid="card" style="padding:8px;width:164px;height:72px">'+link+'</div>' : link;
+                    }).join("") + '</section>';
+                document.body.innerHTML = '<main style="padding:20px;transform:translate(.37px,.23px)">' +
+                    '<div id="gap" style="height:16px"></div>' + row(1)+row(4)+row(7) + '</main>';
+                const main = document.querySelector("main");
+                const link = main.querySelector("#film5");
+                window.visits = [];
+                main.onclick = e => {
+                    e.preventDefault();
+                    window.visits.push([e.target.id, e.target.pathname, e.isTrusted]);
+                };
+                window.placement = () => {
+                    const ring = document.documentElement.querySelector(":scope > div[aria-hidden=true]");
+                    const r = ring?.getBoundingClientRect();
+                    const tile = ${wrapped} ? link.parentElement : link;
+                    const t = tile.getBoundingClientRect();
+                    const center = box => document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)?.id;
+                    return [document.activeElement === link, center(t), r ? center(r) : null,
+                        !!r && ["left","top","right","bottom"].every(k => Math.abs(r[k]-t[k]) < .5)];
+                };
+                main.querySelector("#film1").focus();
+            }`);
+            await paintShelf();
+            await browserKey("ArrowRight", 39, "film2");
+            await browserKey("ArrowDown", 40, "film5");
+            const aligned = [true, "film5", "film5", true];
+            const click = ["film5", prefix + "5", true];
+            await paintShelf();
+            assert.deepEqual(await js("placement()"), aligned);
+            await browserKey("Enter", 13, "film5");
+            assert.deepEqual(await js("window.visits"), [click]);
+            for (const missing of [false, true]) {
+                await js(missing
+                    ? 'document.documentElement.querySelector(":scope > div[aria-hidden=true]").remove()'
+                    : 'document.querySelector("#gap").style.height = "128px"');
+                await paintShelf();
+                assert.deepEqual(await js("placement()"), [true, "film5", missing ? null : "film2", false]);
+                await js("window.visits = []; true");
+                await pressOK(false);
+                await paintShelf();
+                assert.deepEqual(await js("window.visits"), [], "OK followed a misaligned poster on " + host);
+                assert.deepEqual(await js("placement()"), aligned);
+                await pressOK(true);
+                await pressOK(true);
+                await page.debugger.sendCommand("Input.dispatchKeyEvent", {...ok, type:"keyUp"});
+                assert.deepEqual(await js("window.visits"), [], "Held OK opened a realigned poster");
+                await browserKey("Enter", 13, "film5");
+                assert.deepEqual(await js("window.visits"), [click]);
+            }
+            // Pointer handoff clears Visus selection, not native activation.
+            await js('document.activeElement.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}))');
+            assert(!await hasRing());
+            await browserKey("Enter", 13, "film5");
+            assert.deepEqual(await js("window.visits"), [click, click]);
+        }
+        console.log(host, "layout shift, missing ring, wrapped cards, repeats and pointer handoff passed");
         for (const redirect of ["", "duplicate", "other", "retry"]) {
             await js(`{
                 const card = (id, number) => '<a id="'+id+'" style="display:inline-block;width:160px;height:85px" ' +
