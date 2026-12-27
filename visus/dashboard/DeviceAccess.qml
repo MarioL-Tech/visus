@@ -14,6 +14,7 @@ Rectangle {
     readonly property bool canApprove: visible && focused && Window.active && !!target
     property string keyboardTarget: ""
     property string notice: ""
+    property Process hold: null
     onCanApproveChanged: if (!canApprove) cancel()
     onTargetChanged: cancel()
     onVisibleChanged: {
@@ -22,11 +23,15 @@ Rectangle {
     }
 
     function cancel() {
+        const client = hold
+        hold = null
         keyboardTarget = ""
         notice = ""
-        hold.targetId = ""
-        hold.ready = false
-        if (hold.running) hold.running = false
+        if (client) {
+            client.startup.stop()
+            client.running = false
+            client.destroy()
+        }
     }
     function move(step) {
         cancel()
@@ -34,7 +39,7 @@ Rectangle {
     }
     function press(key) {
         if ([Qt.Key_Back, Qt.Key_Backspace, Qt.Key_Escape].includes(key)) {
-            if (keyboardTarget || hold.targetId) cancel()
+            if (keyboardTarget || hold) cancel()
             else back()
         } else if ([Qt.Key_Left, Qt.Key_Up].includes(key)) move(-1)
         else if ([Qt.Key_Right, Qt.Key_Down].includes(key)) move(1)
@@ -43,36 +48,54 @@ Rectangle {
             cancel()
             if (accepted) revoke(target)
             else keyboardTarget = target
-        } else if (canApprove && !hold.pending && !keyboardTarget &&
+        } else if (canApprove && !hold && !keyboardTarget &&
                    [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Select].includes(key)) {
+            const client = removalCheck.createObject(access, { targetId: target })
+            if (!client) { notice = "Check unavailable. Tap OK to retry, or Back to leave."; return }
             notice = ""
-            hold.targetId = target
-            hold.pending = true
-            hold.running = true
+            hold = client
+            client.startup.start()
+            client.running = true
         }
     }
 
-    Process {
-        id: hold
-        property string targetId: ""
-        property bool ready: false
-        property bool pending: false
-        command: ["visus-revoke-approval"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line === "ready" && access.canApprove && hold.targetId === access.target)
-                    hold.ready = true
+    Component {
+        id: removalCheck
+        Process {
+            id: check
+            required property string targetId
+            property bool launched: false
+            property bool ready: false
+            command: ["visus-revoke-approval"]
+
+            function current() {
+                return access.hold === check && access.canApprove &&
+                    !access.keyboardTarget && access.target === targetId
             }
-        }
-        onExited: (code, status) => {
-            const identifier = targetId
-            const accepted = ready && code === 0 && status === 0
-            pending = false
-            targetId = ""
-            ready = false
-            if (!identifier || !access.canApprove || identifier !== access.target) return
-            if (accepted) access.revoke(identifier)
-            else access.notice = "No approval. Tap OK to retry, or Back to leave."
+            function finish(accepted) {
+                if (!current()) return
+                access.cancel()
+                if (accepted) access.revoke(targetId)
+                else access.notice = "No approval. Tap OK to retry, or Back to leave."
+            }
+
+            // A missing executable may never emit exited. Stop this timer
+            // at started, not at the receiver's later readiness message.
+            property Timer startup: Timer {
+                interval: 5000
+                onTriggered: if (!check.launched) check.finish(false)
+            }
+            onStarted: {
+                if (!current()) return
+                launched = true
+                startup.stop()
+            }
+            stdout: SplitParser {
+                onRead: line => {
+                    if (line === "ready" && check.current()) check.ready = true
+                }
+            }
+            onExited: (code, status) => finish(ready && code === 0 && status === 0)
         }
     }
 
@@ -102,14 +125,14 @@ Rectangle {
             color: Appearance.accent; font.pixelSize: Appearance.px(74); font.bold: true
         }
         Line {
-            text: access.keyboardTarget || hold.targetId ? "Revoke access for this browser only?" :
+            text: access.keyboardTarget || access.hold ? "Revoke access for this browser only?" :
                   "← / →   Choose browser     ·     OK   Request removal     ·     Back   Leave"
             color: "white"; font.pixelSize: Appearance.px(38)
         }
         Line {
             text: access.keyboardTarget ? "Press F12 again to revoke this pairing. Back cancels." :
-                  hold.ready ? "Hold physical G20S OK for 2–6 seconds, then release. Back cancels." :
-                  hold.targetId ? "Release OK and wait for the removal prompt…" :
+                  access.hold?.ready ? "Hold physical G20S OK for 2–6 seconds, then release. Back cancels." :
+                  access.hold ? "Release OK and wait for the removal prompt…" :
                   access.notice || "A TV keyboard can also confirm with F12 twice."
         }
     }
