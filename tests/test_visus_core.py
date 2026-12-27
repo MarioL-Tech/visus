@@ -2504,6 +2504,162 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(media.held)
             self.assertEqual(media.active, "youtube")
 
+    async def test_missing_client_keeps_local_player_until_a_real_switch(self):
+        media = self.core.media
+        media.player = movie = Mock(returncode=None, wait=AsyncMock())
+        media.title = "Fixture"
+        media.socket.touch()
+        view = await self.phone_view()
+        handoff = self.core.handoff
+
+        async def start(app, *args):
+            movie.terminate.assert_called_once_with()
+            media.apps.current = app
+            media.apps.process = Mock(returncode=None, wait=AsyncMock())
+
+        with patch("apps.Apps._status", return_value={}), patch.object(media.apps, "_start", side_effect=start) as spawn:
+            for app, binary, local in (("youtube", "google-chrome-stable", False), ("jellyfin", "jellyfin-desktop", True)):
+                with patch("apps.shutil.which", return_value=None) as lookup:
+                    async with media.lock:
+                        launch = asyncio.create_task(self.core.handle("app.launch", {"id": app}, local))
+                        await asyncio.sleep(0)
+                        lookup.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, "Client not installed"):
+                        await launch
+                    lookup.assert_called_once_with(binary)
+                self.assertIs(media.player, movie)
+                movie.terminate.assert_not_called()
+                self.assertEqual(media.title, "Fixture")
+                self.assertTrue(media.socket.exists())
+                self.assertEqual(await self.phone_view(), view)
+                self.assertEqual(self.core.handoff, handoff)
+                spawn.assert_not_awaited()
+
+            with patch("apps.shutil.which", return_value="jellyfin-desktop"):
+                await self.core.handle("app.launch", {"id": "jellyfin"}, True)
+            self.assertEqual(media.active, "jellyfin")
+            self.assertEqual(self.core.handoff, handoff + 1)
+            self.assertFalse(media.socket.exists())
+            self.assertNotEqual(await self.phone_view(), view)
+            with patch("apps.shutil.which", return_value=None) as lookup:
+                await self.core.handle("app.launch", {"id": "jellyfin"}, False)
+                lookup.assert_not_called()
+            spawn.assert_awaited_once()
+            self.assertEqual(self.core.handoff, handoff + 2)
+
+    async def test_missing_client_dismisses_receiver_but_keeps_parked_music(self):
+        media, receiver = self.core.media, self.core.photos
+        media.apps.current = "spotify"
+        media.apps.process = browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        media.parked = True
+        self.pair.origin = "https://visus.test"
+        self.pair.devices = {"fixture": "2026-01-01"}
+        await self.core.handle("photo.open", {}, True)
+        receiver.offer("fixture", "Test", {"width": 1, "height": 1})
+        view = await self.phone_view()
+        handoff = self.core.handoff
+
+        def missing(binary):
+            self.assertTrue(media.lock.locked())
+            self.assertFalse(receiver.phase)
+            self.assertFalse(receiver.id)
+            self.assertIsNone(receiver.owner)
+            return None
+
+        with patch("apps.shutil.which", side_effect=missing), patch("apps.Apps._status", return_value={}), \
+                patch("media.pause_spotify", return_value=None) as pause, patch("apps.Apps._start") as spawn:
+            with self.assertRaisesRegex(ValueError, "Client not installed"):
+                await self.core.handle("app.launch", {"id": "youtube"}, False)
+            self.assertIsNone(receiver.snapshot())
+            self.assertNotEqual(await self.phone_view(), view)
+            self.assertEqual(self.core.handoff, handoff)
+            self.assertEqual(media.spotify_pid, browser.pid)
+            pause.assert_not_awaited()
+            await self.core.handle("app.launch", {"id": "spotify"}, True)
+            self.assertEqual(media.active, "spotify")
+            self.assertIs(media.apps.process, browser)
+            browser.terminate.assert_not_called()
+            spawn.assert_not_awaited()
+
+    async def test_missing_client_keeps_foreground_and_held_music(self):
+        media = self.core.media
+        media.apps.current = "spotify"
+        media.apps.process = browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+        watch = Mock(states=asyncio.StreamReader(), close=AsyncMock())
+        with patch("apps.shutil.which", return_value=None), patch("apps.Apps._status", return_value={}), \
+                patch("media.pause_spotify", return_value=watch) as pause, patch("media.move_spotify") as move, \
+                patch("apps.Apps._start") as spawn:
+            with self.assertRaisesRegex(ValueError, "Client not installed"):
+                await self.core.handle("app.launch", {"id": "jellyfin"}, True)
+            pause.assert_not_awaited()
+            self.assertEqual(media.active, "spotify")
+            async with media.lock:
+                await media.hold_music()
+            media.apps.current = "youtube"
+            media.apps.process = movie = Mock(returncode=None, wait=AsyncMock())
+            guard = media.guard
+            view = await self.phone_view()
+            with self.assertRaisesRegex(ValueError, "Client not installed"):
+                await self.core.handle("app.launch", {"id": "jellyfin"}, False)
+            self.assertEqual(await self.phone_view(), view)
+            self.assertIs(media.apps.process, movie)
+            movie.terminate.assert_not_called()
+            self.assertIs(media.held.process, browser)
+            self.assertIs(media.guard, guard)
+            watch.close.assert_not_awaited()
+            move.assert_awaited_once_with(browser.pid, hide=True)
+            await self.core.handle("app.launch", {"id": "spotify"}, False)
+            self.assertIs(media.apps.process, browser)
+            self.assertEqual(media.active, "spotify")
+            movie.terminate.assert_called_once_with()
+            watch.close.assert_awaited_once()
+            move.assert_awaited_with(browser.pid, hide=False)
+            spawn.assert_not_awaited()
+
+    async def test_missing_spotify_with_lost_held_watch(self):
+        media = self.core.media
+        for loss in ("eof", "read error", "owner", "pause failed"):
+            watch = Mock(states=asyncio.StreamReader(), close=AsyncMock(), send=AsyncMock())
+            watch.live.return_value = True
+            media.apps.current = "spotify"
+            media.apps.process = browser = Mock(pid=4242, returncode=None, wait=AsyncMock())
+            with self.subTest(loss=loss), patch("media.pause_spotify", return_value=watch), \
+                    patch("media.move_spotify") as move, patch("apps.shutil.which", return_value=None), \
+                    patch("apps.Apps._start") as spawn:
+                await media.hold_music()
+                guard = media.guard
+                media.apps.current = "jellyfin"
+                media.apps.process = movie = Mock(returncode=None, wait=AsyncMock())
+                handoff = self.core.handoff
+                # The launch gets the lock before the guard can retire Spotify.
+                async with media.lock:
+                    launch = asyncio.create_task(self.core.handle("app.launch", {"id": "spotify"}, False))
+                    await asyncio.sleep(0)
+                    if loss == "read error":
+                        watch.states.set_exception(OSError("watch lost"))
+                    elif loss == "pause failed":
+                        watch.states.feed_data(b"Playing\nStopped\n")
+                        await asyncio.sleep(0)
+                        with self.assertRaisesRegex(RuntimeError, "did not confirm pause"):
+                            await media.repause
+                    else:
+                        if loss == "owner":
+                            watch.live.return_value = False
+                            watch.states.feed_data(b"Paused\n")  # Buffered: not at_eof yet.
+                        watch.states.feed_eof()
+                with self.assertRaisesRegex(ValueError, "Client not installed"):
+                    await launch
+                await asyncio.wait_for(guard, 1)
+                self.assertIsNone(media.held)
+                browser.terminate.assert_called_once_with()
+                watch.close.assert_awaited_once()
+                move.assert_awaited_once_with(browser.pid, hide=True)
+                spawn.assert_not_awaited()
+                self.assertEqual(self.core.handoff, handoff)
+                self.assertIs(media.apps.process, movie)
+                movie.terminate.assert_not_called()
+                await media.apps.close()
+
     async def test_failed_switch_does_not_mix_or_orphan_players(self):
         media = self.core.media
         watch = Mock(states=asyncio.StreamReader(), close=AsyncMock(), send=AsyncMock())
@@ -2518,7 +2674,9 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             move.assert_not_awaited()
             pause.side_effect = None
             pause.return_value = watch
-            with patch("apps.shutil.which", return_value=None), self.assertRaises(ValueError):
+            # Available before the handoff, gone by the final launch check.
+            with patch("apps.shutil.which", side_effect=["sh", None]), \
+                    self.assertRaisesRegex(ValueError, "Client not installed"):
                 await self.core.handle("app.launch", {"id": "netflix"}, False)
             self.assertEqual(media.spotify_pid, browser.pid)
             watch.close.assert_awaited_once()

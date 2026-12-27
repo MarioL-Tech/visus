@@ -44,6 +44,13 @@ def executable(app):
     return "jellyfin-desktop" if app == "jellyfin" else "google-chrome-stable"
 
 
+def require_client(app):
+    program = executable(app)
+    if not shutil.which(program):
+        raise ValueError("Client not installed")
+    return program
+
+
 def address(value):
     if value == "":
         return ""
@@ -353,10 +360,9 @@ class Apps:
             if original or signin or self.signing_in:
                 raise ValueError("Stop Spotify first")
             return
-        command = [executable(app)]
+        # Recheck after any asynchronous player handoff.
+        command = [require_client(app)]
         streams = asyncio.subprocess.DEVNULL
-        if not shutil.which(command[0]):
-            raise ValueError("Client not installed")
         if app == "jellyfin":
             command.extend(["--tv", "--fullscreen"])
         else:

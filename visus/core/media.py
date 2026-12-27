@@ -4,7 +4,7 @@ from pathlib import Path
 import json
 import os
 
-from apps import Apps
+from apps import Apps, require_client
 import mpris
 
 FORMATS = {
@@ -248,6 +248,16 @@ class Media:
         self.guard = None
         self.repause = None
 
+    def music_watch_live(self):
+        # A failed pause may already be settled while the guard waits for
+        # media.lock. Don't wait here: restore_music still drains pending work.
+        pause = self.repause
+        if pause is not None and pause.done() and (pause.cancelled() or pause.exception() is not None):
+            return False
+        watch = self.watch
+        return (watch is not None and not watch.states.at_eof()
+                and watch.states.exception() is None and watch.live())
+
     async def restore_music(self):
         if not self.held:
             return
@@ -262,7 +272,7 @@ class Media:
                 while self.repause is not None:
                     await asyncio.shield(self.repause)
                     await asyncio.sleep(0)
-                if self.watch.states.at_eof() or self.watch.states.exception() is not None or not self.watch.live():
+                if not self.music_watch_live():
                     raise RuntimeError("Spotify watch closed")
         except (OSError, RuntimeError, TimeoutError):
             await self.held.close()
@@ -277,8 +287,16 @@ class Media:
                 await self.apps.close()
 
     async def launch(self, data):
+        # Core has dismissed sharing under the media lock. Don't interrupt
+        # playback for a missing client. A parked Spotify is still in apps;
+        # a held one can be restored without starting a new process.
+        app = data["id"]
+        reuse_held = (app == "spotify" and self.held and self.held.active == app
+                      and self.music_watch_live())
+        if self.apps.active != app and not reuse_held:
+            require_client(app)
         await self.stop_player()
-        if data["id"] == "spotify":
+        if app == "spotify":
             await self.restore_music()
         else:
             await self.hold_music()
