@@ -351,8 +351,9 @@ for (const button of document.querySelectorAll('[data-media]')) {
   };
 }
 // OK and Touch & type's Enter send Return; the touchpad sends a click.
+// App buttons can stay focused while waiting for a launch or after failure.
 // Block only the browser's repeated activation, not fresh or assistive clicks.
-for (const button of document.querySelectorAll('button[data-key=Return], #pad')) {
+for (const button of document.querySelectorAll('button[data-key=Return], #pad, button[data-app]')) {
   button.onkeydown = event => {
     if (event.key === 'Enter' && event.repeat) event.preventDefault();
   };

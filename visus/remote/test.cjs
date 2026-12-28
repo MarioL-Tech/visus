@@ -151,6 +151,74 @@ async function launchFeedback(js, click, waitFor) {
   console.log('Missing app, generic errors, existing refresh and stale launch fences passed');
 }
 
+async function launchRepeats(wc, js, click, waitFor, expect, enter) {
+  const button = '[data-app=youtube]';
+  const launch = () => expect('app.launch', {id:'youtube'});
+  const apps = async () => {
+    await click('[data-panel=apps]');
+    await js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  };
+  wc.debugger.attach();
+  await js(`{
+    window.appRepeats = 0;
+    $('[data-app=youtube]').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.repeat && e.isTrusted) appRepeats++;
+    });
+  }`);
+  for (const missing of [false, true]) {
+    await apps();
+    await js("$('[data-app=youtube]').focus()");
+    await waitFor("document.hasFocus() && document.activeElement.dataset.app === 'youtube'");
+    // Hold only the first intercepted launch reply. Any accidental repeat
+    // would reach the fixture as another real request, not another gate.
+    await js(`{
+      appRepeats = 0;
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        if (JSON.parse(args[1].body).action !== 'app.launch') return request(...args);
+        window.fetch = request;
+        const response = await request(...args);
+        await new Promise(resolve => { window.releaseApp = resolve; });
+        return ${missing} ? new Response(missingReply, {status:400}) : response;
+      };
+      true;
+    }`);
+    await enter('keyDown');
+    await waitFor('!!window.releaseApp');
+    await enter('keyDown', true);
+    await enter('keyDown', true);
+    await waitFor('appRepeats === 2');
+    assert(await js('busy && !pending.length'), 'Held Enter queued a launch');
+    await js('releaseApp(); delete window.releaseApp');
+    await launch();
+    await waitFor('!checking && !busy');
+    assert.deepEqual(calls, []);
+    assert.equal(await js("$('#apps').hidden"), !missing);
+    if (missing) {
+      assert(await js("document.activeElement.dataset.app === 'youtube' && $('#status').textContent === missingApp"));
+      await enter('keyDown', true);
+      await waitFor('appRepeats === 3 && !busy');
+      assert.deepEqual(calls, [], 'Held Enter retried a missing app');
+    }
+    await enter('keyUp');
+    if (missing) {
+      await enter('keyDown');
+      await enter('keyUp');
+      await launch();
+      assert.deepEqual(calls, []);
+    }
+  }
+  wc.debugger.detach();
+  await apps();
+  const box = await js("$('" + button + "').getBoundingClientRect().toJSON()");
+  for (const type of ['mouseDown', 'mouseUp'])
+    wc.sendInputEvent({type, x:Math.round(box.x + box.width / 2), y:Math.round(box.y + box.height / 2),
+                       button:'left', clickCount:1});
+  await launch();
+  assert.deepEqual(calls, []);
+  console.log('Delayed and missing launches ignored held Enter; fresh key and pointer passed');
+}
+
 async function returnKeys(wc, js, click, waitFor, expect, enter) {
   wc.debugger.attach();
   for (const id of ['remote', 'touch']) {
@@ -691,6 +759,7 @@ async function run() {
     await waitFor('!checking && !!mediaView');
   }
   await launchFeedback(js, click, waitFor);
+  await launchRepeats(wc, js, click, waitFor, expect, enter);
   for (const id of ['jellyfin','youtube','netflix','prime','disney','spotify','joyn','Videos','Music']) {
     await click('[data-panel=apps]');
     await click(`[data-app=${id}]`);

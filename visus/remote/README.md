@@ -37,6 +37,9 @@ submission. Not every input method reports edits this way.
 
 ## Choosing YouTube from the phone
 
+With a keyboard, press Enter once to open an app. Holding Enter on an
+app button does not repeat the launch, even if the app is missing.
+
 - **Apps → YouTube** on the phone requests official YouTube directly.
 - To use the TV’s [YouTube setting](../APPS.md#apps--youtube) for this
   session, tap **Remote** and use the D-pad and **OK** to select
