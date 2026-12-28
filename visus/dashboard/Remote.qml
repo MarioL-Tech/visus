@@ -8,7 +8,19 @@ FocusScope {
     property bool managing: false
     property int selected: 0
     property string qr: ""
-    property bool checking: false
+    // Each check gets its own identity, even when its image looks the same.
+    property var connectionCheck: null
+    readonly property bool checking: !!connectionCheck
+    readonly property string currentOrigin: status.origin ?? ""
+    onConnectionCheckChanged: cancelHold()
+    onCurrentOriginChanged: {
+        if (client.requestedCheck) client.discard = true
+        if (checking) {
+            connectionCheck = null
+            qr = ""
+            notice = ""
+        }
+    }
     property bool confirm: false
     property string notice: ""
     property var status: ({ origin: "", count: 0, remaining: 0 })
@@ -19,7 +31,7 @@ FocusScope {
     onCoveredChanged: {
         if (!covered) return
         qr = ""
-        checking = false
+        connectionCheck = null
         if (client.imageRequest) client.discard = true
     }
     onCoreOnlineChanged: {
@@ -30,7 +42,7 @@ FocusScope {
             // into a new watch session. Ignore late replies too.
             client.discard = true
             qr = ""
-            checking = false
+            connectionCheck = null
             managing = false
             confirm = false
             status = { origin: "", count: 0, remaining: 0 }
@@ -42,32 +54,57 @@ FocusScope {
     // pairing-specific socket can complete it while this QR has focus.
     readonly property bool inControl: coreOnline && visible && activeFocus && Window.active
     onInControlChanged: if (!inControl) confirm = false
-    readonly property bool canApprove: inControl &&
-        selected === 0 && checking && !!qr && !!status.origin && !client.running
+    readonly property bool canApprove: inControl && !covered && selected === 0 && checking &&
+        !!qr && !!currentOrigin && connectionCheck.origin === currentOrigin && !client.running
+    property Process approval: null
+    property bool retry: false
     onCanApproveChanged: if (!canApprove) cancelHold()
     function cancelHold() {
-        approval.armed = false
-        approval.ready = false
-        if (approval.running) approval.running = false
-    }
-    Process {
-        id: approval
-        property bool armed: false
-        property bool pending: false
-        property bool ready: false
-        command: ["visus-phone-approval"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line === "ready" && approval.armed && view.canApprove) approval.ready = true
-            }
+        const attempt = approval
+        approval = null
+        retry = false
+        if (attempt) {
+            attempt.startup.stop()
+            attempt.running = false
+            attempt.destroy()
         }
-        onExited: (code, status) => {
-            pending = false
-            const accepted = armed && ready && view.canApprove && code === 0 && status === 0
-            if (armed && !accepted) view.notice = "No pairing approval. OK to retry · Back to cancel"
-            armed = false
-            ready = false
-            if (accepted) view.request("pair")
+    }
+    Component {
+        id: phoneCheck
+        Process {
+            id: hold
+            property var review
+            property bool launched: false
+            property bool ready: false
+            command: ["visus-phone-approval"]
+
+            function current() {
+                return view.approval === hold && view.canApprove && view.connectionCheck === review
+            }
+            function finish(accepted) {
+                if (!current()) return
+                view.cancelHold()
+                if (accepted) view.request("pair")
+                else view.retry = true
+            }
+
+            // A failed exec may never emit exited. Once started, leave
+            // readiness and the physical hold to the receiver.
+            property Timer startup: Timer {
+                interval: 5000
+                onTriggered: if (!hold.launched) hold.finish(false)
+            }
+            onStarted: {
+                if (!current()) return
+                launched = true
+                startup.stop()
+            }
+            stdout: SplitParser {
+                onRead: line => {
+                    if (line === "ready" && hold.launched && hold.current()) hold.ready = true
+                }
+            }
+            onExited: (code, status) => finish(ready && code === 0 && status === 0)
         }
     }
 
@@ -75,6 +112,7 @@ FocusScope {
         if (!coreOnline || client.running) return
         client.discard = false
         client.imageRequest = action === "pair" || action === "check"
+        client.requestedCheck = action === "check" ? {origin: currentOrigin} : null
         client.command = ["visusctl", "remote." + action, JSON.stringify(data)]
         client.running = true
     }
@@ -92,12 +130,15 @@ FocusScope {
             if (!qr) {
                 notice = ""
                 request("check")
-            } else if (canApprove && !approval.pending) {
+            } else if (canApprove && !approval) {
                 notice = ""
-                approval.ready = false
-                approval.armed = true
-                approval.pending = true
-                approval.running = true
+                const attempt = phoneCheck.createObject(view)
+                if (!attempt) { retry = true; return }
+                retry = false
+                attempt.review = connectionCheck
+                approval = attempt
+                attempt.startup.start()
+                attempt.running = true
             }
             return
         }
@@ -119,6 +160,7 @@ FocusScope {
         id: client
         property bool discard: false
         property bool imageRequest: false
+        property var requestedCheck: null
         stdout: StdioCollector {
             onStreamFinished: {
                 if (client.discard || !view.coreOnline) return
@@ -126,7 +168,8 @@ FocusScope {
                     const reply = JSON.parse(text)
                     if (reply.error) { view.notice = reply.error; return }
                     if (reply.image) {
-                        view.checking = !!reply.check
+                        if (reply.check && !client.requestedCheck) return
+                        view.connectionCheck = reply.check ? client.requestedCheck : null
                         view.qr = reply.image
                         if (!view.checking) view.status = Object.assign({}, view.status, { remaining: 90 })
                     }
@@ -135,7 +178,10 @@ FocusScope {
                         else if (reply.count < view.status.count) view.notice = "Device access revoked"
                         else if (view.qr && !reply.remaining) view.notice = "Code expired · press OK to start again"
                         view.status = reply
-                        if (!reply.remaining) view.qr = ""
+                        if (!reply.remaining) {
+                            view.connectionCheck = null
+                            view.qr = ""
+                        }
                     }
                 } catch (_) { view.notice = "Remote unavailable" }
             }
@@ -151,13 +197,13 @@ FocusScope {
     }
     Keys.onPressed: event => {
         event.accepted = true
-        if (event.key === Qt.Key_Home) closed(true)
+        if (event.key === Qt.Key_Home) { cancelHold(); closed(true) }
         else if (managing) {
             if (!event.isAutoRepeat) access.press(event.key)
         }
         else if (event.key === Qt.Key_F12 && !event.isAutoRepeat && inControl) select(selected, true)
         else if ([Qt.Key_Escape,Qt.Key_Back,Qt.Key_Backspace].includes(event.key)) {
-            if (checking && qr) { qr = ""; checking = false; notice = "" }
+            if (checking && qr) { connectionCheck = null; qr = ""; notice = "" }
             else if (confirm) confirm = false
             else closed(false)
         } else if ([Qt.Key_Return,Qt.Key_Select,Qt.Key_Enter].includes(event.key)) {
@@ -215,9 +261,10 @@ FocusScope {
         x: 100; y: 930; width: 1720; wrapMode: Text.Wrap; font.pixelSize: Appearance.px(31); color: "#a3ddff"
         text: !view.coreOnline ? "Waiting for Visus Core" :
               view.confirm ? "Press F12 again to revoke all devices · Back to cancel" :
-              approval.armed ? (approval.ready ?
+              view.approval ? (view.approval.ready ?
                   "Pair a phone? Hold G20S OK for 2 seconds, then release · Back to cancel" :
                   "Release OK and wait for the G20S pairing prompt…") :
+              view.retry ? "No pairing approval. OK to retry · Back to cancel" :
               view.qr && view.checking && view.selected === 0 ? (view.notice ||
                   "Scan to check HTTPS · Stop at warnings · OK to start pairing · F12 to pair") :
               view.qr && view.checking ? "Connection check only · Back to close" :
