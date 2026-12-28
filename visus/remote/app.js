@@ -269,10 +269,9 @@ async function sendActions() {
       checkMedia = true;
       continue;
     }
-    // A malformed text result must not clear the draft or throw in renderState,
-    // leaving a later Send waiting on a queue that is no longer draining.
-    const invalidText = action === 'input.text' && reply && (!reply.result ||
-      typeof reply.result !== 'object' || Array.isArray(reply.result) || reply.result.ok === false);
+    // Text replies acknowledge Core's input command, never player state
+    // or what the focused application actually displayed.
+    const invalidText = action === 'input.text' && reply && reply.result?.ok !== true;
     if (!reply || reply.launchError || invalidText) {
       if (invalidText) message('Text result unknown. Check the TV before sending again.', true);
       if (updatesPlayer) {
@@ -286,6 +285,11 @@ async function sendActions() {
       cancelGestures();
       discardPending();
       break;
+    }
+    if (action === 'input.text') {
+      message('Connected');
+      onSuccess?.();
+      continue;
     }
     if (action === 'volume.control') renderState({ volume: reply.result });
     else renderState(reply.result, updatesPlayer);

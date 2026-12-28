@@ -70,6 +70,7 @@ async function serve(request) {
     }
     if (body.action === 'remote.state') return Response.json({ ...player, deviceId: 'AF12-BC34-5678', volume: { percent: 63, muted: false } });
     if (body.action === 'volume.control') return Response.json({ percent: 68, muted: body.data.command === 'mute' });
+    if (body.action === 'input.text') return Response.json({ok:true});
     if (body.action === 'input.key' && body.data.key === 'Home') return Response.json({active:'', background:'spotify'});
     if (body.action === 'remote.media') {
       if (body.data.mediaView !== player.mediaView)
@@ -233,6 +234,41 @@ async function textSubmissions(wc, js, click, waitFor, expect, enter) {
   }
   wc.debugger.detach();
   console.log('Text submission, intervening edits, dropped input and fresh sends passed');
+}
+
+async function textAcknowledgements(js, click, waitFor, expect) {
+  // The earlier blur case invalidated the playback view.
+  await js('refresh()');
+  await waitFor('!!mediaView && !busy && !checking');
+  const unrelated = {active:'youtube', background:'', mediaView:'c'.repeat(32)};
+  for (const result of [{}, {ok:false}, {ok:1}, {ok:'true'}, unrelated, {...unrelated, ok:true}]) {
+    await waitFor('!busy && !checking');
+    // Change only the intercepted reply. A text response cannot replace the
+    // current player, even if a future acknowledgement carries extra fields.
+    await js(`{
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        window.fetch = request;
+        await request(...args);
+        return Response.json(${JSON.stringify(result)});
+      };
+      window.textPlayer = [mediaView, $('#active').textContent];
+      $('#text').value = 'Orbit';
+      $('#keyboard').requestSubmit();
+    }`);
+    await expect('input.text', {text:'Orbit'});
+    assert.deepEqual(calls, [], 'Unexpected repeat after text reply');
+    assert(await js("mediaView === textPlayer[0] && $('#active').textContent === textPlayer[1]"));
+    assert(await js("!$('#keyboard button').disabled"));
+    if (result.ok !== true) {
+      assert(await js("$('#text').value === 'Orbit' && $('#status').textContent.includes('Text result unknown')"));
+      await click('#keyboard button');
+      await expect('input.text', {text:'Orbit'});
+      assert.deepEqual(calls, []);
+    }
+    assert(await js("!$('#text').value"));
+  }
+  await js('delete window.textPlayer');
 }
 
 async function run() {
@@ -507,6 +543,7 @@ async function run() {
   win.setContentSize(320, 740);
   await waitFor('innerWidth === 320');
   await textSubmissions(wc, js, click, waitFor, expect, enter);
+  await textAcknowledgements(js, click, waitFor, expect);
   win.setContentSize(360, 740);
   await waitFor('innerWidth === 360');
   await click('[data-key=BackSpace]');
