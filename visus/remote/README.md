@@ -17,6 +17,17 @@ the browser is normal and does not by itself cancel your selection.
 
 Tap **Touch & type** to move the pointer, tap to click, or send text to a focused TV field. The text field is visible; do not use it for secrets. Apps determine which input and playback controls they support. Only the public UI shell is cached. A network connection is required; the remote never replays requests after reconnecting.
 
+## Choosing YouTube from the phone
+
+- **Apps → YouTube** on the phone requests official YouTube directly.
+- To use the TV’s [YouTube setting](../APPS.md#apps--youtube) for this
+  session, tap **Remote** and use the D-pad and **OK** to select
+  **Apps → YouTube** on the TV.
+
+If the TV shows **FlowTube unavailable**, **Back** is selected. Tap **OK**
+to return to Apps, or highlight **Official YouTube** and tap **OK** to
+request it just this once. Neither choice changes the default.
+
 ## Playback controls after an update
 
 If asked to reload, reconnect to the TV, close old remote tabs and reopen
