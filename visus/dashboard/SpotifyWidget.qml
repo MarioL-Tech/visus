@@ -4,6 +4,7 @@ import Quickshell.Services.Mpris
 Rectangle {
     id: widget
     required property var player
+    required property var closeTarget
     required property real progress
     required property int selected
     signal choose(int index)
@@ -16,7 +17,22 @@ Rectangle {
         radius: 16
         color: chosen ? Appearance.accent : "transparent"
         height: 96; y: 11
-        MouseArea { anchors.fill: parent; onClicked: widget.choose(parent.index) }
+        MouseArea {
+            anchors.fill: parent
+            // Close stays available even without metadata. A changed PID,
+            // player object or focus retires this press, even if restored.
+            readonly property var target: parent.index === 2 ? widget.closeTarget : null
+            property var held: null
+            onTargetChanged: held = null
+            onPressed: held = target
+            onCanceled: held = null
+            onClicked: {
+                const original = held
+                held = null
+                if (parent.index !== 2 || (original && original === target))
+                    widget.choose(parent.index)
+            }
+        }
     }
     Button {
         id: open

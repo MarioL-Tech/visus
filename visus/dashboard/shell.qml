@@ -1185,6 +1185,10 @@ ShellRoot {
             SpotifyWidget {
                 x: 1228; y: 170
                 visible: root.home && root.spotifyPid !== 0
+                closeTarget: visible && root.online && content.activeFocus && Window.active &&
+                    !root.activeApp && !root.nowPlaying && !root.photo && !root.pendingPower &&
+                    !wireless.item && !overlays.interactive && !root.saving && !wakeGuard.running
+                    ? {pid: root.spotifyPid, player: root.music} : null
                 selected: root.row === 4 ? root.selected : -1
                 player: root.music
                 progress: root.trackDuration > 0 ? root.elapsed / root.trackDuration : -1
