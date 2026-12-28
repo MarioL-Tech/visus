@@ -350,9 +350,9 @@ for (const button of document.querySelectorAll('[data-media]')) {
     spaceButton = null;
   };
 }
-// OK and Touch & type's Enter each send a separate Return to the TV.
+// OK and Touch & type's Enter send Return; the touchpad sends a click.
 // Block only the browser's repeated activation, not fresh or assistive clicks.
-for (const button of document.querySelectorAll('button[data-key=Return]')) {
+for (const button of document.querySelectorAll('button[data-key=Return], #pad')) {
   button.onkeydown = event => {
     if (event.key === 'Enter' && event.repeat) event.preventDefault();
   };

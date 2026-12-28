@@ -763,6 +763,45 @@ async function run() {
   await expect('input.pointer', { dx: 30, dy: 0 });
   mouse('mouseDown'); mouse('mouseUp');
   await expect('input.pointer', { click: true });
+  assert.deepEqual(calls, []);
+  await waitFor('document.hasFocus() && document.activeElement === pad');
+
+  // The pad has its own detail-zero click path, separate from Return.
+  await js(`{
+    window.padRepeats = 0;
+    pad.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.repeat && e.isTrusted) padRepeats++;
+    });
+    const request = window.fetch;
+    window.fetch = async (...args) => {
+      if (JSON.parse(args[1].body).action !== 'input.pointer') return request(...args);
+      window.fetch = request;
+      const response = await request(...args);
+      await new Promise(resolve => { window.finishTap = resolve; });
+      return response;
+    };
+    true;
+  }`);
+  wc.debugger.attach();
+  await enter('keyDown');
+  await waitFor('!!window.finishTap');
+  await enter('keyDown', true);
+  await waitFor('padRepeats === 1');
+  assert(await js('busy && !pending.length'), 'Held Enter queued a touchpad click');
+  await js('finishTap(); delete window.finishTap');
+  await expect('input.pointer', {click:true});
+  await enter('keyDown', true);
+  await enter('keyUp');
+  await waitFor('padRepeats === 2 && !busy');
+  assert.deepEqual(calls, [], 'Held Enter repeated a touchpad click');
+  await enter('keyDown');
+  await enter('keyUp');
+  await expect('input.pointer', {click:true});
+  wc.debugger.detach();
+  await click('#pad');
+  await expect('input.pointer', {click:true});
+  assert.deepEqual(calls, []);
+
   await js("window.padUps = 0; pad.addEventListener('pointerup', () => padUps++)");
   for (const interruption of ['offline', 'blur']) {
     const before = await js('padUps');
