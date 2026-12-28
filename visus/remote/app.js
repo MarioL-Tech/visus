@@ -136,6 +136,10 @@ async function pair(code) {
   }
 }
 
+function isActionResult(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function renderState(state, updatesPlayer = false) {
   if (updatesPlayer || 'active' in state) setMediaView(state);
   if (state.deviceId) {
@@ -175,9 +179,9 @@ async function refresh(notice = '') {
     if (!mediaView && !busy && navigator.onLine) refresh();
     return;
   }
-  if (!reply) {
+  if (!reply || !isActionResult(reply.result)) {
     renderState({ active: null, volume: null });
-    message('TV unreachable · retrying', true);
+    message(reply ? 'TV status unavailable · retrying' : 'TV unreachable · retrying', true);
     return;
   }
   renderState(reply.result, true);
@@ -280,8 +284,15 @@ async function sendActions() {
     // Text replies acknowledge Core's input command, never player state
     // or what the focused application actually displayed.
     const invalidText = action === 'input.text' && reply && reply.result?.ok !== true;
-    if (!reply || reply.launchError || invalidText) {
+    // A JSON value can parse successfully but still be unusable. Stop the
+    // queue before rendering: we don't know whether the command took effect.
+    const invalidResult = reply && !reply.launchError && !isActionResult(reply.result);
+    if (!reply || reply.launchError || invalidText || invalidResult) {
       if (invalidText) message('Text result unknown. Check the TV before sending again.', true);
+      else if (invalidResult) {
+        notice = 'Result unknown. Check the TV before trying again.';
+        message(notice, true);
+      }
       if (updatesPlayer) {
         setMediaView(null);
         checkMedia = true;

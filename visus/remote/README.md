@@ -54,6 +54,11 @@ These are browser checks, not a guaranteed deadline. Some elapsed clocks
 pause during sleep, and the wall clock can change. The check cannot
 recall a request already sent or limit how long it takes to reach the TV.
 
+**Result unknown** means the TV may have acted but the remote could not
+use its reply. The remote drops waiting input without resending the
+command. Check the TV and the focused field before sending a kept draft
+or tapping another control. A status refresh is not a receipt.
+
 ## Playback controls after an update
 
 If asked to reload, reconnect to the TV, close old remote tabs and reopen

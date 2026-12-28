@@ -236,6 +236,69 @@ async function textSubmissions(wc, js, click, waitFor, expect, enter) {
   console.log('Text submission, intervening edits, dropped input and fresh sends passed');
 }
 
+async function actionResults(js, click, waitFor, expect) {
+  const malformed = [null, [], false, 1, 'unexpected'];
+  const button = '#keyboard button';
+  for (const [result, valid] of [[{ok:true}, true], [{}, true], ...malformed.map(value => [value, false])]) {
+    await waitFor('!checking && !busy');
+    // Keep the real intercepted Right request. Delay only its reply until
+    // the text submission is queued, then check exactly what left the page.
+    await js(`{
+      $('#text').value = 'Orbit';
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        window.fetch = original;
+        await original(...args);
+        await new Promise(resolve => { window.finishRight = resolve; });
+        return Response.json(${JSON.stringify(result)});
+      };
+      action('input.key', {key:'Right'});
+    }`);
+    await waitFor('!!window.finishRight');
+    await click(button);
+    assert(await js("pending.length === 1 && pending[0].action === 'input.text' && " +
+      "$('#keyboard button').disabled && $('#keyboard button').textContent === 'Sending'"));
+    await js('finishRight(); delete window.finishRight');
+    await expect('input.key', {key:'Right'});
+    if (valid) await expect('input.text', {text:'Orbit'});
+    assert.deepEqual(calls, []);
+    assert(await js("!pending.length && !$('#keyboard button').disabled && $('#keyboard button').textContent === 'Send'"));
+    assert.equal(await js("$('#text').value"), valid ? '' : 'Orbit');
+    if (!valid) assert(await js("$('#status').textContent.includes('Result unknown')"));
+    await click('[data-key=BackSpace]');
+    await expect('input.key', {key:'BackSpace'});
+    assert.deepEqual(calls, []);
+    if (!valid) {
+      await click(button);
+      await expect('input.text', {text:'Orbit'});
+      assert(await js("!$('#text').value"));
+      assert.deepEqual(calls, []);
+    }
+  }
+
+  // A bad background read retires the playback target. A later valid
+  // refresh may enable controls again, but must not replay a tap.
+  for (const result of malformed) {
+    await waitFor('!checking && !busy && !!mediaView');
+    assert(await js(`(async () => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        window.fetch = original;
+        await original(...args);
+        return Response.json(${JSON.stringify(result)});
+      };
+      await refresh();
+      $('[data-media=stop]').click();
+      return !checking && !mediaView && $('#status').textContent.includes('TV status unavailable') &&
+        [...document.querySelectorAll('[data-media]')].every(b => b.disabled);
+    })()`));
+    await js('refresh()');
+    await waitFor('!checking && !!mediaView');
+    assert.deepEqual(calls, []);
+  }
+  console.log('Queued text and playback recovery after malformed action replies passed');
+}
+
 async function textLimit(wc, js, click, waitFor, expect, enter) {
   const button = '#keyboard button';
   const insert = text => wc.debugger.sendCommand('Input.insertText', {text});
@@ -630,6 +693,7 @@ async function run() {
   await waitFor('innerWidth === 320');
   await textSubmissions(wc, js, click, waitFor, expect, enter);
   await textAcknowledgements(js, click, waitFor, expect);
+  await actionResults(js, click, waitFor, expect);
   await textLimit(wc, js, click, waitFor, expect, enter);
   win.setContentSize(360, 740);
   await waitFor('innerWidth === 360');
