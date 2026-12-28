@@ -400,25 +400,45 @@ async function actionResults(js, click, waitFor, expect) {
     }
   }
 
-  // A bad background read retires the playback target. A later valid
-  // refresh may enable controls again, but must not replay a tap.
-  for (const result of malformed) {
-    await waitFor('!checking && !busy && !!mediaView');
-    assert(await js(`(async () => {
+  // A periodic read can start between a Node-side idle check and the next
+  // renderer task. Wait only before issuing, then arm and refresh together.
+  for (const [index, result] of malformed.entries()) {
+    const outcome = await js(`(async () => {
+      for (let n = 0; checking || busy || !mediaView; n++) {
+        if (n === 100) return 'timed out waiting for an idle player view';
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
       const original = window.fetch;
-      window.fetch = async (...args) => {
+      let intercepted = 0;
+      try {
+        window.fetch = async (url, options) => {
+          if (url !== '/api/v1/action' || options.method !== 'POST' ||
+              options.body !== JSON.stringify({action:'remote.state', data:{}}))
+            throw Error('Expected only a state read');
+          if (++intercepted !== 1) throw Error('Duplicate state read');
+          const response = await original(url, options);
+          if (!response.ok) return response;
+          return Response.json(${JSON.stringify(result)});
+        };
+        await refresh();
+      } finally {
         window.fetch = original;
-        await original(...args);
-        return Response.json(${JSON.stringify(result)});
-      };
-      await refresh();
+      }
+      if (intercepted !== 1) return 'expected one intercepted state read';
+      const controls = [...document.querySelectorAll('[data-media]')];
+      const retired = () => !checking && !busy && !mediaView && controls.length === 6 &&
+        controls.every(b => b.disabled) && $('#status').textContent.includes('TV status unavailable');
+      if (!retired()) return 'playback not disabled before Stop';
+      const before = revision;
       $('[data-media=stop]').click();
-      return !checking && !mediaView && $('#status').textContent.includes('TV status unavailable') &&
-        [...document.querySelectorAll('[data-media]')].every(b => b.disabled);
-    })()`));
-    await js('refresh()');
-    await waitFor('!checking && !!mediaView');
-    assert.deepEqual(calls, []);
+      if (!retired() || revision !== before || pending.length) return 'disabled Stop accepted input';
+      await refresh();
+      if (checking || busy || !mediaView || controls.some(b => b.disabled))
+        return 'valid refresh did not restore playback controls';
+      return 'ok';
+    })()`);
+    assert.equal(outcome, 'ok', 'Malformed state case ' + index + ': ' + outcome);
+    assert.equal(calls.length, 0, 'Unexpected command in malformed state case ' + index);
   }
   console.log('Queued text and playback recovery after malformed action replies passed');
 }
