@@ -503,7 +503,10 @@ ShellRoot {
             ? {pid: data.pid, command: music.isPlaying ? "pause" : "play"} : data
         const call = request.createObject(root, { command: ["visusctl", name, JSON.stringify(payload)] })
         if (switching) launchRequest = call
-        if (name === "assistant.ask") filmRequest = {id: data.id, client: call}
+        if (name === "assistant.ask") {
+            filmRequest = {id: data.id, client: call}
+            call.askStartup.start()
+        }
         if (name === "spotify.control") call.widgetCommand = data.command
         if (media) {
             pendingMedia = call
@@ -515,6 +518,18 @@ ShellRoot {
         id: request
         Process {
             id: invocation
+            property bool askStarted: false
+            property bool askUnconfirmed: false
+            property Timer askStartup: Timer {
+                interval: 5000
+                onTriggered: {
+                    // Guidance only. Keep the reservation and the original Back target.
+                    const ask = root.filmRequest
+                    if (ask?.client === invocation && root.filmOffer && ask.id === root.filmOffer &&
+                        !invocation.askStarted && !invocation.running)
+                        invocation.askUnconfirmed = true
+                }
+            }
             property string widgetCommand: ""
             property bool mediaStarted: false
             property bool mediaRetired: false
@@ -539,6 +554,12 @@ ShellRoot {
                 if (!root.pendingPower) root.message = warning
             }
             onStarted: {
+                if (root.filmRequest?.client === invocation) {
+                    askStarted = true
+                    askUnconfirmed = false
+                    askStartup.stop()
+                    return
+                }
                 if (root.pendingMedia !== invocation || mediaRetired) return
                 mediaStarted = true
                 mediaStartup.stop()
@@ -929,7 +950,8 @@ ShellRoot {
             wireless.setSource("AskAI.qml", {
                 offer: Qt.binding(() => root.filmOffer),
                 waiting: Qt.binding(() => !!root.filmRequest),
-                sending: Qt.binding(() => !!root.filmRequest?.client)
+                sending: Qt.binding(() => !!root.filmRequest?.client),
+                unconfirmed: Qt.binding(() => !!root.filmRequest?.client?.askUnconfirmed)
             })
             break
         case "photo": case "video": case "screen":

@@ -46,8 +46,11 @@ at zero. Keep it aligned with the titles in `dashboard/AskAI.qml`.
 
 Only while the [one-use broker](OVERLAYS.md#actuarius-companion-trial)
 is connected, **Down → Ask Actuarius → OK** requests the selected mood.
-OK on the mood itself still opens offline films. While **Sending request**
-is shown, use **Back** to withdraw this request, or click the sending button.
+OK on the mood itself still opens offline films. If the local request client
+has not started and is not running after five seconds, **Sending request**
+changes to **Request unconfirmed**. OK does not send again. In either state,
+use **Back** or click the button to request withdrawal. Returning to the
+mood does not prove cancellation.
 Stop is a media control and can still close background music if it reaches
 Core before the selection. **Waiting for private review** means Core
 acknowledged the request, not that anyone approved it.
@@ -64,7 +67,8 @@ Moving to another mood or opening a shelf clears the hint.
 Run `python3 -I -B tests/visus_display.py tests/visus-picks.py` with the private Wayland test
 dependencies and grim. It checks both motion settings, four moods,
 focus restoration and cancellation with a disposable Core stub.
-Add `--ask-ack` for delayed client replies and withdrawal, or `--ask-pointer`
+Add `--ask-startup` for a missing client and stale offers,
+`--ask-ack` for delayed client replies and withdrawal, or `--ask-pointer`
 for gestures across changing offers. Use `--return-hint --picks-clock "$clock"`
 with the packaged Picks clock for footer, interruption and replacement checks.
 

@@ -1,11 +1,16 @@
 """Exercise offline Ask AI and a one-shot broker stub with no model or library."""
 import asyncio
+import json
 import os
+from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from visus_wayland import DASHBOARD, picks_layers, run, virtual_pointer, wait_for_dock
+from visus_wayland import DASHBOARD, picks_layers, require_private, run, virtual_pointer, wait_for_dock
 
 
 async def picks(tv):
@@ -241,7 +246,52 @@ fi
 """
 
 
-async def ask_ack(tv):
+def ask_fixture(root):
+    """Observe the actual button in a disposable dashboard with no media services."""
+    for line in (DASHBOARD.parent / "session.nix").read_text().splitlines():
+        if line.strip().startswith("./dashboard/"):
+            name = line.strip().removeprefix("./dashboard/")
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(DASHBOARD / name, root / name)
+    for name in ("SpotifyWidget.qml", "NowPlaying.qml", "shell.qml"):
+        path = root / name
+        source = path.read_text().replace("import Quickshell.Services.Mpris", "")
+        source = source.replace("MprisPlaybackState.Paused", "2").replace("MprisPlaybackState.Stopped", "0")
+        source = source.replace("Mpris.players.values", "[]")
+        assert "Mpris" not in source
+        path.write_text(source)
+    panel = root / "AskAI.qml"
+    source = panel.read_text().replace("id: view\n", """id: view
+    readonly property string caption: label.visible && !label.truncated ? label.text : ""
+""")
+    panel.write_text(source)
+    shell = root / "shell.qml"
+    source = shell.read_text().replace("import Quickshell.Services.Pipewire", "")
+    source = source.replace("Pipewire.nodes.values", "[]").replace("Pipewire.defaultAudioSink", "null")
+    source = source.replace("Pipewire.preferredDefaultAudioSink = entry.node", 'throw Error("unexpected output")')
+    source = source.replace("LC_ALL=C exec wpctl get-volume @DEFAULT_AUDIO_SINK@", "echo unavailable")
+    assert "Pipewire" not in source and "wpctl" not in source
+    source = source.replace("call.askStartup.start()", """call.askStartup.start()
+            console.log("Ask reserved")""")
+    source = source.replace("const ask = root.filmRequest", """const ask = root.filmRequest
+                    if (ask?.client !== invocation) console.log("Stale Ask timer")""")
+    source = source.replace("askStarted = true", """askStarted = true
+                    console.log("Ask started")""")
+    source = source.replace("function eventReceived(e) {", """function eventReceived(e) {
+        if (e.event === "inspect") {
+            const panel = wireless.item, client = filmRequest?.client
+            console.log("Ask view", JSON.stringify({
+                live: online && panel.inControl && !panel.browsing && panel.mood === 1,
+                offered: !!filmOffer, waiting: panel.waiting, sending: panel.sending,
+                current: !!filmOffer && filmRequest?.id === filmOffer,
+                started: !!client?.askStarted, running: !!client?.running, caption: panel.caption
+            }))
+            return
+        }""")
+    shell.write_text(source)
+
+
+async def ask_ack(tv, *, startup=False):
     """The button must describe this invocation, not the last matching ID."""
     root = tv.calls.parent
     tv.start("wtype", "-s", "60000")
@@ -249,7 +299,6 @@ async def ask_ack(tv):
     await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0)
     await wait_for_dock(tv)
     await tv.keys("Down", "Down", "Right", "Right", "Return", "Right")
-    writer, move, click = await virtual_pointer(root, tv.env)
 
     def label():
         # Compare actual dark text on the mint button at the two stages.
@@ -276,6 +325,97 @@ async def ask_ack(tv):
         await tv.wait_for((root / f"done-{n}").exists)
         await asyncio.sleep(.35)
 
+    if startup:
+        client, missing = root / "visusctl", root / "absent"
+        sending = "Sending request  ·  Back to withdraw"
+        unknown = "Request unconfirmed  ·  Back to withdraw"
+        review = "Waiting for private review  ·  Back or Stop to cancel"
+
+        async def view(caption, reserved, starts, running=False):
+            count = (root / "log").read_text(errors="replace").count("Ask view ")
+            await tv.event("inspect")
+            trace = (root / "log").read_text(errors="replace")
+            assert trace.count("Ask view ") == count + 1
+            assert not any(word in trace for word in ("Invalid Core event", "TypeError", "ReferenceError", "Binding loop"))
+            state = json.loads(trace.rsplit("Ask view ", 1)[1].splitlines()[0])
+            assert state == dict(live=True, offered=bool(caption), waiting=bool(caption),
+                                 sending=caption in (sending, unknown), current=bool(caption),
+                                 started=running, running=running, caption=caption), state
+            assert trace.count("Ask reserved") == reserved and trace.count("Ask started") == starts
+            assert not tv.calls.read_text()
+            if caption:
+                assert len(label()) > 300
+
+        async def absent(name):
+            await tv.event("films", filmOffer=name)
+            client.rename(missing)
+            assert shutil.which("visusctl", path=tv.env["PATH"]) is None
+            await tv.keys("Down", "Return")
+
+        def restore():
+            missing.rename(client)
+            assert shutil.which("visusctl", path=tv.env["PATH"]) == str(client)
+
+        await absent("first")
+        await view(sending, 1, 0)
+        early = label()
+        await asyncio.sleep(2)
+        await view(sending, 1, 0)
+        await asyncio.sleep(3.2)
+        await view(unknown, 1, 0)
+        warning = label()
+        assert warning != early
+        restore()
+        await tv.keys("Return")
+        await view(unknown, 1, 0)
+        assert label() == warning
+        await tv.keys("Escape")
+        await tv.expect("assistant.withdraw", {"id": "first"})
+        await view("", 1, 0)
+
+        delayed = await begin(1, "delayed")
+        await view(sending, 2, 1, True)
+        await asyncio.sleep(5.3)
+        await tv.keys("Return")
+        await view(sending, 2, 1, True)
+        assert label() == early
+        await finish(1, delayed)
+        await view(review, 2, 1)
+        assert label() not in (early, warning)
+        await tv.keys("Escape")
+        await tv.expect("assistant.withdraw", {"id": "delayed"})
+
+        # A failed exec's timer can outlive its offer. Leave two such clients
+        # behind, one across a changed ID and one across a watch restart.
+        await absent("changed")
+        await view(sending, 3, 1)
+        restore()
+        await absent("again")
+        await view(sending, 4, 1)
+        restore()
+        await tv.reconnect()
+        await tv.expect("assistant.withdraw", {"id": "again"})
+        await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0, filmOffer="again")
+        other = await begin(2, "again")
+        await asyncio.sleep(5.2)
+        await view(sending, 5, 2, True)
+        assert (root / "log").read_text(errors="replace").count("Stale Ask timer") == 2
+
+        # A late successful exit for a disconnected client is not an
+        # acknowledgement for the new invocation, even with the same ID.
+        await tv.reconnect()
+        await tv.expect("assistant.withdraw", {"id": "again"})
+        await tv.event("snapshot", preferences=prefs, active="", spotifyPid=0, filmOffer="again")
+        last = await begin(3, "again")
+        await finish(2, other)
+        await view(sending, 6, 3, True)
+        await finish(3, last, 7)
+        await tv.expect("assistant.withdraw", {"id": "again"})
+        await view("", 6, 3)
+        print("Ask: missing start, Return, Back, delayed success, stale timers and failure passed")
+        return
+
+    writer, move, click = await virtual_pointer(root, tv.env)
     first = await begin(1, "control")
     sending = label()
     await tv.keys("Return")
@@ -501,7 +641,14 @@ async def external(tv):
         print("External Picks passed", size, count)
 
 
-if sys.argv[1:] == ["--ask-ack"]:
+if sys.argv[1:] == ["--ask-startup"]:
+    require_private()
+    with TemporaryDirectory() as directory:
+        dashboard = Path(directory)
+        ask_fixture(dashboard)
+        with patch("visus_wayland.DASHBOARD", dashboard):
+            run(lambda tv: ask_ack(tv, startup=True), replies=DELAY_ASK)
+elif sys.argv[1:] == ["--ask-ack"]:
     run(ask_ack, replies=DELAY_ASK)
 elif sys.argv[1:] == ["--ask-pointer"]:
     run(ask_pointer)

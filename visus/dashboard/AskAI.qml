@@ -9,6 +9,7 @@ FocusScope {
     property string offer: ""
     property bool waiting: false
     property bool sending: false
+    property bool unconfirmed: false
     property bool asking: false
     readonly property bool inControl: visible && activeFocus && Window.active
     Timer { id: returnHint; interval: 4000 }
@@ -298,7 +299,8 @@ FocusScope {
                 x: 82; anchors.verticalCenter: parent.verticalCenter
                 color: view.asking ? "#101525" : "white"
                 font.pixelSize: Appearance.px(27); font.weight: Font.DemiBold
-                text: view.sending ? "Sending request  ·  Back to withdraw"
+                text: view.unconfirmed ? "Request unconfirmed  ·  Back to withdraw"
+                    : view.sending ? "Sending request  ·  Back to withdraw"
                     : view.waiting ? "Waiting for private review  ·  Back or Stop to cancel" : "Ask Actuarius"
             }
             MouseArea {
