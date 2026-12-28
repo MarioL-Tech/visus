@@ -1,9 +1,11 @@
 """Home Open and Play/Pause press ownership. Private pointer, fictional players only."""
 import asyncio
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -277,10 +279,209 @@ async def check(tv, *, opening=False):
         await writer.wait_closed()
 
 
+STUB = """
+echo "$1 $2" >> calls
+if [ -e reject ]; then exit 7; fi
+if [ -p gate ]; then read -r line < gate; fi
+exit 0
+"""
+
+
+def instrument(path, replay):
+    source = path.read_text()
+
+    def after(anchor, extra):
+        nonlocal source
+        assert source.count(anchor) == 1, anchor
+        source = source.replace(anchor, anchor + "\n" + extra)
+
+    after("function musicAction(index) {", '        if (index === 2) console.log("Close selected")')
+    after("if (media) pendingMedia = call", '        if (call.widgetCommand) console.log("Widget reserved")')
+    after("widgetStarted = true", '                console.log("Widget started")')
+    after("if (widgetRetired) return", '                if (widgetCommand) console.log("Widget exited", code, status)')
+    after("function eventReceived(e) {", """
+        if (e.event === "inspect") {
+            console.log("Client view", JSON.stringify({
+                live: online && content.activeFocus && music === first && spotifyPid === 111,
+                pending: !!pendingMedia, started: !!pendingMedia?.widgetStarted,
+                running: !!pendingMedia?.running, detail: nowPlaying,
+                failed: message === widgetFailure, ordinary: message === "Action unavailable"
+            }))
+            return
+        }""")
+    if replay:
+        # Only the second session keeps retired objects alive and replays signals.
+        after("id: root\n", "    property var oldWidget: null")
+        assert source.count("client.destroy()") == 1
+        source = source.replace("client.destroy()", "oldWidget = client")
+        after("if (call.widgetCommand) call.widgetStartup.start()", """
+        if (oldWidget && call.widgetCommand) {
+            const old = oldWidget, before = message
+            old.widgetStartup.triggered()
+            old.started()
+            old.exited(0, 0)
+            old.exited(7, 0)
+            if (old.widgetStarted || !old.widgetRetired || pendingMedia !== call ||
+                    message !== before || !call.widgetStartup.running || call.widgetStarted)
+                throw Error("retired signal changed replacement")
+            console.log("Retired widget ignored")
+            oldWidget = null
+        }""")
+    path.write_text(source)
+
+
+async def startup(tv, replay):
+    root = tv.calls.parent
+    tv.start("wtype", "-s", "90000")
+    writer, move, click = await virtual_pointer(root, tv.env)
+    client, missing = root / "visusctl", root / "absent"
+    gate = root / "gate"
+
+    def installed(value):
+        if value:
+            missing.rename(client)
+        else:
+            client.rename(missing)
+        assert shutil.which("visusctl", path=tv.env["PATH"]) == (str(client) if value else None)
+
+    def log():
+        return (root / "log").read_text(errors="replace")
+
+    def pixels(y):
+        return subprocess.check_output(["grim", "-t", "ppm", "-g", f"90,{y} 1510x60", "-"], env=tv.env)
+
+    async def press(x=1798, y=253):
+        move(x, y)
+        await writer.drain()
+        await asyncio.sleep(.2)
+        click(states=(1,))
+        await writer.drain()
+        await asyncio.sleep(.18)
+        click(states=(0,))
+        await writer.drain()
+        await asyncio.sleep(.35)
+
+    async def view(pending=False, started=False):
+        count = log().count("Client view ")
+        await tv.event("inspect")
+        trace = log()
+        assert trace.count("Client view ") == count + 1
+        state = json.loads(trace.rsplit("Client view ", 1)[1].splitlines()[0])
+        assert state["live"] and state["pending"] == pending and state["started"] == started, state
+        assert state["running"] == started, state
+        assert (root / "watches").read_text().splitlines() == ["ready"]
+        assert not any(word in trace for word in ("TypeError", "ReferenceError", "Binding loop",
+                                                  "Invalid Core event", "retired signal changed"))
+        return state
+
+    def counts(selected, reserved, starts, exits, commands):
+        trace = log()
+        actual = tuple(trace.count(label) for label in
+                       ("Close selected", "Widget reserved", "Widget started", "Widget exited"))
+        assert actual == (selected, reserved, starts, exits), actual
+        lines = tv.calls.read_text().splitlines()
+        assert len(lines) == len(commands)
+        for line, command in zip(lines, commands):
+            name, payload = line.split(" ", 1)
+            assert name == "spotify.control" and json.loads(payload) == {"pid": 111, "command": command}
+
+    try:
+        prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0, textSize=100)
+        await tv.event("snapshot", active="", spotifyPid=111, preferences=prefs)
+        await tv.event("navigate", page="home")
+        await view()
+        blank = pixels(485)
+        installed(False)
+        await press()
+        await view(pending=True)
+        counts(1, 1, 0, 0, [])
+        if replay:
+            await tv.event("navigate", page="apps")
+            await tv.event("navigate", page="home")
+            await view()
+            await press()
+            await view(pending=True)
+            assert log().count("Retired widget ignored") == 1
+            counts(2, 2, 0, 0, [])
+        await asyncio.sleep(5.2)
+        assert (await view())["failed"] and pixels(485) != blank
+        installed(True)
+        assert (await view())["failed"]
+        counts(2 if replay else 1, 2 if replay else 1, 0, 0, [])
+        if replay:
+            await press()
+            assert not (await view())["failed"]
+            counts(3, 3, 1, 1, ["stop"])
+            assert log().count("Retired widget ignored") == 2
+            print("Withdrawal and timeout: stale timer, start and exits ignored; one fresh Close")
+            return
+
+        (root / "reject").touch()
+        await press()
+        assert (await view())["ordinary"] and "Widget exited 7 0" in log()
+        counts(2, 2, 1, 1, ["stop"])
+        (root / "reject").unlink()
+
+        # A real child has started. Its reply is not subject to the startup limit.
+        os.mkfifo(gate)
+        with gate.open("r+b", buffering=0) as release:
+            await press()
+            await view(pending=True, started=True)
+            await asyncio.sleep(5.3)
+            await press()
+            assert not (await view(pending=True, started=True))["failed"]
+            counts(4, 3, 2, 1, ["stop", "stop"])
+            release.write(b"finish\n")
+            await tv.wait_for(lambda: "Widget exited 0 0" in log())
+        gate.unlink()
+        await view()
+        counts(4, 3, 2, 2, ["stop", "stop"])
+
+        # Withdraw a failed start and replace it before its old deadline.
+        installed(False)
+        await press()
+        await view(pending=True)
+        await tv.event("navigate", page="apps")
+        await tv.event("navigate", page="home")
+        installed(True)
+        await view()
+        await press()
+        await view()
+        counts(6, 5, 3, 3, ["stop"] * 3)
+
+        # The same client path serves Now Playing behind an opaque overlay.
+        await press(1300, 245)
+        assert (await view())["detail"]
+        blank = pixels(932)
+        installed(False)
+        await press(981, 843)
+        await view(pending=True)
+        await asyncio.sleep(5.2)
+        assert (await view())["failed"] and pixels(932) != blank
+        counts(6, 6, 3, 3, ["stop"] * 3)
+        installed(True)
+        await press(981, 843)
+        assert not (await view())["failed"]
+        counts(6, 7, 4, 4, ["stop"] * 3 + ["pause"])
+        print("Natural cleanup: missing Close, exit 7, delayed child, withdrawal and missing Pause passed")
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
 require_private()
 with TemporaryDirectory() as directory:
     dashboard = Path(directory)
     prepare(dashboard)
     with patch("visus_wayland.DASHBOARD", dashboard):
-        run(lambda tv: check(tv, opening=True))
-        run(check)
+        if sys.argv[1:] == ["--startup"]:
+            for replay in (False, True):
+                shell = dashboard / "shell.qml"
+                if replay:
+                    prepare(dashboard)
+                instrument(shell, replay)
+                run(lambda tv: startup(tv, replay), STUB)
+        else:
+            assert not sys.argv[1:]
+            run(lambda tv: check(tv, opening=True))
+            run(check)

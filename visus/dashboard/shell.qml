@@ -253,6 +253,7 @@ ShellRoot {
     ]
     readonly property bool browsing: page === "Videos" || page === "Music"
     property var pendingMedia: null
+    readonly property string widgetFailure: "Spotify control unavailable · Check playback before trying again"
     property var launchRequest: null
     readonly property string missingApp: "App not installed. Check Settings → Applications."
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
@@ -464,8 +465,17 @@ ShellRoot {
 
     function withdrawMedia() {
         if (!pendingMedia) return
-        // Stop an undispatched client. Core owns playback once submitted.
+        // Stopping a local client cannot recall a command submitted to Core.
         const client = pendingMedia
+        if (client.widgetCommand && !client.widgetStarted) {
+            // Failed exec can leave no exit signal to clean up this invocation.
+            client.widgetRetired = true
+            client.widgetStartup.stop()
+            client.running = false
+            client.destroy()
+            if (pendingMedia === client) pendingMedia = null
+            return
+        }
         pendingMedia = null
         client.running = false
     }
@@ -496,6 +506,7 @@ ShellRoot {
         if (name === "assistant.ask") filmRequest = {id: data.id, client: call}
         if (name === "spotify.control") call.widgetCommand = data.command
         if (media) pendingMedia = call
+        if (call.widgetCommand) call.widgetStartup.start()
         call.running = true
     }
     Component {
@@ -503,7 +514,25 @@ ShellRoot {
         Process {
             id: invocation
             property string widgetCommand: ""
+            property bool widgetStarted: false
+            property bool widgetRetired: false
+            property Timer widgetStartup: Timer {
+                interval: 5000
+                onTriggered: {
+                    // This is not a reply deadline. An uncertain launch stays reserved.
+                    if (root.pendingMedia !== invocation || !invocation.widgetCommand ||
+                        invocation.widgetRetired || invocation.widgetStarted || invocation.running) return
+                    root.withdrawMedia()
+                    if (!root.pendingPower) root.message = root.widgetFailure
+                }
+            }
+            onStarted: {
+                if (!widgetCommand || widgetRetired) return
+                widgetStarted = true
+                widgetStartup.stop()
+            }
             onExited: (code, status) => {
+                if (widgetRetired) return
                 if (command[1] === "app.launch" || command[1] === "app.home") {
                     if (root.launchRequest !== invocation) { destroy(); return }
                     root.launchRequest = null
@@ -1435,6 +1464,12 @@ ShellRoot {
                 anchors.fill: parent; z: 8
                 visible: root.nowPlaying
                 toggleTarget: visible ? content.toggleTarget : null
+                Label {
+                    x: 144; y: 932
+                    visible: root.message === root.widgetFailure
+                    text: root.widgetFailure
+                    color: "#c2eaff"
+                }
                 player: root.music
                 onActionsChanged: {
                     const command = root.pendingMedia?.widgetCommand
