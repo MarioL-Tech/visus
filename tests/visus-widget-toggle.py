@@ -1,4 +1,4 @@
-"""Home Open and Play/Pause press ownership. Private pointer, fictional players only."""
+"""Home Spotify gestures and media client startup. Fictional players and empty files only."""
 import asyncio
 import json
 import os
@@ -296,37 +296,49 @@ def instrument(path, replay):
         source = source.replace(anchor, anchor + "\n" + extra)
 
     after("function musicAction(index) {", '        if (index === 2) console.log("Close selected")')
-    after("if (media) pendingMedia = call", '        if (call.widgetCommand) console.log("Widget reserved")')
-    after("widgetStarted = true", '                console.log("Widget started")')
-    after("if (widgetRetired) return", '                if (widgetCommand) console.log("Widget exited", code, status)')
+    after("function send(name, data = {}) {", '        if (name === "media.play") console.log("File selected")')
+    after("            onStarted: {", '                if (command[1] === "media.play") console.log("File started")')
+    after("pendingMedia = call", '            if (call.widgetCommand) console.log("Widget reserved")')
+    after("mediaStarted = true", '                if (widgetCommand) console.log("Widget started")')
+    after("if (mediaRetired) return", """
+                if (widgetCommand) console.log("Widget exited", code, status)
+                if (command[1] === "media.play") console.log("File exited", code, status)""")
     after("function eventReceived(e) {", """
         if (e.event === "inspect") {
             console.log("Client view", JSON.stringify({
                 live: online && content.activeFocus && music === first && spotifyPid === 111,
-                pending: !!pendingMedia, started: !!pendingMedia?.widgetStarted,
+                pending: !!pendingMedia, started: !!pendingMedia?.mediaStarted,
                 running: !!pendingMedia?.running, detail: nowPlaying,
+                firstFile: !!pendingMedia && pendingMedia.command[1] === "media.play" &&
+                           JSON.parse(pendingMedia.command[2]).file === "A.mp4",
+                fileFailure: message === "Playback request unconfirmed · Check playback before pressing OK again",
                 failed: message === widgetFailure, ordinary: message === "Action unavailable"
             }))
             return
         }""")
     if replay:
         # Only the second session keeps retired objects alive and replays signals.
-        after("id: root\n", "    property var oldWidget: null")
+        after("id: root\n", "    property var oldMedia: null\n    property var injectedStart: null")
+        after("            onStarted: {", """
+                if (invocation === root.injectedStart && command[1] === "media.play")
+                    console.log("Injected file start")""")
         assert source.count("client.destroy()") == 1
-        source = source.replace("client.destroy()", "oldWidget = client")
-        after("if (call.widgetCommand) call.widgetStartup.start()", """
-        if (oldWidget && call.widgetCommand) {
-            const old = oldWidget, before = message
-            old.widgetStartup.triggered()
-            old.started()
-            old.exited(0, 0)
-            old.exited(7, 0)
-            if (old.widgetStarted || !old.widgetRetired || pendingMedia !== call ||
-                    message !== before || !call.widgetStartup.running || call.widgetStarted)
-                throw Error("retired signal changed replacement")
-            console.log("Retired widget ignored")
-            oldWidget = null
-        }""")
+        source = source.replace("client.destroy()", "oldMedia = client")
+        after("call.mediaStartup.start()", """
+            if (oldMedia) {
+                const old = oldMedia, before = message
+                old.mediaStartup.triggered()
+                injectedStart = old
+                old.started()
+                injectedStart = null
+                old.exited(0, 0)
+                old.exited(7, 0)
+                if (old.mediaStarted || !old.mediaRetired || pendingMedia !== call ||
+                        message !== before || !call.mediaStartup.running || call.mediaStarted)
+                    throw Error("retired signal changed replacement")
+                console.log("Retired media ignored")
+                oldMedia = null
+            }""")
     path.write_text(source)
 
 
@@ -401,7 +413,7 @@ async def startup(tv, replay):
             await view()
             await press()
             await view(pending=True)
-            assert log().count("Retired widget ignored") == 1
+            assert log().count("Retired media ignored") == 1
             counts(2, 2, 0, 0, [])
         await asyncio.sleep(5.2)
         assert (await view())["failed"] and pixels(485) != blank
@@ -412,7 +424,7 @@ async def startup(tv, replay):
             await press()
             assert not (await view())["failed"]
             counts(3, 3, 1, 1, ["stop"])
-            assert log().count("Retired widget ignored") == 2
+            assert log().count("Retired media ignored") == 2
             print("Withdrawal and timeout: stale timer, start and exits ignored; one fresh Close")
             return
 
@@ -469,18 +481,170 @@ async def startup(tv, replay):
         await writer.wait_closed()
 
 
+async def file_startup(tv, replay):
+    """Empty placeholder rows and the same inert visusctl. No Core or player."""
+    root = tv.calls.parent
+    tv.start("wtype", "-s", "90000")
+    folder = root / "Videos"
+    folder.mkdir()
+    for name in ("A.mp4", "B.mp4"):
+        (folder / name).touch()
+    client, away = root / "visusctl", root / "absent"
+
+    def installed(value):
+        if value:
+            away.rename(client)
+        else:
+            client.rename(away)
+        assert shutil.which("visusctl", path=tv.env["PATH"]) == (str(client) if value else None)
+
+    def log():
+        return (root / "log").read_text(errors="replace")
+
+    def pixels(box):
+        return subprocess.check_output(["grim", "-t", "ppm", "-g", box, "-"], env=tv.env)
+
+    async def selected(index):
+        box = f"120,{410 + 110 * index} 1650x5"
+        await tv.wait_for(lambda: pixels(box).count(bytes.fromhex("83f7d1")) > 3000)
+
+    async def view():
+        count = log().count("Client view ")
+        await tv.event("inspect")
+        trace = log()
+        assert trace.count("Client view ") == count + 1
+        assert (root / "watches").read_text().splitlines() == ["ready"]
+        assert not any(word in trace for word in ("TypeError", "ReferenceError", "Binding loop",
+                                                  "Invalid Core event", "retired signal changed"))
+        return json.loads(trace.rsplit("Client view ", 1)[1].splitlines()[0])
+
+    def counts(attempts, markers, exits=None, injected=0):
+        trace = log()
+        assert trace.count("File selected") == attempts
+        # The entry observer also sees old.started() before the retirement guard.
+        assert trace.count("Injected file start") == injected
+        assert trace.count("File started") == len(markers) + injected
+        assert trace.count("File exited") == (len(markers) if exits is None else exits)
+        lines = tv.calls.read_text().splitlines()
+        assert len(lines) == len(markers)
+        for line, letter in zip(lines, markers):
+            name, payload = line.split(" ", 1)
+            assert name == "media.play" and json.loads(payload) == {"folder": "Videos", "file": letter + ".mp4"}
+
+    prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0, textSize=100)
+    await tv.event("snapshot", active="", spotifyPid=0, preferences=prefs)
+    await tv.event("navigate", page="home")
+    await tv.event("navigate", page="Videos")
+    await selected(0)
+    if replay:
+        installed(False)
+        await tv.keys("Return")
+        assert (await view())["firstFile"]
+        await tv.keys("Escape")
+        assert not (await view())["pending"]
+        await tv.event("navigate", page="Videos")
+        await selected(0)
+        await tv.keys("Down", "Return")
+        b = await view()
+        assert b["pending"] and not b["firstFile"] and not b["running"]
+        await tv.event("active", active="jellyfin")
+        assert not (await view())["pending"]
+        await tv.event("active", active="")
+        await selected(1)
+        installed(True)
+        counts(2, "", injected=1)
+        await tv.keys("Return")
+        assert not (await view())["pending"]
+        counts(3, "B", injected=2)
+        assert log().count("Retired media ignored") == 2
+        print("Back and other app: stale timer, start and both exits ignored; one fresh B")
+        return
+
+    (root / "reject").touch()
+    await tv.keys("Return")
+    assert (await view())["ordinary"] and "File exited 7 0" in log()
+    (root / "reject").unlink()
+    await tv.keys("Down", "Return")
+    assert not (await view())["pending"]
+    counts(2, "AB")
+    await tv.keys("Up")
+    await selected(0)
+    notice = "94,969 1400x60"
+    blank = pixels(notice)
+    installed(False)
+    await tv.keys("Return")
+    missing = await view()
+    assert missing["firstFile"] and not missing["running"]
+    installed(True)
+    await tv.keys("Down")
+    await selected(1)
+    assert (await view())["firstFile"]  # selection did not transfer ownership
+    await asyncio.sleep(4.2)
+    warning = await view()
+    changed = pixels(notice) != blank
+    counts(3, "AB")
+    await tv.keys("Return")
+    fresh = await view()
+    assert log().count("File started") == 3, ("fresh B after failed A", warning, fresh)
+    assert warning["fileFailure"] and not warning["pending"] and changed
+    assert not fresh["pending"] and not fresh["fileFailure"]
+    counts(4, "ABB")
+
+    # An active mpv can precede the reply. Its disappearance does not settle
+    # the client either; a deliberate OK on the new row must still be blocked.
+    gate = root / "gate"
+    os.mkfifo(gate)
+    with gate.open("r+b", buffering=0) as release:
+        await tv.keys("Up", "Return")
+        assert (await view())["running"]
+        await tv.event("active", active="mpv")
+        await asyncio.sleep(5.3)
+        held = await view()
+        assert held["started"] and held["running"] and held["firstFile"]
+        await tv.event("active", active="")
+        await selected(0)
+        await tv.keys("Down", "Return")
+        assert (await view())["firstFile"]
+        counts(6, "ABBA", exits=3)
+        release.write(b"finish\n")
+        await tv.wait_for(lambda: log().count("File exited") == 4)
+    gate.unlink()
+    assert not (await view())["pending"]
+    counts(6, "ABBA")
+
+    # Even a failed start must not be retired while mpv covers the list.
+    installed(False)
+    await tv.keys("Return")
+    assert (await view())["pending"]
+    await tv.event("active", active="mpv")
+    await asyncio.sleep(5.3)
+    covered = await view()
+    assert covered["pending"] and not covered["fileFailure"] and not covered["running"]
+    installed(True)
+    await tv.event("active", active="")
+    await selected(1)
+    back = await view()
+    assert not back["pending"] and back["fileFailure"]
+    counts(7, "ABBA")
+    await tv.keys("Return")
+    assert not (await view())["pending"]
+    counts(8, "ABBAB")
+    print("File startup: ordinary failure, missing A, fresh B, held child, mpv cover and return passed")
+
+
 require_private()
 with TemporaryDirectory() as directory:
     dashboard = Path(directory)
     prepare(dashboard)
     with patch("visus_wayland.DASHBOARD", dashboard):
-        if sys.argv[1:] == ["--startup"]:
+        if sys.argv[1:] in (["--startup"], ["--file-startup"]):
+            trial = startup if sys.argv[1] == "--startup" else file_startup
             for replay in (False, True):
                 shell = dashboard / "shell.qml"
                 if replay:
                     prepare(dashboard)
                 instrument(shell, replay)
-                run(lambda tv: startup(tv, replay), STUB)
+                run(lambda tv: trial(tv, replay), STUB)
         else:
             assert not sys.argv[1:]
             run(lambda tv: check(tv, opening=True))

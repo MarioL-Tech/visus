@@ -467,10 +467,10 @@ ShellRoot {
         if (!pendingMedia) return
         // Stopping a local client cannot recall a command submitted to Core.
         const client = pendingMedia
-        if (client.widgetCommand && !client.widgetStarted) {
+        if (!client.mediaStarted) {
             // Failed exec can leave no exit signal to clean up this invocation.
-            client.widgetRetired = true
-            client.widgetStartup.stop()
+            client.mediaRetired = true
+            client.mediaStartup.stop()
             client.running = false
             client.destroy()
             if (pendingMedia === client) pendingMedia = null
@@ -505,8 +505,10 @@ ShellRoot {
         if (switching) launchRequest = call
         if (name === "assistant.ask") filmRequest = {id: data.id, client: call}
         if (name === "spotify.control") call.widgetCommand = data.command
-        if (media) pendingMedia = call
-        if (call.widgetCommand) call.widgetStartup.start()
+        if (media) {
+            pendingMedia = call
+            call.mediaStartup.start()
+        }
         call.running = true
     }
     Component {
@@ -514,25 +516,35 @@ ShellRoot {
         Process {
             id: invocation
             property string widgetCommand: ""
-            property bool widgetStarted: false
-            property bool widgetRetired: false
-            property Timer widgetStartup: Timer {
+            property bool mediaStarted: false
+            property bool mediaRetired: false
+            property bool deferredCheck: false
+            property Timer mediaStartup: Timer {
                 interval: 5000
-                onTriggered: {
-                    // This is not a reply deadline. An uncertain launch stays reserved.
-                    if (root.pendingMedia !== invocation || !invocation.widgetCommand ||
-                        invocation.widgetRetired || invocation.widgetStarted || invocation.running) return
-                    root.withdrawMedia()
-                    if (!root.pendingPower) root.message = root.widgetFailure
+                onTriggered: invocation.checkStartup()
+            }
+            function checkStartup() {
+                deferredCheck = false
+                // This is not a reply deadline. An uncertain launch stays reserved.
+                if (root.pendingMedia !== invocation || mediaRetired || mediaStarted || running) return
+                // mpv can cover the library before the command client settles.
+                // Keep the reservation and recheck this same client on return.
+                if (!widgetCommand && root.activeApp === "mpv") {
+                    deferredCheck = true
+                    return
                 }
+                const warning = widgetCommand ? root.widgetFailure :
+                    "Playback request unconfirmed · Check playback before pressing OK again"
+                root.withdrawMedia()
+                if (!root.pendingPower) root.message = warning
             }
             onStarted: {
-                if (!widgetCommand || widgetRetired) return
-                widgetStarted = true
-                widgetStartup.stop()
+                if (root.pendingMedia !== invocation || mediaRetired) return
+                mediaStarted = true
+                mediaStartup.stop()
             }
             onExited: (code, status) => {
-                if (widgetRetired) return
+                if (mediaRetired) return
                 if (command[1] === "app.launch" || command[1] === "app.home") {
                     if (root.launchRequest !== invocation) { destroy(); return }
                     root.launchRequest = null
@@ -592,6 +604,7 @@ ShellRoot {
             launchRequest = null
             activeApp = e.active
             if (activeApp && (activeApp !== "mpv" || pendingMedia?.widgetCommand)) withdrawMedia()
+            else if (!activeApp && pendingMedia?.deferredCheck) pendingMedia.checkStartup()
         }
         if (e.spotifyPid !== undefined) spotifyPid = e.spotifyPid
         if (e.event === "spotify-login-prompt" && !activeApp && !spotifyPid) {
