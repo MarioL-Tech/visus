@@ -188,6 +188,24 @@ async function refresh(notice = '') {
 // Keep gesture and key order, coalesce motion under load and discard stale input.
 const pending = [];
 let busy = false;
+// Wall time may be adjusted; the browser's elapsed clock may pause in sleep.
+// Neither alone is enough. Never fall back to just one on a bad reading.
+function inputClocks() {
+  try {
+    const time = Date.now(), elapsed = performance.now();
+    if (Number.isFinite(time) && time >= 0 && Number.isFinite(elapsed) && elapsed >= 0)
+      return { time, elapsed };
+  } catch { /* Treat unavailable clocks as stale input. */ }
+  return null;
+}
+
+function freshInput(start) {
+  const now = inputClocks();
+  if (!start || !now) return false;
+  const wallAge = now.time - start.time, elapsedAge = now.elapsed - start.elapsed;
+  return wallAge >= 0 && wallAge <= 2000 && elapsedAge >= 0 && elapsedAge <= 2000;
+}
+
 function action(action, data = {}, onSuccess) {
   if (!token || pairing) return;
   if (!navigator.onLine && action !== 'remote.state') {
@@ -207,7 +225,7 @@ function action(action, data = {}, onSuccess) {
   }
   if ((action === 'app.launch' || (action === 'input.key' && data.key === 'Home')) &&
       $('#status').textContent === missingApp) message('');
-  pending.push({ action, data, onSuccess, time: Date.now(), revision });
+  pending.push({ action, data, onSuccess, start: inputClocks(), revision });
   if (!busy) sendActions();
 }
 
@@ -215,9 +233,8 @@ async function sendActions() {
   busy = true;
   let checkMedia = false, notice = '';
   while (pending.length) {
-    const { action, data, onSuccess, time, revision: requested } = pending.shift();
-    const age = Date.now() - time;
-    if (age < 0 || age > 2000) {
+    const { action, data, onSuccess, start, revision: requested } = pending.shift();
+    if (!freshInput(start)) {
       message('Slow connection. Input dropped.', true);
       continue;
     }

@@ -458,7 +458,7 @@ async function run() {
   mouse('mouseDown'); mouse('mouseUp');
   await expect('input.pointer', { click: true });
   // Hold a real fixture reply so the next key is queued, not sent.
-  for (const reason of ['blur', 'offline', 'clock', 'normal']) {
+  for (const reason of ['blur', 'offline', 'clock', 'normal', 'rollback']) {
     await js(`{
       const request = window.fetch;
       window.fetch = async (...args) => {
@@ -470,14 +470,32 @@ async function run() {
       action('input.key', {key:'Right'});
     }`);
     await waitFor('!!window.releaseReply');
+    assert(await js(`{
+      $('#remote [data-key=Return]').click();
+      pending.length === 1 && pending[0].data.key === 'Return';
+    }`));
+    if (reason === 'rollback') {
+      // Hold Right beyond the cutoff, but let the queued OK look only 250 ms old.
+      const elapsed = await js(`(async () => {
+        const start = performance.now();
+        await new Promise(resolve => setTimeout(resolve, 2150));
+        window.wallBefore = Date.now;
+        const young = pending[0].start.time + 250;
+        Date.now = () => young;
+        return performance.now() - start;
+      })()`);
+      assert(elapsed > 2000);
+    }
     await js(`{
-      action('input.key', {key:'Return'});
-      if ('${reason}' === 'clock') pending[0].time += 60000;
+      if ('${reason}' === 'clock') pending[0].start.time += 60000;
       if (['blur', 'offline'].includes('${reason}')) window.dispatchEvent(new Event('${reason}'));
       releaseReply();
       delete window.releaseReply;
     }`);
     await expect('input.key', { key: 'Right' });
+    if (reason === 'rollback') {
+      await js('Date.now = wallBefore; delete window.wallBefore');
+    }
     if (reason === 'normal') await expect('input.key', { key: 'Return' });
     assert.deepEqual(calls, [], reason + ' released an unexpected queued key');
   }

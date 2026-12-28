@@ -28,6 +28,17 @@ If the TV shows **FlowTube unavailable**, **Back** is selected. Tap **OK**
 to return to Apps, or highlight **Official YouTube** and tap **OK** to
 request it just this once. Neither choice changes the default.
 
+## Delayed button presses
+
+If you see **Slow connection. Input dropped.**, check the TV before
+tapping again. The remote checks queued input before sending it. Both
+the phone’s wall clock and the browser’s elapsed clock must show a wait
+of zero to two seconds. A missing or invalid reading also drops the input.
+
+These are browser checks, not a guaranteed deadline. Some elapsed clocks
+pause during sleep, and the wall clock can change. The check cannot
+recall a request already sent or limit how long it takes to reach the TV.
+
 ## Playback controls after an update
 
 If asked to reload, reconnect to the TV, close old remote tabs and reopen
