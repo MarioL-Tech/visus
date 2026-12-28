@@ -150,6 +150,91 @@ async function launchFeedback(js, click, waitFor) {
   console.log('Missing app, generic errors, existing refresh and stale launch fences passed');
 }
 
+async function textSubmissions(wc, js, click, waitFor, expect, enter) {
+  const edit = text => js(`{
+    $('#text').value = ${JSON.stringify(text)};
+    $('#text').dispatchEvent(new Event('input', {bubbles:true}));
+  }`);
+  const button = '#keyboard button';
+  const ready = "$('#keyboard button').textContent === 'Send' && !$('#keyboard button').disabled";
+  const waiting = "$('#keyboard button').textContent === 'Sending' && $('#keyboard button').disabled";
+  // Wait for the Touch panel to paint and focus the real form with a mouse.
+  await js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  const box = await js("$('#text').getBoundingClientRect().toJSON()");
+  for (const type of ['mouseDown','mouseUp'])
+    wc.sendInputEvent({type, x:Math.round(box.x + 20), y:Math.round(box.y + 15), button:'left', clickCount:1});
+  await waitFor("document.activeElement === $('#text') && document.hasFocus()");
+  await js(`{
+    window.textRepeats = 0;
+    $('#text').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.repeat && e.isTrusted) textRepeats++;
+    });
+  }`);
+  wc.debugger.attach();
+  for (const reason of ['repeat', 'success', 'edit', 'lost', 'malformed', 'queued', 'stale', 'blur', 'prior-error']) {
+    const queued = ['queued', 'stale', 'blur', 'prior-error'].includes(reason);
+    await edit('Orbit');
+    // Delay the intercepted response, not the request. Never send text to a TV.
+    await js(`{
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        window.fetch = request;
+        const reply = await request(...args);
+        await new Promise(resolve => { window.releaseText = resolve; });
+        if ('${reason}' === 'lost') throw new TypeError('Fixture reply lost');
+        if ('${reason}' === 'malformed') return Response.json(null);
+        if ('${reason}' === 'prior-error') return Response.json({}, {status:503});
+        return reply;
+      };
+      true;
+    }`);
+    if (queued) await js("action('input.key', {key:'Right'})");
+    else if (reason === 'repeat') await enter('keyDown');
+    else await click(button);
+    await waitFor('!!window.releaseText');
+    if (queued) await click(button);
+    assert(await js(waiting));
+    assert(await js("document.documentElement.scrollWidth <= innerWidth && " +
+      "$('#keyboard button').scrollWidth <= $('#keyboard button').clientWidth"));
+    await click(button);
+    await js("$('#keyboard').requestSubmit()");
+    if (reason === 'repeat') {
+      await enter('keyDown', true);
+      await waitFor('textRepeats === 1');
+      await edit('Comet');
+      await edit('Orbit'); // The same characters now belong to a newer edit.
+    }
+    if (reason === 'edit') await edit('Comet');
+    assert.equal(await js("pending.filter(p => p.action === 'input.text').length"), Number(queued));
+    if (reason === 'stale') await js('pending[0].start.time -= 3000');
+    if (reason === 'blur') {
+      await js("window.dispatchEvent(new Event('blur'))");
+      assert(await js(ready));
+    }
+    await js('releaseText(); delete window.releaseText');
+    if (queued) await expect('input.key', {key:'Right'});
+    if (!queued || reason === 'queued') await expect('input.text', {text:'Orbit'});
+    assert(await js(ready), reason);
+    if (reason === 'malformed') assert(await js("$('#status').textContent.includes('Text result unknown')"));
+    if (reason === 'repeat') {
+      await enter('keyDown', true);
+      await enter('keyUp');
+      await waitFor('textRepeats === 2 && !busy');
+    }
+    const draft = ['success', 'queued'].includes(reason) ? '' : reason === 'edit' ? 'Comet' : 'Orbit';
+    assert.equal(await js("$('#text').value"), draft, reason);
+    assert.deepEqual(calls, [], reason + ' submitted again');
+    if (draft) {
+      await click(button);
+      await expect('input.text', {text:draft});
+      assert(await js("!$('#text').value"));
+      assert.deepEqual(calls, []);
+    }
+  }
+  wc.debugger.detach();
+  console.log('Text submission, intervening edits, dropped input and fresh sends passed');
+}
+
 async function run() {
   const s = session.fromPartition('visus-test');
   s.protocol.handle('https', serve);
@@ -418,6 +503,12 @@ async function run() {
   await click('[data-panel=touch]');
   await js(`$('#text').value='München'; $('#keyboard').requestSubmit()`);
   await expect('input.text', { text: 'München' });
+  assert(await js("!$('#text').value"));
+  win.setContentSize(320, 740);
+  await waitFor('innerWidth === 320');
+  await textSubmissions(wc, js, click, waitFor, expect, enter);
+  win.setContentSize(360, 740);
+  await waitFor('innerWidth === 360');
   await click('[data-key=BackSpace]');
   await expect('input.key', { key: 'BackSpace' });
   const { x, y } = await js(`$('#pad').getBoundingClientRect().toJSON()`);

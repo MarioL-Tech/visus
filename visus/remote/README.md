@@ -17,6 +17,13 @@ the browser is normal and does not by itself cancel your selection.
 
 Tap **Touch & type** to move the pointer, tap to click, or send text to a focused TV field. The text field is visible; do not use it for secrets. Apps determine which input and playback controls they support. Only the public UI shell is cached. A network connection is required; the remote never replays requests after reconnecting.
 
+While **Send** says **Sending**, you can edit the text but cannot send
+another draft. A successful reply clears the field only if you haven't
+edited it since sending. If the reply is lost, the TV may already have
+received the text. Check the TV and the focused field before tapping
+**Send** again. The separate **Enter** button sends a key to the TV,
+not the text in the draft.
+
 ## Choosing YouTube from the phone
 
 - **Apps → YouTube** on the phone requests official YouTube directly.

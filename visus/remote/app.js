@@ -48,7 +48,7 @@ function showControls() {
 function forget() {
   token = null;
   cancelGestures();
-  pending.length = 0;
+  discardPending();
   showControls();
   try { localStorage.removeItem(storageKey); }
   catch { message('Clear browser site data to remove access.', true); return; }
@@ -188,6 +188,19 @@ async function refresh(notice = '') {
 // Keep gesture and key order, coalesce motion under load and discard stale input.
 const pending = [];
 let busy = false;
+const sendText = $('#keyboard button');
+function textPending(waiting) {
+  sendText.disabled = waiting;
+  sendText.textContent = waiting ? 'Sending' : 'Send';
+}
+
+function discardPending() {
+  // An in-flight text is no longer in the queue. Keep it reserved until
+  // its own request settles, even if blur drops everything behind it.
+  if (pending.some(item => item.action === 'input.text')) textPending(false);
+  pending.length = 0;
+}
+
 // Wall time may be adjusted; the browser's elapsed clock may pause in sleep.
 // Neither alone is enough. Never fall back to just one on a bad reading.
 function inputClocks() {
@@ -208,6 +221,7 @@ function freshInput(start) {
 
 function action(action, data = {}, onSuccess) {
   if (!token || pairing) return;
+  if (action === 'input.text' && sendText.disabled) return;
   if (!navigator.onLine && action !== 'remote.state') {
     message('Offline · controls need a connection', true);
     return;
@@ -226,6 +240,7 @@ function action(action, data = {}, onSuccess) {
   if ((action === 'app.launch' || (action === 'input.key' && data.key === 'Home')) &&
       $('#status').textContent === missingApp) message('');
   pending.push({ action, data, onSuccess, start: inputClocks(), revision });
+  if (action === 'input.text') textPending(true);
   if (!busy) sendActions();
 }
 
@@ -235,6 +250,7 @@ async function sendActions() {
   while (pending.length) {
     const { action, data, onSuccess, start, revision: requested } = pending.shift();
     if (!freshInput(start)) {
+      if (action === 'input.text') textPending(false);
       message('Slow connection. Input dropped.', true);
       continue;
     }
@@ -245,6 +261,7 @@ async function sendActions() {
     }
     const bearer = token, before = connection;
     const reply = await post('action', { action, data }, bearer);
+    if (action === 'input.text') textPending(false);
     if (token !== bearer) continue;
     const updatesPlayer = action === 'remote.media' || action === 'remote.state' ||
       action === 'app.launch' || action === 'power' || (action === 'input.key' && data.key === 'Home');
@@ -252,7 +269,12 @@ async function sendActions() {
       checkMedia = true;
       continue;
     }
-    if (!reply || reply.launchError) {
+    // A malformed text result must not clear the draft or throw in renderState,
+    // leaving a later Send waiting on a queue that is no longer draining.
+    const invalidText = action === 'input.text' && reply && (!reply.result ||
+      typeof reply.result !== 'object' || Array.isArray(reply.result) || reply.result.ok === false);
+    if (!reply || reply.launchError || invalidText) {
+      if (invalidText) message('Text result unknown. Check the TV before sending again.', true);
       if (updatesPlayer) {
         setMediaView(null);
         checkMedia = true;
@@ -262,7 +284,7 @@ async function sendActions() {
         } else notice = $('#status').textContent;
       }
       cancelGestures();
-      pending.length = 0;
+      discardPending();
       break;
     }
     if (action === 'volume.control') renderState({ volume: reply.result });
@@ -336,11 +358,18 @@ $('#forget').onclick = () => {
   cancelGestures();
   if (confirm('Forget access in this browser? To revoke access, use the TV’s revoke control too.')) forget();
 };
+let draftRevision = 0;
+$('#text').addEventListener('input', () => { draftRevision++; });
+$('#keyboard').onkeydown = event => {
+  // A held Enter can outlast the response, even after Send is enabled again.
+  if (event.key === 'Enter' && event.repeat && !event.isComposing) event.preventDefault();
+};
 $('#keyboard').onsubmit = event => {
   event.preventDefault();
   const text = $('#text').value;
+  const submitted = draftRevision;
   if (text) action('input.text', { text }, () => {
-    if ($('#text').value === text) $('#text').value = '';
+    if (draftRevision === submitted && $('#text').value === text) $('#text').value = '';
   });
 };
 
@@ -384,7 +413,7 @@ function interruptInput(keepPicker = false) {
   revision++;
   setMediaView(null);
   cancelGestures(keepPicker);
-  pending.length = 0;
+  discardPending();
 }
 // A native file picker can itself hide or blur the browser.
 window.addEventListener('blur', () => interruptInput(true));
