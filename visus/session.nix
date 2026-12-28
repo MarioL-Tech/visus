@@ -32,6 +32,7 @@ let
       ./dashboard/SpotifyWidget.qml
       ./dashboard/SystemSettings.qml
       ./dashboard/Wireless.qml
+      ./dashboard/YouTubeChoice.qml
       ./dashboard/aurora.jpg
       ./dashboard/light/audio.jpg
       ./dashboard/light/bluetooth.jpg
@@ -161,13 +162,16 @@ let
       systemctl --user restart visus-core.service || echo "Visus Core failed to start" >&2
       # Stop retrying when this particular compositor is gone.
       while hyprctl version >/dev/null 2>&1; do
-        VISUS_LOGOS=${logos} VISUS_PICKS_CLOCK=${picksClock} quickshell --path ${dashboardSource}/shell.qml || true
+        VISUS_APPS_YOUTUBE=${config.services.visus.appsYouTube} \
+          VISUS_LOGOS=${logos} VISUS_PICKS_CLOCK=${picksClock} quickshell --path ${dashboardSource}/shell.qml || true
         sleep 2
       done
     '';
   };
 in
 {
+  imports = [ ./youtube.nix ];
+
   # Match the USB device and interface in separate rules because the
   # attributes belong to different ancestors. Keep the existing node ACL.
   services.udev.extraRules = ''

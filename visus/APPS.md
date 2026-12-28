@@ -516,7 +516,36 @@ URL. Chrome may provide a browser icon instead of an album cover.
 The dashboard does not use a Spotify API, change ads or grant extra skips.
 Test playback, ad transitions and account restrictions with a real session.
 
-YouTube opens https://www.youtube.com/tv with a SMART-TV user agent in the YouTube profile only. Desktop Chrome otherwise redirects to the regular site. This is the TV layout of YouTube, not the YouTube TV subscription service. Choose guest or pair your account, then use Search and the on-screen keyboard with arrows and OK. Recheck the user agent when upgrading Chrome; this interface depends on YouTube continuing to support it.
+### Apps → YouTube
+
+The tile shows its destination under the title. **FlowTube is not installed
+or launched by this version.** If the tile says FlowTube, opening it shows
+**FlowTube unavailable** with Back selected. Press Down and OK to request
+official YouTube just this once. There is no automatic fallback.
+
+The owner can set `services.visus.appsYouTube` in the NixOS configuration:
+
+- `"flowtube"` (default when omitted): prefer the native TV client.
+- `"official"`: request official YouTube directly.
+- `"ask"`: choose for each launch, starting on Back.
+
+This setting takes effect at dashboard session start. It is not a Display
+preference. Neither OK nor a pointer click saves a choice. A paired phone
+can navigate the same Apps menu, but cannot change the default.
+Home shortcuts, the shortcut picker, Settings → Applications → Open,
+the phone's direct YouTube button and `app.launch` with ID `youtube` still
+refer to official YouTube. No profile or login is shared with another client.
+
+The positive FlowTube cases in `tests/visus-youtube.py` use a marker in a
+disposable dashboard copy. They do not prove native playback. A real route
+requires a separately pinned TV build with reviewed dependencies, isolated
+storage and no desktop bridge or LAN sync, plus verification of remote input,
+window ownership, media support and return to Home. A project page or a
+stock desktop executable on PATH is not a TV client.
+
+### Official YouTube
+
+Official YouTube opens https://www.youtube.com/tv with a SMART-TV user agent in the YouTube profile only. Desktop Chrome otherwise redirects to the regular site. This is the TV layout of YouTube, not the YouTube TV subscription service. Choose guest or pair your account, then use Search and the on-screen keyboard with arrows and OK. Recheck the user agent when upgrading Chrome; this interface depends on YouTube continuing to support it.
 
 For a fresh YouTube TV profile, open **More options → Watch as guest**
 if offered. On the signed-out Home screen, move Up to Search and

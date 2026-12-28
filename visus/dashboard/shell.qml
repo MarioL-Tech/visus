@@ -82,7 +82,9 @@ ShellRoot {
     readonly property var shortcuts: pinned.map(id => catalog.find(app => app.action === id))
     readonly property var volumeKeys: ["down", "mute", "up"]
     readonly property var quickActions: shortcuts.map(s => s.action).concat(volumeKeys)
-    readonly property var appTiles: catalog.concat([
+    // Keep the shared catalog, Home pins and shortcut editor official.
+    readonly property var appTiles: catalog.map(app => app.action === "youtube"
+        ? Object.assign({}, app, {detail: youtubeChoice.tileDetail}) : app).concat([
         {title:"Receive photo", action:"photo", icon:"remote"},
         {title:"Receive video", action:"video", icon:"film"},
         {title:"Quick launch", action:"edit", icon:"settings"},
@@ -684,6 +686,7 @@ ShellRoot {
     }
 
     function navigate(destination) {
+        youtubeChoice.visible = false
         pinReview = null
         launchRequest = null
         withdrawMedia()
@@ -864,6 +867,10 @@ ShellRoot {
             selected = slot
             return
         }
+        if (page === "apps" && row === 1 && action === "youtube") {
+            youtubeChoice.open()
+            return
+        }
         switch (action) {
         case "display": case "network": case "system":
             openSystemSettings(action)
@@ -978,6 +985,10 @@ ShellRoot {
                     return
                 }
                 if (wireless.item) return
+                if (youtubeChoice.visible) {
+                    youtubeChoice.keyPress(event)
+                    return
+                }
                 if (root.nowPlaying && !root.photo) {
                     switch (event.key) {
                     case Qt.Key_Left: playerView.move(-1); break
@@ -1227,6 +1238,8 @@ ShellRoot {
                         height: parent.fourRows ? 148 : root.compact ? 182 : 190
                         entry: modelData
                         page: root.page
+                        enabled: root.page !== "apps" || modelData.action !== "youtube" ||
+                            (youtubeChoice.eligible && !youtubeChoice.visible)
                         chosen: root.row === 1 && root.selected === index
                         onActivated: root.choose(1, index, modelData.action)
                         OutputClick {
@@ -1407,6 +1420,15 @@ ShellRoot {
                         }
                     }
                 }
+            }
+            YouTubeChoice {
+                id: youtubeChoice
+                anchors.fill: parent; z: 7
+                eligible: root.page === "apps" && root.online && content.activeFocus && Window.active &&
+                    !root.activeApp && !root.photo && !root.pendingPower && !wireless.item &&
+                    !overlays.interactive && !root.saving && !wakeGuard.running
+                onOfficial: root.send("app.launch", {id: "youtube"})
+                onHome: root.send("app.home")
             }
             NowPlaying {
                 id: playerView
