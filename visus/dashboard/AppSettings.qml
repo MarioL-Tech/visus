@@ -153,33 +153,57 @@ FocusScope {
         !!selected?.installed && !request.running
     readonly property bool canSignIn: spotify || ["prime", "disney", "joyn"].includes(selected?.id)
     readonly property string signInTarget: chromePrompt ? selected.id : ""
+    property Process approval: null
     onSignInTargetChanged: stopApproval()
     function stopApproval() {
-        if (approval.armed) notice = ""
-        approval.armed = false
-        approval.ready = false
-        if (approval.running) approval.running = false
+        const client = approval
+        if (!client) return
+        approval = null
+        notice = ""
+        client.startup.stop()
+        client.running = false
+        client.destroy()
     }
-    Process {
-        id: approval
-        property bool armed: false
-        property bool pending: false
-        property bool ready: false
-        command: ["visus-spotify-approval"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line !== "ready" || !approval.armed || !view.chromePrompt) return
-                approval.ready = true
-                view.notice = "Hold OK on the G20S for 2 seconds, then release to open Chrome.   Back   Cancel"
+    Component {
+        id: signInCheck
+        Process {
+            id: check
+            // The shared helper confirms a hold, not an app identity.
+            required property string appId
+            property bool launched: false
+            property bool ready: false
+            command: ["visus-spotify-approval"]
+
+            function current() {
+                return view.approval === check && view.chromePrompt && view.signInTarget === appId
             }
-        }
-        onExited: (code, status) => {
-            pending = false
-            if (!armed || !view.chromePrompt) return
-            armed = false
-            if (ready && code === 0 && status === 0) view.signIn()
-            else view.notice = "No remote confirmation. Press OK to retry, or Back to cancel."
-            ready = false
+            function finish(accepted) {
+                if (!current()) return
+                const id = appId
+                view.stopApproval()
+                if (accepted) view.signIn(id)
+                else view.notice = "No remote confirmation. Press OK to retry, or Back to cancel."
+            }
+
+            // Failed exec may never emit exited. Don't time out a running
+            // helper while it waits for the receiver or physical hold.
+            property Timer startup: Timer {
+                interval: 5000
+                onTriggered: if (!check.launched) check.finish(false)
+            }
+            onStarted: {
+                if (!current()) return
+                launched = true
+                startup.stop()
+            }
+            stdout: SplitParser {
+                onRead: line => {
+                    if (line !== "ready" || !check.launched || !check.current()) return
+                    check.ready = true
+                    view.notice = "Hold OK on the G20S for 2 seconds, then release to open Chrome.   Back   Cancel"
+                }
+            }
+            onExited: (code, status) => finish(ready && code === 0 && status === 0)
         }
     }
     readonly property var selected: state.apps[list.currentIndex - 1] ?? null
@@ -194,9 +218,10 @@ FocusScope {
         return items
     }
 
-    function signIn() {
-        if (spotify) call("app.spotifySignIn", {})
-        else if (canSignIn) call("app.chromeSignIn", {id: selected.id})
+    function signIn(appId) {
+        if (!canSignIn || selected.id !== appId) return
+        if (appId === "spotify") call("app.spotifySignIn", {})
+        else call("app.chromeSignIn", {id: appId})
     }
     function call(name, payload) {
         if (request.running || serverReview || name === "app.server") return
@@ -206,6 +231,7 @@ FocusScope {
         request.running = true
     }
     function cancel() {
+        stopApproval()
         cancelServerReview()
         editingAddress = false
         dialog = ""
@@ -232,13 +258,13 @@ FocusScope {
         if (!coreOnline || (dialog === "reset" && !inControl)) return
         if (request.running || serverReview?.saving) return
         if (chromePrompt && !localKey) {
-            if (!approval.pending) {
-                notice = "Release OK and wait for the G20S prompt…"
-                approval.ready = false
-                approval.pending = true
-                approval.armed = true
-                approval.running = true
-            }
+            if (approval) return
+            const client = signInCheck.createObject(view, { appId: signInTarget })
+            if (!client) { notice = "Check unavailable. Press OK to retry, or Back to cancel."; return }
+            approval = client
+            notice = "Release OK and wait for the G20S prompt…"
+            client.startup.start()
+            client.running = true
             return
         }
         if (localKeyRequired && !localKey && ((dialog === "app" && choices[choice] === "signin") ||
@@ -258,8 +284,10 @@ FocusScope {
         } else if (dialog === "app") {
             if (choices[choice] === "reset" && canReset) { choice = 0; dialog = "reset" }
             else if (!selected.installed) notice = "Client not installed."
-            else if (choices[choice] === "signin") signIn()
-            else if (choices[choice] === "original") call("app.launch", {id: "spotify", original: true})
+            else if (choices[choice] === "signin") {
+                if (localKey) stopApproval()
+                signIn(selected.id)
+            } else if (choices[choice] === "original") call("app.launch", {id: "spotify", original: true})
             else call("app.launch", {id: selected.id})
         } else if (choice === 1) call("app.reset", {id: selected.id, confirm: true})
         else cancel()
@@ -304,7 +332,7 @@ FocusScope {
     Item { id: keys; focus: true }
     Keys.onPressed: event => {
         event.accepted = true
-        if (event.key === Qt.Key_Home) { cancelServerReview(); closed(true); return }
+        if (event.key === Qt.Key_Home) { stopApproval(); cancelServerReview(); closed(true); return }
         if (editingAddress) {
             addressBoard.keyPress(event)
             return
@@ -321,7 +349,7 @@ FocusScope {
             const prev = event.key === Qt.Key_Up || event.key === Qt.Key_Left
             if (dialog && (prev || next)) {
                 if (dialog === "reset" && !inControl) return
-                if (approval.armed) stopApproval()
+                stopApproval()
                 notice = ""
                 choice = Math.max(0, Math.min(choices.length - 1, choice + (next ? 1 : -1)))
             }
