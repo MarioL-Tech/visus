@@ -40,6 +40,7 @@ function showControls() {
   renderState({ active: null, volume: null });
   if (!token) {
     $('#text').value = '';
+    textOverflow(false);
     $('#options').close();
     $('#sharing').close();
   }
@@ -189,9 +190,16 @@ async function refresh(notice = '') {
 const pending = [];
 let busy = false;
 const sendText = $('#keyboard button');
+let textWaiting = false;
+let textBlocked = false;
+function updateSend() {
+  sendText.disabled = textWaiting || textBlocked;
+  sendText.textContent = textWaiting ? 'Sending' : 'Send';
+}
+
 function textPending(waiting) {
-  sendText.disabled = waiting;
-  sendText.textContent = waiting ? 'Sending' : 'Send';
+  textWaiting = waiting;
+  updateSend();
 }
 
 function discardPending() {
@@ -363,7 +371,37 @@ $('#forget').onclick = () => {
   if (confirm('Forget access in this browser? To revoke access, use the TV’s revoke control too.')) forget();
 };
 let draftRevision = 0;
-$('#text').addEventListener('input', () => { draftRevision++; });
+const textWarning = document.createElement('div');
+textWarning.id = 'text-limit';
+textWarning.setAttribute('role', 'alert');
+$('#keyboard').after(textWarning);
+$('#text').setAttribute('aria-describedby', textWarning.id);
+
+function textOverflow(blocked) {
+  if (blocked === textBlocked) return;
+  textBlocked = blocked;
+  textWarning.textContent = blocked ? 'Too long. Nothing added. Edit the text before sending.' : '';
+  $('#text').setAttribute('aria-invalid', String(blocked));
+  updateSend();
+}
+
+$('#text').addEventListener('beforeinput', event => {
+  if (!event.cancelable || event.isComposing || event.inputType !== 'insertText' ||
+      typeof event.data !== 'string') return;
+  // Native maxlength can silently keep only a prefix, or emit no input
+  // event at all. The selection and string lengths both use UTF-16 units.
+  const field = event.currentTarget;
+  const replaced = field.selectionEnd - field.selectionStart;
+  if (field.value.length - replaced + event.data.length > field.maxLength) {
+    event.preventDefault();
+    draftRevision++; // A late reply must not erase the draft being corrected.
+    textOverflow(true);
+  }
+});
+$('#text').addEventListener('input', () => {
+  draftRevision++;
+  textOverflow(false);
+});
 $('#keyboard').onkeydown = event => {
   // A held Enter can outlast the response, even after Send is enabled again.
   if (event.key === 'Enter' && event.repeat && !event.isComposing) event.preventDefault();

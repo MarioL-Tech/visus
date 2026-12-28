@@ -123,6 +123,9 @@ footer { border-top: 1px solid #ffffff1a; }
 input { flex: 3; background: #080f1c; padding: 0 12px; }
 #keyboard { min-width: 0; }
 #keyboard button { flex: 0 0 6em; }
+#keyboard button:disabled { opacity: .65; }
+#text-limit { color: #ffb6bc; font-size: .9rem; }
+#text-limit:empty { display: none; }
 #apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #apps button { min-height: clamp(60px, 10svh, 98px); font-size: .94rem; }
 #apps [aria-current=true] { border-color: #a3ddff; }

@@ -25,6 +25,13 @@ or unclear, check the TV and the focused field before tapping
 **Send** again. The separate **Enter** button sends a key to the TV,
 not the text in the draft.
 
+The phone field holds 256 UTF-16 units (some symbols count as two).
+If the browser reports a typed insertion that won't fit before adding
+it and lets the remote cancel it, the whole insertion is refused.
+**Too long** means nothing from that edit was added. Edit the field,
+check the result, then tap **Send**. This does not cancel an earlier
+submission. Not every input method reports edits this way.
+
 ## Choosing YouTube from the phone
 
 - **Apps → YouTube** on the phone requests official YouTube directly.

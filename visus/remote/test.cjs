@@ -236,6 +236,92 @@ async function textSubmissions(wc, js, click, waitFor, expect, enter) {
   console.log('Text submission, intervening edits, dropped input and fresh sends passed');
 }
 
+async function textLimit(wc, js, click, waitFor, expect, enter) {
+  const button = '#keyboard button';
+  const insert = text => wc.debugger.sendCommand('Input.insertText', {text});
+  const select = (start, end) => js(`$('#text').setSelectionRange(${start}, ${end})`);
+  const fit = 'x'.repeat(256);
+  const warning = `(() => {
+    const field = $('#text'), note = document.getElementById(field.getAttribute('aria-describedby'));
+    const rect = note.getBoundingClientRect();
+    return note.getAttribute('role') === 'alert' && note.textContent.includes('Nothing added') &&
+      field.getAttribute('aria-invalid') === 'true' && $('#keyboard button').disabled &&
+      rect.height > 0 && rect.top >= $('#keyboard').getBoundingClientRect().bottom &&
+      rect.bottom <= innerHeight && note.scrollWidth <= note.clientWidth &&
+      document.documentElement.scrollWidth <= innerWidth;
+  })()`;
+  const send = async text => {
+    assert(await js("!$('#keyboard button').disabled && !$('#text-limit').textContent"));
+    assert.deepEqual(calls, []);
+    await click(button);
+    await expect('input.text', {text});
+    assert(await js("!$('#text').value"));
+    assert.deepEqual(calls, []);
+  };
+  await js("$('#text').focus()");
+  await waitFor("innerWidth === 320 && document.activeElement === $('#text') && document.hasFocus()");
+  wc.debugger.attach();
+  await insert(fit + 'y');
+  assert.equal(await js("$('#text').value"), '');
+  assert(await js(warning));
+  await insert(fit);
+  await send(fit);
+
+  // The replacement, not just the incoming text, determines what fits.
+  await insert(fit);
+  await select(10, 12);
+  await insert('abc');
+  assert.equal(await js("$('#text').value"), fit);
+  assert(await js(warning));
+  await click(button);
+  await js("$('#keyboard').requestSubmit()");
+  const repeats = await js('textRepeats');
+  await enter('keyDown');
+  await enter('keyDown', true);
+  await enter('keyUp');
+  await waitFor('textRepeats > ' + repeats);
+  assert(await js(warning));
+  assert.deepEqual(calls, []);
+  await select(10, 12);
+  await insert('ab');
+  await send(fit.slice(0, 10) + 'ab' + fit.slice(12));
+
+  await insert(fit.slice(1));
+  await insert('🪐');
+  assert(await js(warning));
+  assert.equal(await js("$('#text').value"), fit.slice(1));
+  await select(254, 255);
+  await insert('🪐');
+  await send(fit.slice(2) + '🪐');
+
+  // Native rejection at capacity used to emit no input, so the first
+  // command's acknowledgement cleared the draft under the attempted edit.
+  await insert(fit);
+  await js(`{
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      window.fetch = original;
+      const response = await original(...args);
+      await new Promise(resolve => { window.finishText = resolve; });
+      return response;
+    };
+    true;
+  }`);
+  await click(button);
+  await waitFor('!!window.finishText');
+  await insert('z');
+  assert(await js(warning));
+  await js('finishText(); delete window.finishText');
+  await expect('input.text', {text:fit});
+  assert.equal(await js("$('#text').value"), fit);
+  assert(await js(warning));
+  await js("$('#keyboard').requestSubmit()");
+  await select(255, 256);
+  await insert('z');
+  await send(fit.slice(1) + 'z');
+  wc.debugger.detach();
+}
+
 async function textAcknowledgements(js, click, waitFor, expect) {
   // The earlier blur case invalidated the playback view.
   await js('refresh()');
@@ -544,6 +630,7 @@ async function run() {
   await waitFor('innerWidth === 320');
   await textSubmissions(wc, js, click, waitFor, expect, enter);
   await textAcknowledgements(js, click, waitFor, expect);
+  await textLimit(wc, js, click, waitFor, expect, enter);
   win.setContentSize(360, 740);
   await waitFor('innerWidth === 360');
   await click('[data-key=BackSpace]');
