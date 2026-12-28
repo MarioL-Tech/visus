@@ -151,6 +151,62 @@ async function launchFeedback(js, click, waitFor) {
   console.log('Missing app, generic errors, existing refresh and stale launch fences passed');
 }
 
+async function returnKeys(wc, js, click, waitFor, expect, enter) {
+  wc.debugger.attach();
+  for (const id of ['remote', 'touch']) {
+    await click('[data-panel=' + id + ']');
+    const selector = '#' + id + ' [data-key=Return]';
+    await js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    const box = await js("$('" + selector + "').getBoundingClientRect().toJSON()");
+    const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+    for (const type of ['mouseDown', 'mouseUp'])
+      wc.sendInputEvent({type, x, y, button:'left', clickCount:1});
+    await expect('input.key', {key:'Return'});
+    await waitFor("document.hasFocus() && document.activeElement === $('" + selector + "')");
+    assert.deepEqual(calls, []);
+
+    // A repeat can arrive both while the original is pending and after it
+    // settles. Neither may generate a native click or enqueue a second key.
+    await js(`{
+      window.returnRepeats = window.returnClicks = 0;
+      document.activeElement.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.repeat && e.isTrusted) returnRepeats++;
+      });
+      document.activeElement.addEventListener('click', () => returnClicks++);
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        if (JSON.parse(args[1].body).action !== 'input.key') return request(...args);
+        window.fetch = request;
+        const response = await request(...args);
+        await new Promise(resolve => { window.finishReturn = resolve; });
+        return response;
+      };
+      true;
+    }`);
+    await enter('keyDown');
+    await waitFor('!!window.finishReturn');
+    await enter('keyDown', true);
+    await waitFor('returnRepeats === 1');
+    assert(await js('busy && !pending.length && returnClicks === 1'), id);
+    await js('finishReturn(); delete window.finishReturn');
+    await expect('input.key', {key:'Return'});
+    await enter('keyDown', true);
+    await enter('keyUp');
+    await waitFor('returnRepeats === 2 && !busy');
+    assert.equal(await js('returnClicks'), 1, id);
+    assert.deepEqual(calls, []);
+
+    await enter('keyDown');
+    await enter('keyUp');
+    await expect('input.key', {key:'Return'});
+    await click(selector); // Detail-zero activation without keydown.
+    await expect('input.key', {key:'Return'});
+    assert.deepEqual(calls, []);
+  }
+  wc.debugger.detach();
+  console.log('OK and Touch Enter ignored repeats before and after the reply');
+}
+
 async function textSubmissions(wc, js, click, waitFor, expect, enter) {
   const edit = text => js(`{
     $('#text').value = ${JSON.stringify(text)};
@@ -685,6 +741,7 @@ async function run() {
     await click(button);
     await check();
   }
+  await returnKeys(wc, js, click, waitFor, expect, enter);
   await click('[data-panel=touch]');
   await js(`$('#text').value='München'; $('#keyboard').requestSubmit()`);
   await expect('input.text', { text: 'München' });

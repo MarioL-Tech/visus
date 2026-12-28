@@ -350,6 +350,13 @@ for (const button of document.querySelectorAll('[data-media]')) {
     spaceButton = null;
   };
 }
+// OK and Touch & type's Enter each send a separate Return to the TV.
+// Block only the browser's repeated activation, not fresh or assistive clicks.
+for (const button of document.querySelectorAll('button[data-key=Return]')) {
+  button.onkeydown = event => {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
+  };
+}
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button || !token) return;

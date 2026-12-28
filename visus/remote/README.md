@@ -23,7 +23,9 @@ command and you haven't edited the draft since sending. That reply does
 not confirm that the text appeared in the TV app. If the reply is missing
 or unclear, check the TV and the focused field before tapping
 **Send** again. The separate **Enter** button sends a key to the TV,
-not the text in the draft.
+not the text in the draft. With a keyboard focused on **Remote → OK**
+or **Touch & type → Enter**, release Enter and press again to send
+another key. Holding it does not repeat either button.
 
 The phone field holds 256 UTF-16 units (some symbols count as two).
 If the browser reports a typed insertion that won't fit before adding
