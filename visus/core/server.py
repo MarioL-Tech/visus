@@ -582,9 +582,18 @@ class Core:
                                       "value": min(100, percent)})
             return result
         if group == "system":
-            result = await asyncio.to_thread(systeminfo.handle, action, data)
-            if action == "setDisplay":
-                self.emit("preferences", preferences=systeminfo.preferences())
+            if action != "setDisplay":
+                return await asyncio.to_thread(systeminfo.handle, action, data)
+            loop = asyncio.get_running_loop()
+
+            def notify(values):
+                self.emit("preferences", private=True, preferences=values)
+
+            def recover(ticket, values):
+                loop.call_soon_threadsafe(systeminfo.publish_recovery, ticket, values, notify)
+
+            result = await asyncio.to_thread(systeminfo.handle, action, data, recover=recover)
+            self.emit("preferences", preferences=systeminfo.preferences())
             return result
         if group == "ha":
             return await self.ha.handle(action, data)

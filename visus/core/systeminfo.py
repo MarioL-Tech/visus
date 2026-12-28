@@ -1,5 +1,6 @@
 """Read TV session state; only advertised monitor modes can be previewed."""
 
+import contextlib
 import json
 import os
 import platform
@@ -28,6 +29,10 @@ OPTIONS = {
 }
 SCALES = (1, 1.25, 1.5, 2)
 LOCK = threading.Lock()
+# Fence a queued recovery against a new appearance write. Unlike LOCK,
+# this gate never spans disk I/O or a monitor query.
+_publication = threading.Lock()
+_appearance = None
 PREVIEW_SECONDS = 20
 _pending = None
 
@@ -192,15 +197,39 @@ def _finish(token, keep):
     _end_preview(keep)
 
 
-def _change(data):
-    global _pending
+def publish_recovery(ticket, values, notify):
+    # Called on the session loop. Never wait for a worker or let a stale
+    # notification overtake the next write, even if it restores the same layout.
+    if not _publication.acquire(blocking=False):
+        return
+    try:
+        if ticket is _appearance:
+            notify(values)
+    finally:
+        _publication.release()
+
+
+def _change(data, recover):
+    global _pending, _appearance
     if _pending:
         raise ValueError("Confirm or cancel the current preview first")
     if data and data.keys() <= OPTIONS.keys():
         if any(not _valid(value, OPTIONS[key]) for key, value in data.items()):
             raise ValueError("Invalid appearance option")
+        with _publication:
+            _appearance = object()
         _save("appearance.json", {**preferences(), **data})
-        return display()
+        try:
+            return display()
+        except Exception:
+            # The replace succeeded but monitor readback failed. Still under
+            # LOCK, reread the saved file without preferences()'s defaults.
+            if recover is not None:
+                with contextlib.suppress(Exception):
+                    saved = _load("appearance.json")
+                    if all(_valid(saved.get(k), options) for k, options in OPTIONS.items()):
+                        recover(_appearance, {k: saved[k] for k in OPTIONS})
+            raise
     previous = display()
     if data == {"mode": "auto"} and previous["canAuto"]:
         command = ["visus-display", "default"]
@@ -229,7 +258,7 @@ def _change(data):
     return {**tested, "preview": token, "seconds": PREVIEW_SECONDS}
 
 
-def handle(action: str, data: dict) -> dict:
+def handle(action: str, data: dict, *, recover=None) -> dict:
     if not isinstance(data, dict):
         raise ValueError("Expected an object")
     if action == "status":
@@ -240,7 +269,7 @@ def handle(action: str, data: dict) -> dict:
         return preferences()
     with LOCK:
         if action == "setDisplay":
-            return _change(data)
+            return _change(data, recover)
         if action in ("confirmDisplay", "cancelDisplay"):
             _finish(data.get("preview"), action == "confirmDisplay")
         elif action != "display":

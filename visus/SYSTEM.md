@@ -64,6 +64,20 @@ still changes position each minute. Display shows a miniature of the saved
 Home layout and wallpaper, not a live screenshot. Resolution, refresh
 and scale still use a separate timed preview with rollback.
 
+An appearance change can be saved even if the following monitor check
+fails. Check the refreshed Display row and Home before pressing OK again:
+another press can switch the layout back. Core keeps the error response,
+but on this failure it also rereads the saved appearance. It sends a
+complete, valid set of values to local watchers only, without retrying
+the write. A subsequent appearance write attempt supersedes that update.
+This ordering applies to changes made through the same Core, not external
+file edits. The Display row can briefly show an older read; it does not
+override a newer Home update. This does not confirm or cancel a mode preview.
+
+`tests/visus-layout.py` replays temporary settings results through a
+fictional watch and command client in the isolated display harness. It
+checks the displayed Home layout, not a real monitor or a network service.
+
 The screensaver runs on Home, not over a foreground player or active
 dialog. Start it manually from Menu on Home. Screen timeout powers down the
 display independently; choose a longer timeout than the screensaver delay

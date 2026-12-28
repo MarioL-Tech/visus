@@ -136,6 +136,84 @@ class SystemSettingsTests(unittest.TestCase):
         self.assertEqual(system.preferences(), {"textSize": 80, "timeout": 10, "saver": 1,
                          "saverMusic": False, "wallpaper": "solid", "animations": False, "homeLayout": "dock"})
 
+    def test_post_save_monitor_failure(self):
+        queued, events = [], []
+        failure = RuntimeError("Monitor unavailable")
+        self.run.side_effect = failure
+
+        def change():
+            with self.assertRaises(RuntimeError) as caught:
+                system.handle("setDisplay", {"homeLayout": "dock"}, recover=lambda *args: queued.append(args))
+            self.assertIs(caught.exception, failure)
+            self.assertEqual(len(queued), 1)
+            return queued.pop()
+
+        snapshot = change()
+        # A monitor worker can still own LOCK when the loop gets the callback.
+        with system.LOCK:
+            system.publish_recovery(*snapshot, events.append)
+        expected = system.preferences()
+        self.assertEqual(expected["homeLayout"], "dock")
+        self.assertEqual(events, [expected])
+
+        for restore in (False, True):
+            stale = change()
+            self.run.side_effect = self.command
+            system.handle("setDisplay", {"homeLayout": "classic"})
+            if restore:
+                system.handle("setDisplay", {"homeLayout": "dock"})
+            system.publish_recovery(*stale, events.append)
+            self.assertEqual(events, [expected])
+            self.run.side_effect = failure
+
+    def test_only_complete_saved_appearance_can_recover(self):
+        path = self.root / "appearance.json"
+        failure = RuntimeError("Monitor unavailable")
+        queued = []
+
+        def broken_monitor(*args):
+            if replacement is None:
+                path.unlink()
+            else:
+                path.write_text(json.dumps(replacement))
+            raise failure
+
+        self.run.side_effect = broken_monitor
+        defaults = system.preferences()
+        for replacement in (None, {}, {"homeLayout": "dock"}, dict(defaults, saverMusic=1),
+                            dict(defaults, homeLayout="unknown"), dict(defaults, timeout=False)):
+            with self.assertRaises(RuntimeError) as caught:
+                system.handle("setDisplay", {"homeLayout": "dock"}, recover=lambda *args: queued.append(args))
+            self.assertIs(caught.exception, failure)
+        self.assertEqual(queued, [])
+
+        replacement = dict(defaults, textSize=80)
+        with self.assertRaises(RuntimeError) as caught:
+            system.handle("setDisplay", {"homeLayout": "dock"}, recover=lambda *args: queued.append(args))
+        self.assertIs(caught.exception, failure)
+        self.assertEqual(queued.pop()[1], replacement)  # Reread, not the submitted patch.
+        with self.assertRaises(RuntimeError) as caught:
+            system.handle("setDisplay", {"homeLayout": "dock"}, recover=lambda *_: 1 / 0)
+        self.assertIs(caught.exception, failure)
+
+    def test_no_reconciliation_for_failed_write_or_mode_preview(self):
+        queued = []
+
+        def recover(*args):
+            queued.append(args)
+
+        with patch.object(system, "_save", side_effect=OSError):
+            with self.assertRaises(OSError):
+                system.handle("setDisplay", {"homeLayout": "dock"}, recover=recover)
+        result = system.handle("setDisplay", self.selection, recover=recover)
+        with self.assertRaises(ValueError):
+            system.handle("setDisplay", {"homeLayout": "dock"}, recover=recover)
+        system.handle("cancelDisplay", {"preview": result["preview"]})
+        self.run.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            system.handle("setDisplay", self.selection, recover=recover)
+        self.assertEqual(queued, [])
+
     def test_network_with_ipv6(self):
         self.run.side_effect = ["connected", "GENERAL.DEVICE:enp2\nGENERAL.TYPE:ethernet\n"
                                "GENERAL.STATE:100 (connected)\nIP4.ADDRESS[1]:192.0.2.2/24\n"
