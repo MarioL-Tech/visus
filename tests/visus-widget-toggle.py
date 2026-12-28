@@ -1,4 +1,4 @@
-"""A held Pause must not turn into Play. Private pointer, fictional players only."""
+"""Home Open and Play/Pause press ownership. Private pointer, fictional players only."""
 import asyncio
 import json
 from pathlib import Path
@@ -51,6 +51,7 @@ PLAYERS = """
         console.log("TOGGLE_OBS", JSON.stringify({
             glyph, held: !!area && area === oldArea && area.parent === oldDelegate,
             alive: !!oldDelegate, pid: spotifyPid, original: music === first,
+            absent: music === null, openPressed: area?.parent.index === 0,
             focused: content.activeFocus, capable: canToggleMusic, playing: music?.isPlaying,
             detail: nowPlaying, pending: !!pendingMedia
         }))
@@ -58,6 +59,7 @@ PLAYERS = """
 """
 EVENT = """
         if (e.event === "fixture") {
+            if (e.present !== undefined) fixtures = e.present ? [first, other] : []
             if (e.playing !== undefined) first.isPlaying = e.playing
             if (e.capable !== undefined) first.canTogglePlaying = e.capable
             if (e.replace !== undefined) fixtures = [e.replace ? replacement : first, other]
@@ -96,7 +98,78 @@ def prepare(root):
     shell.write_text(source)
 
 
-async def check(tv):
+async def check_open(tv, observe, button):
+    """The same tile opens Now Playing or requests the app, never both."""
+    def title():
+        ppm = subprocess.check_output(["grim", "-t", "ppm", "-g", "1333,193 282x72", "-"], env=tv.env)
+        return ppm.split(b"\n", 3)[-1]
+
+    stale = []
+    for case in ("loss", "arrival", "loss-back", "arrival-back", "object", "pid", "focus"):
+        await tv.event("navigate", page="home")
+        present = case not in ("arrival", "arrival-back", "pid")
+        await observe(present=present)
+        await button(True)
+        start = await observe(start=True)
+        assert start["openPressed"] and start["held"] and start["pid"] == 111
+        assert start["original"] == present and start["absent"] != present
+        before = title()
+        if case == "object":
+            # Same PID and labels, different matching object, then restore.
+            changed = await observe(replace=True)
+            assert not changed["original"] and not changed["absent"]
+            await observe(replace=False)
+        elif case == "pid":
+            # No matching object on either PID.
+            await tv.event("active", spotifyPid=222)
+            changed = await observe()
+            assert changed["absent"] and changed["pid"] == 222
+            await tv.event("active", spotifyPid=111)
+        elif case == "focus":
+            assert not (await observe(focus=False))["focused"]
+            await observe(focus=True)
+        else:
+            changed = await observe(present=not present)
+            assert changed["held"] and changed["absent"] == present and title() != before
+            if case.endswith("-back"):
+                await observe(present=present)
+                assert title() == before
+            else:
+                present = not present
+        end = await observe()
+        assert end["pid"] == 111 and end["focused"] and end["held"]
+        assert end["original"] == present and end["absent"] != present
+        assert not end["detail"] and not tv.calls.read_text()
+        await button(False)
+        released = await observe()
+        if released["detail"] or tv.calls.read_text():
+            stale.append((case, released["detail"], tv.calls.read_text().strip()))
+            tv.calls.write_text("")
+            await tv.event("navigate", page="home")
+
+        await button(True)
+        assert (await observe(start=True))["openPressed"]
+        assert not tv.calls.read_text()
+        await button(False)
+        assert (await observe())["detail"] == present
+        if not present:
+            await tv.expect("app.launch", {"id": "spotify"})
+        assert not tv.calls.read_text()
+
+    # The final stable click opened Now Playing. Back retains keyboard focus
+    # on Open, including when the metadata source subsequently disappears.
+    await tv.keys("Escape", "Return")
+    assert (await observe())["detail"] and not tv.calls.read_text()
+    await tv.keys("Escape")
+    await observe(present=False)
+    await tv.keys("Return")
+    await tv.expect("app.launch", {"id": "spotify"})
+    assert not (await observe())["detail"] and not tv.calls.read_text()
+    assert not stale, stale
+    print("Home Open: seven interrupted presses, seven fresh clicks and both keyboard routes passed")
+
+
+async def check(tv, *, opening=False):
     root = tv.calls.parent
     tv.start("wtype", "-s", "95000")
     writer, move, click = await virtual_pointer(root, tv.env)
@@ -129,6 +202,12 @@ async def check(tv):
         prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0, textSize=100)
         await tv.event("snapshot", active="", spotifyPid=111, preferences=prefs)
         await tv.event("navigate", page="home")
+        if opening:
+            move(1300, 245)
+            await writer.drain()
+            await asyncio.sleep(.35)
+            await check_open(tv, observe, button)
+            return
         for detail in (False, True):
             label = "Now Playing" if detail else "Home"
             if detail:
@@ -203,4 +282,5 @@ with TemporaryDirectory() as directory:
     dashboard = Path(directory)
     prepare(dashboard)
     with patch("visus_wayland.DASHBOARD", dashboard):
+        run(lambda tv: check(tv, opening=True))
         run(check)

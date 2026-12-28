@@ -20,8 +20,9 @@ Rectangle {
         height: 96; y: 11
         MouseArea {
             anchors.fill: parent
-            readonly property var target: parent.index === 2 ? widget.closeTarget :
-                parent.index === 1 ? widget.toggleTarget : null
+            // Open and Close share the parked PID and matching player (or
+            // absence). Losing that player changes Open into an app request.
+            readonly property var target: parent.index === 1 ? widget.toggleTarget : widget.closeTarget
             property var held: null
             onTargetChanged: held = null
             onPressed: held = target
@@ -29,8 +30,7 @@ Rectangle {
             onClicked: {
                 const original = held
                 held = null
-                if (parent.index === 0 || (original && original === target))
-                    widget.choose(parent.index)
+                if (original && original === target) widget.choose(parent.index)
             }
         }
     }
