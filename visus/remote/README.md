@@ -72,15 +72,31 @@ the remote at the same trusted address. You don't need to pair again.
 Older TV software cannot verify which player a tap was meant for, so
 the six playback buttons stay dimmed until the TV is updated.
 
-If controls change during a press, check the TV, release and tap again.
+If controls change during a press, release and check the TV before acting.
 **Check connection** updates the remote without retrying the command.
-Stop during a pending film review cancels it rather than closing music
-behind it. A delayed Stop must not act on a different review or player.
 
 **Control unavailable** means the TV could not safely send that command.
 Use the app's own controls. **Playback result unknown** means the player
 may already have acted. Check the TV before pressing again. Visus does
 not try another player or send a keyboard shortcut as a substitute.
+
+### Ask Actuarius: use Back to withdraw
+
+While the TV shows **Sending request**, **Request unconfirmed** or
+**Waiting for private review**, tap **Back** once, not **Stop**. Back
+goes to the screen in focus when it arrives. On a pending Ask, it tells
+the TV to withdraw that request. Returning to the mood does not confirm
+cancellation.
+
+The TV can accept the mood before **Sending request** changes. If the
+phone’s playback controls match the pending review, **Stop** ends that
+review instead of stopping music. A Stop with outdated controls is dropped
+or rejected, not redirected. Don’t repeat it: before the TV accepts the
+mood or after it accepts the Picks, a fresh Stop can close background music.
+
+For [Picks already shown](../OVERLAYS.md#one-time-assistant-invitation),
+**Back** leaves Details, then **Back** on the row dismisses it. This
+doesn’t undo sharing.
 
 ## Connecting
 
