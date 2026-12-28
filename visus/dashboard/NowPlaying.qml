@@ -5,6 +5,7 @@ import Quickshell.Services.Mpris
 Rectangle {
     id: view
     required property var player
+    required property var toggleTarget
     signal action(string command)
     signal dismissed()
     color: "#08090d"
@@ -128,7 +129,21 @@ Rectangle {
                         visible: parent.modelData === "open"; anchors.centerIn: parent
                         color: parent.chosen ? "#0a192a" : "white"; text: "Open Spotify"
                     }
-                    MouseArea { anchors.fill: parent; onClicked: view.activate(parent.modelData) }
+                    MouseArea {
+                        anchors.fill: parent
+                        // Only the toggle can change meaning without changing its action name.
+                        readonly property var target: parent.modelData === "playpause"
+                            ? view.toggleTarget : parent.modelData
+                        property var held: null
+                        onTargetChanged: held = null
+                        onPressed: held = target
+                        onCanceled: held = null
+                        onClicked: {
+                            const original = held
+                            held = null
+                            if (original && original === target) view.activate(parent.modelData)
+                        }
+                    }
                 }
             }
         }

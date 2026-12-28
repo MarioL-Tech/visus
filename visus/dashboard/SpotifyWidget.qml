@@ -5,6 +5,7 @@ Rectangle {
     id: widget
     required property var player
     required property var closeTarget
+    required property var toggleTarget
     required property real progress
     required property int selected
     signal choose(int index)
@@ -19,9 +20,8 @@ Rectangle {
         height: 96; y: 11
         MouseArea {
             anchors.fill: parent
-            // Close stays available even without metadata. A changed PID,
-            // player object or focus retires this press, even if restored.
-            readonly property var target: parent.index === 2 ? widget.closeTarget : null
+            readonly property var target: parent.index === 2 ? widget.closeTarget :
+                parent.index === 1 ? widget.toggleTarget : null
             property var held: null
             onTargetChanged: held = null
             onPressed: held = target
@@ -29,7 +29,7 @@ Rectangle {
             onClicked: {
                 const original = held
                 held = null
-                if (parent.index !== 2 || (original && original === target))
+                if (parent.index === 0 || (original && original === target))
                     widget.choose(parent.index)
             }
         }

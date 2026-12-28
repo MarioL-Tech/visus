@@ -960,6 +960,14 @@ ShellRoot {
 
         Item {
             id: content
+            // A new object retires a held press even if the old values return.
+            // Close needs only a parked PID; a toggle also needs its displayed action.
+            readonly property var musicTarget: root.home && root.spotifyPid && root.online &&
+                activeFocus && Window.active && !root.activeApp && !root.photo && !root.pendingPower &&
+                !wireless.item && !overlays.interactive && !root.saving && !wakeGuard.running
+                ? {pid: root.spotifyPid, player: root.music} : null
+            readonly property var toggleTarget: musicTarget && root.music?.canTogglePlaying
+                ? {source: musicTarget, action: root.music.isPlaying ? "pause" : "play"} : null
             width: 1920; height: 1080
             anchors.centerIn: parent
             scale: Math.min(window.width / width, window.height / height)
@@ -1185,10 +1193,8 @@ ShellRoot {
             SpotifyWidget {
                 x: 1228; y: 170
                 visible: root.home && root.spotifyPid !== 0
-                closeTarget: visible && root.online && content.activeFocus && Window.active &&
-                    !root.activeApp && !root.nowPlaying && !root.photo && !root.pendingPower &&
-                    !wireless.item && !overlays.interactive && !root.saving && !wakeGuard.running
-                    ? {pid: root.spotifyPid, player: root.music} : null
+                closeTarget: visible && !root.nowPlaying ? content.musicTarget : null
+                toggleTarget: visible && !root.nowPlaying ? content.toggleTarget : null
                 selected: root.row === 4 ? root.selected : -1
                 player: root.music
                 progress: root.trackDuration > 0 ? root.elapsed / root.trackDuration : -1
@@ -1406,6 +1412,7 @@ ShellRoot {
                 id: playerView
                 anchors.fill: parent; z: 8
                 visible: root.nowPlaying
+                toggleTarget: visible ? content.toggleTarget : null
                 player: root.music
                 onActionsChanged: {
                     const command = root.pendingMedia?.widgetCommand
