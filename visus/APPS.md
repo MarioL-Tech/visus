@@ -472,6 +472,12 @@ yet. If another controller pauses or resumes first, the dashboard also
 drops a pending toggle so it does not reverse that change. This cannot
 recall a command already sent to Core.
 
+If Home or Now Playing says **Play unconfirmed** or **Pause unconfirmed**,
+the request may already have worked. Don't press Play/Pause again to check.
+From the Home widget, select the track title and press OK. In Now Playing,
+move right to **Open Spotify** and press OK. Check the player there. Opening
+Spotify is separate from asking it to play or pause.
+
 Opening another app or playing a local file pauses the TV's Spotify
 session first. Browsing local folders alone doesn't pause it. Home,
 Stop on the other player, or the end of a film brings the paused player

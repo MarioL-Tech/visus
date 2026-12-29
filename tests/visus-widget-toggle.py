@@ -287,7 +287,7 @@ exit 0
 """
 
 
-def instrument(path, replay):
+def instrument(path, replay, *, outcome_replay=False):
     source = path.read_text()
 
     def after(anchor, extra):
@@ -312,8 +312,24 @@ def instrument(path, replay):
                 firstFile: !!pendingMedia && pendingMedia.command[1] === "media.play" &&
                            JSON.parse(pendingMedia.command[2]).file === "A.mp4",
                 fileFailure: message === "Playback request unconfirmed · Check playback before pressing OK again",
-                failed: message === widgetFailure, ordinary: message === "Action unavailable"
+                failed: message === widgetFailure, ordinary: message === "Action unavailable",
+                feedback: message, choice: playerView.choice, hint: toggleHint,
+                specific: overlays.current?.text === "Playback result unknown · check the player"
             }))
+            return
+        }""")
+    if outcome_replay:
+        # Retain the completed failure only in a separate session. The old
+        # exit is an injected signal, not another client or stdin command.
+        after("id: root\n", "    property var oldToggle: null")
+        after('root.message = mediaStarted && toggleFailure ? toggleFailure : "Action unavailable"', """
+                if (toggleFailure && !root.oldToggle) { root.oldToggle = invocation; return }""")
+        after("function eventReceived(e) {", """
+        if (e.event === "replay") {
+            const current = pendingMedia
+            oldToggle.exited(7, 0)
+            if (current && pendingMedia === current && current.mediaStarted && !message)
+                console.log("Injected old exit ignored")
             return
         }""")
     if replay:
@@ -481,6 +497,126 @@ async def startup(tv, replay):
         await writer.wait_closed()
 
 
+async def outcome(tv, replay):
+    """Started command with no reply. No Core, MPRIS or actual Spotify."""
+    root = tv.calls.parent
+    tv.start("wtype", "-s", "90000")
+    reject = root / "reject"
+
+    def log():
+        return (root / "log").read_text(errors="replace")
+
+    async def inspect(detail, pending=False):
+        samples = log().count("Client view ")
+        await tv.event("inspect")
+        trace = log()
+        assert trace.count("Client view ") == samples + 1
+        state = json.loads(trace.rsplit("Client view ", 1)[1].splitlines()[0])
+        assert state["live"] and state["detail"] == detail, state
+        assert state["pending"] == state["started"] == state["running"] == pending, state
+        assert not any(word in trace for word in ("TypeError", "ReferenceError", "Binding loop", "Invalid Core event"))
+        return state
+
+    def painted(detail):
+        y = 932 if detail else 485
+        frame = subprocess.check_output(["grim", "-t", "ppm", "-g", f"90,{y} 1510x60", "-"], env=tv.env)
+        return frame.split(b"\n", 3)[-1].count(bytes.fromhex("c2eaff"))
+
+    def counts(starts, failures, injected=0):
+        trace = log()
+        assert trace.count("Widget reserved") == trace.count("Widget started") == starts
+        assert trace.count("Injected old exit ignored") == injected
+        assert trace.count("Widget exited 7 0") == failures + injected
+        assert not tv.calls.read_text()
+        assert (root / "watches").read_text().splitlines() == ["ready"]
+
+    prefs = dict(homeLayout="classic", animations=False, wallpaper="solid", saver=0, timeout=0, textSize=100)
+    await tv.event("snapshot", active="", spotifyPid=111, preferences=prefs)
+    await tv.event("navigate", page="home")
+    await tv.keys("Up", "Right")
+    reject.touch()
+    if replay:
+        await tv.keys("Return")
+        await tv.expect("spotify.control", {"pid": 111, "command": "pause"})
+        assert (await inspect(False))["feedback"] == "Pause unconfirmed"
+        # Another object with the same name and PID, then the original.
+        await tv.event("fixture", replace=True)
+        await tv.event("fixture", replace=False)
+        assert not (await inspect(False))["feedback"]
+        counts(1, 1)
+
+        reject.unlink()
+        gate = root / "gate"
+        os.mkfifo(gate)
+        with gate.open("r+b", buffering=0) as release:
+            await tv.keys("Return")
+            await tv.expect("spotify.control", {"pid": 111, "command": "pause"})
+            await tv.event("replay")
+            assert not (await inspect(False, pending=True))["feedback"]
+            await tv.keys("Return")  # Still reserved, no second request.
+            counts(2, 1, injected=1)
+            release.write(b"finish\n")
+            await tv.wait_for(lambda: "Widget exited 0 0" in log())
+        gate.unlink()
+        assert not (await inspect(False))["feedback"]
+        reject.touch()
+        await tv.keys("Right", "Return")
+        await tv.expect("spotify.control", {"pid": 111, "command": "stop"})
+        assert (await inspect(False))["ordinary"]
+        counts(3, 2, injected=1)
+        print("Same-PID return, old exit during fresh Pause, duplicate OK and unchanged Close passed", flush=True)
+        return
+
+    for detail, command in ((False, "pause"), (True, "play")):
+        if detail:
+            await tv.event("fixture", playing=False)
+            await tv.keys("Left", "Return")
+        before = await inspect(detail)
+        if detail:
+            assert before["choice"] == "playpause"
+        blank = painted(detail)
+        await tv.keys("Return")
+        await tv.expect("spotify.control", {"pid": 111, "command": command})
+        await tv.wait_for(lambda: log().count("Widget exited 7 0") == 1 + int(detail))
+        after = await inspect(detail)
+        ink = painted(detail)
+        counts(1 + int(detail), 1 + int(detail))
+        hint = "Choose Open Spotify to check" if detail else "Check via the track title → Open Spotify"
+        assert after["feedback"] == command.title() + " unconfirmed"
+        assert after["hint"] == after["feedback"] + " · " + hint
+        assert blank == 0 and ink > 100, (detail, blank, ink)
+        print(command, "started, exit 7, unconfirmed; label pixels", blank, ink, flush=True)
+
+        reject.unlink()
+        if not detail:
+            await tv.keys("Left", "Return")  # Track title, not a second Pause.
+        await tv.keys("Right")
+        assert (await inspect(True))["choice"] == "open"
+        await tv.keys("Return")
+        await tv.expect("app.launch", {"id": "spotify"})
+        assert not (await inspect(True))["feedback"]
+        counts(1 + int(detail), 1 + int(detail))
+        if not detail:
+            await tv.keys("Escape")
+            reject.touch()
+    print("Both Open Spotify routes requested once each, no extra Play or Pause", flush=True)
+
+    await tv.keys("Left")
+    reject.touch()
+    notice = dict(id="fixture", revision=1, type="media", focus=False, remainingMs=2800,
+                  components=[], text="Playback result unknown · check the player")
+    await tv.event("overlay", layers=dict(overlay=notice))
+    await tv.keys("Return")
+    await tv.expect("spotify.control", {"pid": 111, "command": "play"})
+    shown = await inspect(True)
+    assert shown["specific"] and shown["feedback"] == "Play unconfirmed"
+    await tv.event("active", spotifyPid=222)
+    await tv.event("active", spotifyPid=111)
+    assert not (await inspect(False))["hint"]
+    counts(3, 3)
+    print("Specific Core notice retained; changed PID and return cleared local warning", flush=True)
+
+
 async def file_startup(tv, replay):
     """Empty placeholder rows and the same inert visusctl. No Core or player."""
     root = tv.calls.parent
@@ -637,7 +773,13 @@ with TemporaryDirectory() as directory:
     dashboard = Path(directory)
     prepare(dashboard)
     with patch("visus_wayland.DASHBOARD", dashboard):
-        if sys.argv[1:] in (["--startup"], ["--file-startup"]):
+        if sys.argv[1:] == ["--outcome"]:
+            for replay in (False, True):
+                if replay:
+                    prepare(dashboard)
+                instrument(dashboard / "shell.qml", False, outcome_replay=replay)
+                run(lambda tv: outcome(tv, replay), STUB)
+        elif sys.argv[1:] in (["--startup"], ["--file-startup"]):
             trial = startup if sys.argv[1] == "--startup" else file_startup
             for replay in (False, True):
                 shell = dashboard / "shell.qml"

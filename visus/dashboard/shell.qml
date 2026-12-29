@@ -254,6 +254,11 @@ ShellRoot {
     readonly property bool browsing: page === "Videos" || page === "Music"
     property var pendingMedia: null
     readonly property string widgetFailure: "Spotify control unavailable · Check playback before trying again"
+    readonly property string playUnconfirmed: "Play unconfirmed"
+    readonly property string pauseUnconfirmed: "Pause unconfirmed"
+    readonly property string toggleHint: message === playUnconfirmed || message === pauseUnconfirmed
+        ? message + (nowPlaying ? " · Choose Open Spotify to check" : " · Check via the track title → Open Spotify")
+        : ""
     property var launchRequest: null
     readonly property string missingApp: "App not installed. Check Settings → Applications."
     readonly property bool compact: ["apps", "settings", "pick"].includes(page)
@@ -374,6 +379,7 @@ ShellRoot {
         elapsed = trackDuration > 0 && music ? Math.max(0, Math.min(music.position, trackDuration)) : 0
     }
     onMusicChanged: {
+        if (toggleHint) message = ""
         if (pendingMedia?.widgetCommand) withdrawMedia()
         if (!music) nowPlaying = false
         sampleMusic()
@@ -400,6 +406,7 @@ ShellRoot {
         if (!canToggleMusic && row === 4 && selected === 1) selected = 0
     }
     onSpotifyPidChanged: {
+        if (toggleHint) message = ""
         if (pendingMedia?.widgetCommand) withdrawMedia()
         // Never carry a focused playback command over to a different browser.
         nowPlaying = false
@@ -464,6 +471,7 @@ ShellRoot {
     }
 
     function withdrawMedia() {
+        if (toggleHint) message = ""
         if (!pendingMedia) return
         // Stopping a local client cannot recall a command submitted to Core.
         const client = pendingMedia
@@ -508,6 +516,8 @@ ShellRoot {
             call.askStartup.start()
         }
         if (name === "spotify.control") call.widgetCommand = data.command
+        // Keep the action from the original icon, not the state at exit.
+        if (toggle) call.toggleFailure = payload.command === "play" ? playUnconfirmed : pauseUnconfirmed
         if (media) {
             pendingMedia = call
             call.mediaStartup.start()
@@ -531,6 +541,7 @@ ShellRoot {
                 }
             }
             property string widgetCommand: ""
+            property string toggleFailure: ""
             property bool mediaStarted: false
             property bool mediaRetired: false
             property bool deferredCheck: false
@@ -587,7 +598,10 @@ ShellRoot {
                     else root.withdrawFilm()
                 }
                 if (command[1] === "assistant.withdraw") { destroy(); return }
-                if ((code !== 0 || status !== 0) && !root.pendingPower) root.message = "Action unavailable"
+                // Only the still-current client reached here. Once started,
+                // a failed exit cannot tell us whether the player acted.
+                if ((code !== 0 || status !== 0) && !root.pendingPower)
+                    root.message = mediaStarted && toggleFailure ? toggleFailure : "Action unavailable"
                 destroy()
             }
         }
@@ -624,6 +638,7 @@ ShellRoot {
         if (e.active !== undefined) {
             launchRequest = null
             activeApp = e.active
+            if (activeApp && toggleHint) message = ""
             if (activeApp && (activeApp !== "mpv" || pendingMedia?.widgetCommand)) withdrawMedia()
             else if (!activeApp && pendingMedia?.deferredCheck) pendingMedia.checkStartup()
         }
@@ -1384,7 +1399,7 @@ ShellRoot {
                 y: root.dock ? 625 : root.home ? 485 : root.page === "apps" ? 1007 : 969
                 width: Math.min(1400, parent.width - x - 88)
                 text: root.browsing && library.count && library.currentIndex < 0
-                      ? "File removed · Down to select another" : root.pinHint || root.message ||
+                      ? "File removed · Down to select another" : root.pinHint || root.toggleHint || root.message ||
                         (youtubeChoice.eligible && !youtubeChoice.visible && root.row === 1 &&
                          root.tiles[root.selected]?.action === "youtube" ? youtubeChoice.tileHint : "")
                 visible: !root.reviewingOutputs
@@ -1503,8 +1518,8 @@ ShellRoot {
                 toggleTarget: visible ? content.toggleTarget : null
                 Label {
                     x: 144; y: 932
-                    visible: root.message === root.widgetFailure
-                    text: root.widgetFailure
+                    visible: root.message === root.widgetFailure || !!root.toggleHint
+                    text: root.toggleHint || root.widgetFailure
                     color: "#c2eaff"
                 }
                 player: root.music
