@@ -310,9 +310,14 @@ class Core:
                 if target is not None:
                     return  # The old Quick settings menu was already dismissed.
                 raise RuntimeError("Player changed")
-            if action == "app.launch" and original_player(data) and (
-                    self.media.apps.active == "spotify" or self.media.held):
-                raise ValueError("Stop Spotify first")
+            if action == "app.launch":
+                if original_player(data) and (self.media.apps.active == "spotify" or self.media.held):
+                    raise ValueError("Stop Spotify first")
+                # Only a recognized destination can dismiss an active share.
+                # Installed-client checks still happen after dismissal.
+                app = data["id"]
+                if app not in FORMATS and app not in CLIENTS:
+                    raise ValueError()
             if self.media.held and action == "app.reset" and data.get("id") == "spotify":
                 raise ValueError("Stop Spotify first")
             if action == "spotify.control":
@@ -341,18 +346,15 @@ class Core:
                 finally:
                     self.browser_starting = False
             elif action == "app.launch":
-                app = data["id"]
                 if app in FORMATS:
                     await self.media.home(keep_music=True)
                     self.emit("navigate", private=True, page=app)
-                elif app in CLIENTS:
+                else:
                     self.browser_starting = app == "browser"
                     try:
                         await self.media.launch(data)
                     finally:
                         self.browser_starting = False
-                else:
-                    raise ValueError()
             elif action == "media.play":
                 await self.media.play(data)
                 self.notify("media", self.media.title)

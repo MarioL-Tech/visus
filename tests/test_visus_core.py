@@ -2613,6 +2613,55 @@ class CoreTest(unittest.IsolatedAsyncioTestCase):
             spawn.assert_awaited_once()
             self.assertEqual(self.core.handoff, handoff + 2)
 
+    async def test_unknown_launch_preserves_active_share(self):
+        receiver = self.core.photos
+        self.addCleanup(receiver.close)
+        for local in (True, False):
+            for destination in ("youtube", "Videos"):
+                with self.subTest(local=local, destination=destination), \
+                        patch.object(self.core.media, "launch") as launch, \
+                        patch.object(self.core.media, "home") as home, \
+                        patch("apps.Apps._status", return_value={}):
+                    receiver.open()
+                    offer = receiver.offer("fixture", "Test", {"width": 1, "height": 1})
+                    receiver.approve(offer["id"])
+                    receiver.append("fixture", offer["id"], 0, b"RGB")
+                    self.assertEqual(receiver.phase, "showing")
+                    snapshot, deadline = receiver.snapshot(), receiver.deadline
+                    file, handoff = receiver.file, self.core.handoff
+                    view = await self.phone_view()
+
+                    # Preserve original-player policy ahead of ID validation.
+                    error = ValueError if local else web.HTTPForbidden
+                    with self.assertRaises(error) as invalid:
+                        await self.core.handle("app.launch", {"id": "unknown", "original": True}, local)
+                    if local:
+                        self.assertEqual(str(invalid.exception), "Invalid original player request")
+                    with self.assertRaises(ValueError) as unknown:
+                        await self.core.handle("app.launch", {"id": "unknown"}, local)
+                    self.assertEqual(unknown.exception.args, ())
+                    self.assertEqual(receiver.snapshot(), snapshot)
+                    self.assertEqual(receiver.deadline, deadline)
+                    self.assertEqual(receiver.owner, "fixture")
+                    self.assertIs(receiver.file, file)
+                    self.assertFalse(file.closed)
+                    self.assertEqual(self.core.handoff, handoff)
+                    self.assertEqual(await self.phone_view(), view)
+                    launch.assert_not_awaited()
+                    home.assert_not_awaited()
+
+                    await self.core.handle("app.launch", {"id": destination}, local)
+                    self.assertIsNone(receiver.snapshot())
+                    self.assertTrue(file.closed)
+                    self.assertEqual(self.core.handoff, handoff + 1)
+                    self.assertNotEqual(await self.phone_view(), view)
+                    if destination == "youtube":
+                        launch.assert_awaited_once_with({"id": "youtube"})
+                        home.assert_not_awaited()
+                    else:
+                        home.assert_awaited_once_with(keep_music=True)
+                        launch.assert_not_awaited()
+
     async def test_missing_client_dismisses_receiver_but_keeps_parked_music(self):
         media, receiver = self.core.media, self.core.photos
         media.apps.current = "spotify"
