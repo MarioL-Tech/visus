@@ -11,6 +11,18 @@ from unittest.mock import patch
 from visus_wayland import DASHBOARD, require_private, run, virtual_pointer, wait_for_dock
 
 
+HINT = "FlowTube unavailable  ·  OK for options"
+
+# Intercept only the command client, not the chooser or its exit handling.
+REPLIES = """
+if [ -f launch-result ]; then
+    read -r code < launch-result
+    echo "$1 $2" >> calls
+    exit "$code"
+fi
+"""
+
+
 # Inspect actual text and geometry as well as dispatch. The observer never
 # activates the choice. Only keys and the private pointer do that.
 OBSERVE = """
@@ -27,7 +39,7 @@ OBSERVE = """
             visit(youtubeChoice.visible ? youtubeChoice : content)
             console.log("CHOICE_OBS", JSON.stringify({
                 page, row, selected, online, labels, preference:youtubeChoice.preference,
-                opened:youtubeChoice.visible, cursor:youtubeChoice.cursor
+                opened:youtubeChoice.visible, cursor:youtubeChoice.cursor, pending:!!launchRequest
             }))
             return
         }
@@ -63,7 +75,12 @@ def prepare(root, installed):
         # The shipped source has no path to this stand-in.
         choice.write_text(choice.read_text().replace(disabled, """
             readonly property QtObject flowClient: QtObject {
-                function open() { console.log("FLOW_MARKER") }
+                property int attempts: 0
+                function open() {
+                    if (++attempts === 1) { console.log("FLOW_MARKER"); return true }
+                    console.log("FLOW_REFUSED")
+                    return false
+                }
             }
         """))
 
@@ -76,7 +93,7 @@ async def check(tv, setting, installed, layout):
     root = tv.calls.parent
     tv.start("wtype", "-s", "90000")
     writer, move, click = await virtual_pointer(root, tv.env)
-    native = samples = 0
+    native = refused = samples = 0
 
     def trace():
         return (root / "log").read_text(errors="replace")
@@ -84,6 +101,7 @@ async def check(tv, setting, installed, layout):
     def quiet():
         assert not tv.calls.read_text(), tv.calls.read_text()
         assert trace().count("FLOW_MARKER") == native
+        assert trace().count("FLOW_REFUSED") == refused
 
     async def observe(opened, *titles):
         nonlocal samples
@@ -113,9 +131,18 @@ async def check(tv, setting, installed, layout):
         await tv.expect("app.launch", {"id": "youtube"})
         quiet()
 
-    async def grid():
-        item = await observe(False, "YouTube", label)
+    def painted():
+        frame = subprocess.check_output(["grim", "-t", "ppm", "-g", "94,1007 1100x50", "-"], env=tv.env)
+        return frame.count(bytes.fromhex("c2eaff")) > 50
+
+    async def grid(feedback=None):
+        footer = feedback or (HINT if preference == "flowtube" and not installed else None)
+        item = await observe(False, "YouTube", label, *([footer] if footer else []))
         assert (item["page"], item["row"], item["selected"]) == ("apps", 1, 1)
+        assert any(row[0] == HINT for row in item["labels"]) == (footer == HINT)
+        assert not item["pending"]
+        if footer:
+            await tv.wait_for(painted)
         quiet()
 
     async def review():
@@ -124,6 +151,43 @@ async def check(tv, setting, installed, layout):
         item = await observe(True, title, "Back", "Official YouTube", "Choose for this launch only")
         assert item["cursor"] == 0
         quiet()
+
+    async def fallback():
+        # Back out even after highlighting Official. No implicit handoff.
+        await tv.keys("Down")
+        assert (await observe(True, "Official YouTube"))["cursor"] == 1
+        await tv.keys("Escape")
+        await grid()
+        await tv.keys("Left")
+        assert not any(row[0] == HINT for row in (await observe(False))["labels"])
+        await tv.wait_for(lambda: not painted())
+        await tv.keys("Right")
+        await grid()
+
+        # Only a fresh explicit choice may issue each request. The error
+        # has priority over the grid hint; leaving Apps clears the notice.
+        for code, feedback in ((42, "App not installed. Check Settings → Applications."),
+                               (1, "Action unavailable"), (0, None)):
+            (root / "launch-result").write_text(f"{code}\n")
+            await tv.keys("Return")
+            await review()
+            await tv.keys("Down")
+            assert (await observe(True, "Official YouTube"))["cursor"] == 1
+            quiet()
+            await tv.keys("Return")
+            await official()
+            await grid(feedback)
+            if not code:
+                # Fictional watch transition only, not a playback receipt.
+                await tv.event("active", active="youtube")
+                await tv.event("active", active="")
+            await tv.keys("Escape")
+            assert (await observe(False))["page"] == "home"
+            await tv.keys("Return", "Right")
+            await grid()
+        await tv.keys("Return")
+        await review()
+        print("Unavailable: cancel, Official exits 42/1/0, fresh Apps visits and Back-first passed", flush=True)
 
     try:
         await snapshot()
@@ -145,6 +209,11 @@ async def check(tv, setting, installed, layout):
             await official()
         elif preference == "flowtube" and installed:
             native += 1
+            await grid()
+            # A refused fictional handoff must not launch official YouTube.
+            await tv.keys("Return")
+            refused += 1
+            await grid()
         else:
             await review()
             await tv.keys("Escape")
@@ -161,6 +230,8 @@ async def check(tv, setting, installed, layout):
             await grid()
             await tv.keys("Return")
             await review()  # One-off never becomes the default.
+            if setting is None:
+                await fallback()
             if installed:
                 await tv.keys("Down", "Return")
                 native += 1
@@ -185,7 +256,7 @@ async def check(tv, setting, installed, layout):
                 await tv.keys("Escape")
         await grid()
         assert not any(key in trace() for key in ("ReferenceError", "TypeError", "Binding loop", "Invalid Core event"))
-        print("Apps YouTube", setting, installed, layout, "native markers", native, flush=True)
+        print("Apps YouTube", setting, installed, layout, "native markers", native, "refused", refused, flush=True)
     finally:
         writer.close()
         await writer.wait_closed()
@@ -204,7 +275,7 @@ def trial(setting, installed, layout):
         root = Path(directory)
         prepare(root, installed)
         with patch("visus_wayland.DASHBOARD", root), patch("subprocess.Popen", session):
-            run(lambda tv: check(tv, setting, installed, layout))
+            run(lambda tv: check(tv, setting, installed, layout), replies=REPLIES)
 
 
 async def gestures(tv):

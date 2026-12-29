@@ -16,6 +16,8 @@ Rectangle {
     readonly property string tileDetail: preference === "official" ? "Official" :
         preference === "ask" ? "Ask every time" :
         preference === "flowtube" ? "FlowTube" : "Check setting"
+    readonly property string tileHint: preference === "flowtube" && !flowClient
+        ? "FlowTube unavailable  ·  OK for options" : ""
     readonly property var choices: flowClient && preference === "ask"
         ? ["Back", "FlowTube", "Official YouTube"] : ["Back", "Official YouTube"]
     property int cursor: 0

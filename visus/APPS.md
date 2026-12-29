@@ -523,9 +523,12 @@ Test playback, ad transitions and account restrictions with a real session.
 ### Apps → YouTube
 
 The tile shows its destination under the title. **FlowTube is not installed
-or launched by this version.** If the tile says FlowTube, opening it shows
-**FlowTube unavailable** with Back selected. Press Down and OK to request
-official YouTube just this once. There is no automatic fallback.
+or launched by this version.** When FlowTube is preferred but unavailable,
+highlighting YouTube shows **FlowTube unavailable · OK for options**.
+Press OK to review the choices. **Back** starts selected and returns to
+Apps without launching anything. Press Down and OK on **Official YouTube**
+to request it just this once. There is no automatic fallback. The next
+visit to the tile still uses the owner's preference.
 
 The owner can set `services.visus.appsYouTube` in the NixOS configuration:
 

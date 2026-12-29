@@ -1384,7 +1384,9 @@ ShellRoot {
                 y: root.dock ? 625 : root.home ? 485 : root.page === "apps" ? 1007 : 969
                 width: Math.min(1400, parent.width - x - 88)
                 text: root.browsing && library.count && library.currentIndex < 0
-                      ? "File removed · Down to select another" : root.pinHint || root.message
+                      ? "File removed · Down to select another" : root.pinHint || root.message ||
+                        (youtubeChoice.eligible && !youtubeChoice.visible && root.row === 1 &&
+                         root.tiles[root.selected]?.action === "youtube" ? youtubeChoice.tileHint : "")
                 visible: !root.reviewingOutputs
                 color: root.pendingPower ? "#ffcc7b" : "#c2eaff"
             }
