@@ -395,7 +395,7 @@ const textWarning = document.createElement('div');
 textWarning.id = 'text-limit';
 textWarning.setAttribute('role', 'alert');
 $('#keyboard').after(textWarning);
-$('#text').setAttribute('aria-describedby', textWarning.id);
+$('#text').setAttribute('aria-describedby', textWarning.id + ' text-help');
 
 function textOverflow(blocked) {
   if (blocked === textBlocked) return;

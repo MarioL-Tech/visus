@@ -275,6 +275,31 @@ async function enterActivations(wc, js, click, waitFor, expect, enter) {
   console.log('Back, OK and Touch Enter ignored repeats before and after the reply');
 }
 
+async function checkTextHelp(wc, js, stage) {
+  const help = await js(`(() => {
+    const note = $('#text-help'), field = $('#text'), form = $('#keyboard');
+    const box = note.getBoundingClientRect();
+    const controls = [field, ...document.querySelectorAll('#touch button')];
+    const fits = controls.every(control => {
+      const rect = control.getBoundingClientRect();
+      return rect.width >= 44 && rect.height >= 44 && rect.top >= 0 && rect.bottom <= innerHeight &&
+        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === control;
+    });
+    return {
+      visible:fits && box.height > 0 && box.top >= $('#pad').getBoundingClientRect().bottom &&
+        box.bottom <= form.getBoundingClientRect().top && note.scrollWidth <= note.clientWidth &&
+        document.documentElement.scrollWidth <= innerWidth,
+      guidance:note.innerText, warning:$('#text-limit').textContent
+    };
+  })()`);
+  assert(help.visible, stage + ': guidance and touch controls must fit');
+  assert.match(help.guidance, /TV cursor.*focused.*Never send secrets/, stage);
+  const {nodes} = await wc.debugger.sendCommand('Accessibility.getFullAXTree');
+  const field = nodes.find(n => n.role?.value === 'textbox' && n.name?.value === 'Text for TV');
+  assert(field?.description?.value.includes(help.guidance), stage + ': missing field guidance');
+  if (help.warning) assert(field.description.value.includes(help.warning), stage + ': missing field warning');
+}
+
 async function textSubmissions(wc, js, click, waitFor, expect, enter) {
   const edit = text => js(`{
     $('#text').value = ${JSON.stringify(text)};
@@ -296,9 +321,11 @@ async function textSubmissions(wc, js, click, waitFor, expect, enter) {
     });
   }`);
   wc.debugger.attach();
+  await checkTextHelp(wc, js, 'empty');
   for (const reason of ['repeat', 'success', 'edit', 'lost', 'malformed', 'queued', 'stale', 'blur', 'prior-error']) {
     const queued = ['queued', 'stale', 'blur', 'prior-error'].includes(reason);
     await edit('Orbit');
+    if (reason === 'edit') await checkTextHelp(wc, js, 'filled');
     // Delay the intercepted response, not the request. Never send text to a TV.
     await js(`{
       const request = window.fetch;
@@ -329,7 +356,10 @@ async function textSubmissions(wc, js, click, waitFor, expect, enter) {
       await edit('Comet');
       await edit('Orbit'); // The same characters now belong to a newer edit.
     }
-    if (reason === 'edit') await edit('Comet');
+    if (reason === 'edit') {
+      await edit('Comet');
+      await checkTextHelp(wc, js, 'changed while sending');
+    }
     assert.equal(await js("pending.filter(p => p.action === 'input.text').length"), Number(queued));
     if (reason === 'stale') await js('pending[0].start.time -= 3000');
     if (reason === 'blur') {
@@ -348,6 +378,7 @@ async function textSubmissions(wc, js, click, waitFor, expect, enter) {
     }
     const draft = ['success', 'queued'].includes(reason) ? '' : reason === 'edit' ? 'Comet' : 'Orbit';
     assert.equal(await js("$('#text').value"), draft, reason);
+    if (reason === 'edit') await checkTextHelp(wc, js, 'changed after acknowledgement');
     assert.deepEqual(calls, [], reason + ' submitted again');
     if (draft) {
       await click(button);
@@ -449,9 +480,10 @@ async function textLimit(wc, js, click, waitFor, expect, enter) {
   const select = (start, end) => js(`$('#text').setSelectionRange(${start}, ${end})`);
   const fit = 'x'.repeat(256);
   const warning = `(() => {
-    const field = $('#text'), note = document.getElementById(field.getAttribute('aria-describedby'));
+    const field = $('#text'), note = $('#text-limit');
     const rect = note.getBoundingClientRect();
-    return note.getAttribute('role') === 'alert' && note.textContent.includes('Nothing added') &&
+    return field.getAttribute('aria-describedby').split(' ').includes(note.id) &&
+      note.getAttribute('role') === 'alert' && note.textContent.includes('Nothing added') &&
       field.getAttribute('aria-invalid') === 'true' && $('#keyboard button').disabled &&
       rect.height > 0 && rect.top >= $('#keyboard').getBoundingClientRect().bottom &&
       rect.bottom <= innerHeight && note.scrollWidth <= note.clientWidth &&
@@ -471,6 +503,7 @@ async function textLimit(wc, js, click, waitFor, expect, enter) {
   await insert(fit + 'y');
   assert.equal(await js("$('#text').value"), '');
   assert(await js(warning));
+  await checkTextHelp(wc, js, 'overflow');
   await insert(fit);
   await send(fit);
 
@@ -994,8 +1027,8 @@ async function run() {
   await js(`$('#text').value='München'; $('#keyboard').requestSubmit()`);
   await expect('input.text', { text: 'München' });
   assert(await js("!$('#text').value"));
-  win.setContentSize(320, 740);
-  await waitFor('innerWidth === 320');
+  win.setContentSize(320, 568);
+  await waitFor('innerWidth === 320 && innerHeight === 568');
   await textSubmissions(wc, js, click, waitFor, expect, enter);
   await textAcknowledgements(js, click, waitFor, expect);
   await actionResults(js, click, waitFor, expect);

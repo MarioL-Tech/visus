@@ -17,13 +17,19 @@ the browser is normal and does not by itself cancel your selection.
 
 Tap **Touch & type** to move the pointer, tap to click, or send text to a focused TV field. The text field is visible; do not use it for secrets. Apps determine which input and playback controls they support. Only the public UI shell is cached. A network connection is required; the remote never replays requests after reconnecting.
 
-While **Send** says **Sending**, you can edit the text but cannot send
-another draft. The field clears only when Visus Core acknowledges the
-command and you haven't edited the draft since sending. That reply does
-not confirm that the text appeared in the TV app. If the reply is missing
-or unclear, check the TV and the focused field before tapping
-**Send** again. The separate **Enter** button sends a key to the TV,
-not the text in the draft. With a keyboard focused on **Back**, **Remote → OK**
+**Check the cursor on the TV before tapping Send.** Keep that field
+focused while **Sending**. Text can wait behind another command. If you
+leave search or switch apps, it may go to a different field or nowhere.
+The app name on the phone does not tell you which field has focus.
+
+Editing the draft does not change or cancel text you already sent or
+queued. You cannot send another draft while **Sending**. An acknowledgement
+from Visus Core clears an unchanged draft, but does not prove that the
+text appeared in the right place. **Check the TV before pressing Enter
+or sending again**, even if the draft cleared or the reply never arrived.
+The separate **Enter** button sends a key to the TV, not the draft.
+
+With a keyboard focused on **Back**, **Remote → OK**
 or **Touch & type → Enter**, release Enter and press again to send
 another key. Holding it does not repeat these buttons. With the touchpad
 focused, press Enter once per click. Sliding still moves the pointer.

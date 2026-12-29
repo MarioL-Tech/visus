@@ -121,6 +121,7 @@ footer { border-top: 1px solid #ffffff1a; }
   transform: none;
 }
 input { flex: 3; background: #080f1c; padding: 0 12px; }
+#text-help { margin: 0; font-size: .9rem; line-height: 1.3; }
 #keyboard { min-width: 0; }
 #keyboard button { flex: 0 0 6em; }
 #keyboard button:disabled { opacity: .65; }
