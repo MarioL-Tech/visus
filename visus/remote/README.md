@@ -29,8 +29,10 @@ another key. Holding it does not repeat these buttons. With the touchpad
 focused, press Enter once per click. Sliding still moves the pointer.
 
 The phone field holds 256 UTF-16 units (some symbols count as two).
-If the browser reports a typed insertion that won't fit before adding
-it and lets the remote cancel it, the whole insertion is refused.
+If the browser reports typed text or a single-line paste before adding it
+and lets the remote cancel the edit, text that won't fit is refused in full.
+Check pasted text before sending: some browsers may omit or shorten
+the reported text, so a cut-off paste can go undetected.
 **Too long** means nothing from that edit was added. Edit the field,
 check the result, then tap **Send**. This does not cancel an earlier
 submission. Not every input method reports edits this way.

@@ -529,6 +529,86 @@ async function textLimit(wc, js, click, waitFor, expect, enter) {
   wc.debugger.detach();
 }
 
+// Synthetic beforeinput only. This tests what the remote does with the
+// supplied string, not what a particular browser exposes during a paste.
+async function pasteLimit(js, click, waitFor, expect) {
+  const full = 'x'.repeat(256);
+  const probe = (start, end, data, options = {}) => js(`(() => {
+    const field = $('#text');
+    field.focus();
+    field.setSelectionRange(${start}, ${end}, 'backward');
+    const before = field.value, revision = draftRevision, direction = field.selectionDirection;
+    const event = new InputEvent('beforeinput', {
+      bubbles:true, cancelable:true, inputType:'insertFromPaste',
+      data:${JSON.stringify(data)}, ...${JSON.stringify(options)}
+    });
+    field.dispatchEvent(event);
+    return {
+      canceled:event.defaultPrevented, warning:textBlocked, disabled:sendText.disabled,
+      revisions:draftRevision - revision,
+      preserved:field.value === before && field.selectionStart === ${start} &&
+        field.selectionEnd === ${end} && field.selectionDirection === direction
+    };
+  })()`);
+  const allowed = {canceled:false, warning:false, disabled:false, revisions:0, preserved:true};
+  const blocked = {canceled:true, warning:true, disabled:true, revisions:1, preserved:true};
+  await js(`$('#text').value = '${full}'; $('#text').dispatchEvent(new Event('input',{bubbles:true}))`);
+  for (const [data, options] of [[null, {}], ['', {}], ['ab', {}], ['🪐', {}],
+    ['abc', {cancelable:false}], ['abc', {isComposing:true}], ['abc', {inputType:'insertReplacementText'}],
+    ['a\nb', {}], ['a\rb', {}], ['a\u2028b', {}]]) {
+    assert.deepEqual(await probe(10, 12, data, options), allowed, 'Unobservable or fitting paste changed the draft');
+  }
+  assert.deepEqual(await probe(0, 256, full), allowed, 'Exact full replacement');
+  assert.deepEqual(await probe(254, 256, '🪐'), allowed, 'Two units fit at the end');
+  assert.deepEqual(await probe(10, 12, 'abc'), blocked, 'Oversized middle replacement');
+  assert.deepEqual(await probe(0, 256, full + 'y'), blocked, 'Oversized full replacement');
+  assert.deepEqual(await probe(255, 256, '🪐'), blocked, 'Two units replacing one');
+  assert.deepEqual(await probe(256, 256, 'z'), blocked, 'Append at capacity');
+  await click('#keyboard button');
+  await js("$('#keyboard').requestSubmit()");
+  assert.deepEqual(calls, [], 'Blocked paste submitted');
+  // An admitted event alone is not a correction. Model a subsequent edit
+  // explicitly; dispatching beforeinput does not change a field's value.
+  const correction = async replacement => {
+    assert.deepEqual(await probe(10, 12, replacement), {...allowed, warning:true, disabled:true},
+      'Warning cleared before the correcting input');
+    await js(`{
+      $('#text').setRangeText('${replacement}', 10, 12, 'end');
+      $('#text').dispatchEvent(new Event('input', {bubbles:true}));
+    }`);
+    assert(await js("!sendText.disabled && !$('#text-limit').textContent"), 'Correction did not restore Send');
+  };
+  await correction('ab');
+  const edited = full.slice(0, 10) + 'ab' + full.slice(12);
+  await js(`{
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      if (JSON.parse(args[1].body).action !== 'input.text') return original(...args);
+      window.fetch = original;
+      const response = await original(...args);
+      await new Promise(resolve => { window.finishPaste = resolve; });
+      return response;
+    };
+    true;
+  }`);
+  await click('#keyboard button');
+  await waitFor('!!window.finishPaste');
+  assert.deepEqual(await probe(10, 12, 'abc'), blocked, 'Overflow during pending Send');
+  await js('finishPaste(); delete window.finishPaste');
+  await expect('input.text', {text:edited});
+  assert.equal(await js("$('#text').value"), edited, 'Late reply erased the draft');
+  assert(await js("!textWaiting && sendText.disabled && $('#text-limit').textContent.includes('Nothing added')"),
+    'Late reply cleared the warning');
+  await js("$('#keyboard').requestSubmit()");
+  assert.deepEqual(calls, [], 'Late reply allowed another Send');
+  await correction('cd');
+  await click('#keyboard button');
+  await expect('input.text', {text:full.slice(0, 10) + 'cd' + full.slice(12)});
+  assert(await js("!$('#text').value"), 'Fresh Send not acknowledged');
+  assert.deepEqual(calls, [], 'Unexpected input after correction');
+  console.log('Synthetic paste boundaries, selection, correction and delayed reply passed');
+}
+
 async function textAcknowledgements(js, click, waitFor, expect) {
   // The earlier blur case invalidated the playback view.
   await js('refresh()');
@@ -841,6 +921,7 @@ async function run() {
   await textAcknowledgements(js, click, waitFor, expect);
   await actionResults(js, click, waitFor, expect);
   await textLimit(wc, js, click, waitFor, expect, enter);
+  await pasteLimit(js, click, waitFor, expect);
   win.setContentSize(360, 740);
   await waitFor('innerWidth === 360');
   await click('[data-key=BackSpace]');

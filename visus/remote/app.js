@@ -406,8 +406,12 @@ function textOverflow(blocked) {
 }
 
 $('#text').addEventListener('beforeinput', event => {
-  if (!event.cancelable || event.isComposing || event.inputType !== 'insertText' ||
-      typeof event.data !== 'string') return;
+  if (!event.cancelable || event.isComposing || typeof event.data !== 'string') return;
+  // Only count the supplied paste text. Line breaks may be normalized
+  // before insertion into a single-line field.
+  const singleLinePaste = event.inputType === 'insertFromPaste' &&
+    !/[\r\n\v\f\u0085\u2028\u2029]/.test(event.data);
+  if (event.inputType !== 'insertText' && !singleLinePaste) return;
   // Native maxlength can silently keep only a prefix, or emit no input
   // event at all. The selection and string lengths both use UTF-16 units.
   const field = event.currentTarget;
