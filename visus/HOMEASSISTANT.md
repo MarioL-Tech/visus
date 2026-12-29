@@ -21,11 +21,35 @@ entity state but not the configured URL, including on the event stream.
 
 HTTPS with a trusted certificate matching the hostname is required. Plain HTTP, redirects, URL credentials, paths and query strings are unsupported. A reverse proxy must pass `/api/websocket` upgrades and `/api/services/` requests. Do not disable certificate validation to work around an untrusted CA. A private endpoint is sufficient; this integration needs no inbound firewall opening.
 
-If another app covers the panel or Core disconnects, open device actions close. Wait for a fresh device
-list, then select the action again. A refreshed list can reorder devices
+If another app covers the panel or Core disconnects, open device actions close.
+Wait for a fresh device list and check the state before deciding what to do.
+A refreshed list can reorder devices
 without changing the selection. A different server address, device name,
 room, availability or action list closes the menu instead. This checks
 what the TV last displayed, not the physical identity of a device.
+
+## Checking a Toggle
+
+For a light or switch, check the entity ID above the actions, especially
+when names repeat. **Toggle** reverses the state at execution; it does not
+request a specific on/off value. After OK, **Last Toggle** follows that ID,
+not the cursor. It keeps the original name, room and last reported state
+from before the request. Long labels can be shortened on screen.
+
+- **Command accepted** means the service returned HTTP 200 through Core.
+  **HA reports** is a separate reading from Core’s cache. It may still show
+  the old value or reflect someone else’s action. Neither proves what
+  happened at the device.
+- **Result unknown** means the command may have acted. Check the device or
+  Home Assistant. Do not Toggle again to test it.
+- **Comparison interrupted** means the TV stopped comparing this request
+  with the list, for example after a failed refresh, observed disconnect,
+  rename, room change or disappearance. A matching row returning does not
+  restart the comparison. Check the current list separately. Changes between
+  refreshes, including a reconnect or reuse of the same ID, can go unseen.
+
+The next deliberate Toggle replaces this result. Opening server settings or
+leaving the panel clears it, not any command already sent.
 
 ## Security and API
 

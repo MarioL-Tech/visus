@@ -16,6 +16,10 @@ FocusScope {
     onCoreOnlineChanged: {
         if (!coreOnline) {
             rosterReady = false
+            if (lastToggle) {
+                comparisonLost = true
+                if (client?.toggle && client.sent) toggleReceipt = unknownToggle
+            }
             if (client) client.discard = true
         }
     }
@@ -154,9 +158,38 @@ FocusScope {
         }
     }
 
+    // The last Toggle belongs to this visit, not to the highlighted row.
+    // A receipt and a later cache observation are independent evidence.
+    property var lastToggle: null
+    property string toggleReceipt: ""
+    property string reportedState: ""
+    property bool comparisonLost: false
+    readonly property string unknownToggle: "Result unknown · Check the device"
+
+    function observeToggle(reply) {
+        const original = lastToggle
+        if (!original || comparisonLost) return
+        const matches = reply.entities.filter(e => e?.entity_id === original.id)
+        const row = matches[0]
+        if (reply.connected !== true || reply.url !== original.url || matches.length !== 1 ||
+                row.available !== true || row.name !== original.name || row.room !== original.room ||
+                !Array.isArray(row.actions) || !row.actions.includes("Toggle") ||
+                !["on", "off"].includes(row.state)) {
+            comparisonLost = true
+            return
+        }
+        reportedState = row.state
+    }
+
     property var client: null
-    function release(call) {
+    function release(call, normal = false) {
         if (client !== call) return
+        const received = normal && !call.discard && call.replies === 1 && call.hasSnapshot
+        if (call.toggle) {
+            toggleReceipt = !call.sent ? "Not sent" : received ? "Command accepted" : unknownToggle
+        } else if (lastToggle && call.action === "status" && !received) {
+            comparisonLost = true
+        }
         client = null
         call.payload = null
         call.destroy()
@@ -166,6 +199,17 @@ FocusScope {
         const call = coreClient.createObject(view)
         call.action = action
         call.payload = payload ?? null
+        if (action === "control" && payload.command === "Toggle" &&
+                /^(light|switch)\./.test(payload.entity_id) && device?.entity_id === payload.entity_id) {
+            call.toggle = true
+            lastToggle = { id: payload.entity_id, name: device.name, room: device.room,
+                url: snapshot.url, before: ["on", "off"].includes(device.state) ? device.state : "unknown" }
+            comparisonLost = snapshot.connected !== true || !device.available ||
+                !["on", "off"].includes(device.state)
+            reportedState = ""
+            toggleReceipt = "Sending…"
+            notice = ""
+        }
         call.approval = approval
         call.stdinEnabled = !!approval || !!call.payload
         call.command = ["visusctl", "ha." + action]
@@ -175,12 +219,24 @@ FocusScope {
     }
     function receive(call, line) {
         if (client !== call || !call.sent || call.discard || !coreOnline) return
+        call.replies++
         let reply
-        try { reply = JSON.parse(line) } catch (_) { notice = "Invalid Core response"; return }
-        if (reply.error || !Array.isArray(reply.entities)) {
-            notice = reply.error || "Cannot read Home Assistant status"
+        try { reply = JSON.parse(line) } catch (_) {
+            if (!call.toggle) notice = "Invalid Core response"
             return
         }
+        if (reply?.error || !Array.isArray(reply?.entities)) {
+            if (!call.toggle) notice = reply?.error || "Cannot read Home Assistant status"
+            return
+        }
+        call.hasSnapshot = typeof reply.connected === "boolean" && typeof reply.url === "string" &&
+            typeof reply.message === "string" && !("error" in reply)
+        if (call.toggle && reply.url !== lastToggle.url) {
+            comparisonLost = true
+            call.hasSnapshot = false
+        }
+        if (call.toggle && !call.hasSnapshot) return
+        observeToggle(reply)
         const previous = entries[list.currentIndex - 2]?.entity_id
         const oldRoom = rooms[room]
         const oldDevice = device
@@ -201,7 +257,7 @@ FocusScope {
                 oldDevice?.room !== device.room || oldDevice?.available !== device.available ||
                 oldActions !== JSON.stringify(actions))) selectedId = ""
         if (call.action === "configure") finishEditing()
-        notice = call.action === "control" ? "Command accepted" : ""
+        notice = call.action === "control" && !call.toggle ? "Command accepted" : ""
     }
     Component {
         id: coreClient
@@ -210,6 +266,9 @@ FocusScope {
             property bool discard: false
             property bool waiting: true
             property bool sent: false
+            property bool toggle: false
+            property int replies: 0
+            property bool hasSnapshot: false
             property string action
             property var payload: null
             property var approval: null
@@ -250,9 +309,9 @@ FocusScope {
             onExited: (code, status) => {
                 if (view.client !== call) return
                 if (waiting && approval) { approval.refuse(); return }
-                if (!discard && (code !== 0 || status !== 0) && !view.notice)
+                if (!toggle && !discard && (code !== 0 || status !== 0) && !view.notice)
                     view.notice = "Cannot reach Visus Core"
-                view.release(call)
+                view.release(call, code === 0 && status === 0)
             }
         }
     }
@@ -291,6 +350,7 @@ FocusScope {
         list.currentIndex = index
         if (index === 0) {
             if (client) release(client) // A previous status cannot replace the form.
+            lastToggle = null // Setup can replace the account even at the same address.
             editing = true
             address.text = snapshot.url || "https://"
             focusField(0)
@@ -303,7 +363,8 @@ FocusScope {
     function activate(localKey = false) {
         if (!coreOnline) return
         if (client) {
-            if (!saveHold) notice = "Please try again in a moment"
+            if (!saveHold && !client.toggle)
+                notice = lastToggle ? "Request in progress" : "Please try again in a moment"
             return
         }
         if (editing) {
@@ -375,6 +436,12 @@ FocusScope {
         textFormat: Text.PlainText; elide: Text.ElideRight
     }
     Caption { x: 98; y: 74; text: "Smart Home"; font.pixelSize: Appearance.px(58); font.weight: Font.DemiBold }
+    Caption {
+        x: 610; y: 96; width: 1200; color: Appearance.muted
+        visible: !!view.device?.actions?.includes("Toggle")
+        text: visible ? view.selectedId + "   ·   " + (view.device?.room ?? "") : ""
+        elide: Text.ElideMiddle
+    }
     Caption {
         x: 100; y: 176; width: 1720; color: Appearance.muted
         text: view.editing ? "Home Assistant   ·   Use a trusted HTTPS server and a dedicated account" :
@@ -484,9 +551,36 @@ FocusScope {
         visible: view.keyboardField === 1
         onFinished: { view.keyboardField = -1; view.focusField(1) }
     }
+    Item {
+        id: toggleResult
+        visible: !!view.lastToggle && !view.editing
+        x: 95; y: 896; width: 1720; height: 94
+        Caption {
+            id: toggleId
+            width: 800; elide: Text.ElideMiddle; font.bold: true
+            text: "Last Toggle   ·   " + (view.lastToggle?.id ?? "")
+        }
+        Caption {
+            id: toggleName
+            x: 820; width: 450
+            text: view.lastToggle?.name ?? ""
+        }
+        Caption {
+            id: toggleRoom
+            x: 1290; width: 430
+            text: view.lastToggle?.room ?? ""
+        }
+        Caption {
+            id: toggleOutcome
+            y: 46; width: parent.width; font.pixelSize: Appearance.px(30)
+            text: view.toggleReceipt + "    ·    Before: " + (view.lastToggle?.before ?? "") +
+                  "    ·    " + (view.comparisonLost ? "Comparison interrupted" :
+                      view.reportedState ? "HA reports: " + view.reportedState : "Awaiting report")
+        }
+    }
     Caption {
         id: footer
-        x: 95; y: 937; width: 1720; color: Appearance.accent
+        x: 95; y: toggleResult.visible ? 997 : 937; width: 1720; color: Appearance.accent
         visible: view.keyboardField < 0
         text: !view.coreOnline ? "Waiting for Visus Core · Back to cancel" :
               view.notice || (view.editing && view.localKeyRequired && view.field === 3 ?
