@@ -644,6 +644,85 @@ async function textAcknowledgements(js, click, waitFor, expect) {
   await js('delete window.textPlayer');
 }
 
+// Forget removes local access. It cannot recall the Right already received
+// by the fixture, and says nothing about revocation on the TV.
+async function forgetPairing(win, js, click, waitFor, expect) {
+  const paired = `token && localStorage.getItem(storageKey) === token &&
+    $('#pair').hidden && !$('main').hidden && !$('#power').hidden && !$('#device-id').hidden`;
+  const forgotten = `!token && localStorage.getItem(storageKey) === null &&
+    !$('#pair').hidden && $('main').hidden && $('#power').hidden &&
+    $('#device-id').hidden && !$('#device-id').textContent && !$('#text').value &&
+    !pending.length && !textWaiting && $('#status').textContent === 'Not paired'`;
+  await win.loadURL(origin + '/?forget=1#pair=forget-fixture');
+  await waitFor('!pairing && !checking && !!mediaView');
+  assert.deepEqual(calls.shift(), ['/api/v1/pair', null, {code:'forget-fixture'}]);
+  await expect('remote.state');
+  for (const accept of [false, true]) {
+    assert(await js(paired), 'Forget needs visible paired controls');
+    assert.deepEqual(calls, [], 'Unexpected input before Forget');
+    // Hold only the intercepted Right reply, never a periodic state read.
+    await js(`{
+      Object.defineProperty(navigator, 'onLine', {value:true, configurable:true});
+      const original = window.fetch;
+      window.fetch = async (url, options) => {
+        const body = url === '/api/v1/action' && JSON.parse(options.body);
+        if (body.action !== 'input.key' || body.data.key !== 'Right') return original(url, options);
+        window.fetch = original;
+        const reply = await original(url, options);
+        await new Promise(resolve => { window.releaseRight = resolve; });
+        return reply;
+      };
+      $('#remote [data-key=Right]').click();
+    }`);
+    await waitFor('!!window.releaseRight && busy');
+    await click('[data-panel=touch]');
+    await js(`{
+      const edit = text => {
+        $('#text').value = text;
+        $('#text').dispatchEvent(new Event('input', {bubbles:true}));
+      };
+      edit('Orbit');
+      $('#keyboard button').click();
+      $('[data-key=BackSpace]').click();
+      edit('Comet');
+    }`);
+    const queued = `busy && textWaiting && pending.length === 2 &&
+      pending[0].action === 'input.text' && pending[0].data.text === 'Orbit' &&
+      pending[1].action === 'input.key' && pending[1].data.key === 'BackSpace' &&
+      $('#text').value === 'Comet'`;
+    assert(await js(queued), 'Missing queued text, Backspace or newer draft');
+    assert.equal(await js(`(() => {
+      let prompts = 0;
+      window.confirm = () => { prompts++; return ${accept}; };
+      try { $('#forget').click(); } finally { delete window.confirm; }
+      return prompts;
+    })()`), 1, 'Expected one Forget confirmation');
+    assert(await js(accept ? forgotten : paired), 'Wrong access before Right settled');
+    assert(await js(accept ? 'busy' : queued), 'Forget disturbed the issued command or Cancel lost input');
+    assert.equal(calls.length, 1, 'Only Right should have reached the fixture');
+    await js('releaseRight(); delete window.releaseRight');
+    await expect('input.key', {key:'Right'});
+    if (!accept) {
+      await expect('input.text', {text:'Orbit'});
+      await expect('input.key', {key:'BackSpace'});
+      assert(await js("$('#text').value === 'Comet'"), 'Late acknowledgement erased newer draft');
+    }
+    assert(await js(accept ? forgotten : paired), 'Late reply changed local access');
+    assert(await js('!pending.length && !textWaiting'), 'Input still reserved after settlement');
+    assert.deepEqual(calls, [], 'Unexpected dispatch after Right settled');
+
+    const loaded = require('node:events').once(win.webContents, 'did-finish-load');
+    win.reload();
+    await loaded;
+    await waitFor('!checking && !busy');
+    if (!accept) await expect('remote.state');
+    assert(await js(accept ? forgotten : paired), 'Reload changed local access');
+    assert(await js("!$('#text').value && !pending.length && !textWaiting"), 'Reload restored draft or queue');
+    assert.deepEqual(calls, [], 'Unexpected dispatch on reload');
+  }
+  console.log('Cancel preserved queued input; Forget cleared access and queue through late reply and reload');
+}
+
 async function run() {
   const s = session.fromPartition('visus-test');
   s.protocol.handle('https', serve);
@@ -1351,6 +1430,9 @@ async function run() {
   await waitFor('!pairing');
   assert.deepEqual(calls.shift(), ['/api/v1/pair', null, { code: 'expired' }]);
   assert(await js('$("#status").textContent.includes("expired")'));
+  // The simulated 401 above is separate from choosing Forget while paired.
+  revoked = false;
+  await forgetPairing(win, js, click, waitFor, expect);
   console.log('Visus remote checks passed');
 }
 app.whenReady().then(run).then(() => app.quit(), error => { console.error(error); app.exit(1); });
