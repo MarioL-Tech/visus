@@ -219,6 +219,58 @@ async function launchRepeats(wc, js, click, waitFor, expect, enter) {
   console.log('Delayed and missing launches ignored held Enter; fresh key and pointer passed');
 }
 
+async function youtubeRoutes(wc, js, click, waitFor, expect, enter) {
+  const activate = async selector => {
+    if (selector) await js("$('" + selector + "').focus()");
+    await enter('keyDown');
+    await enter('keyUp');
+  };
+  wc.debugger.attach();
+  try {
+    await click('[data-panel=apps]');
+    await js("scrollTo(0, 0); $('[data-app=jellyfin]').focus()");
+    for (const type of ['rawKeyDown', 'keyUp'])
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {type, key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+    await waitFor("document.activeElement === $('[data-app=youtube]') && document.activeElement.matches(':focus-visible')");
+    const help = await js(`(() => {
+      const note = $('#youtube-help'), box = note.getBoundingClientRect();
+      const buttons = [...document.querySelectorAll('#apps button')];
+      const fits = buttons.every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44 && rect.top > box.bottom && rect.bottom <= innerHeight &&
+          button.scrollWidth <= button.clientWidth &&
+          document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button;
+      });
+      return {text:note.innerText, visible:fits && box.top >= 0 && box.height > 0 &&
+        note.scrollWidth <= note.clientWidth && document.documentElement.scrollWidth <= innerWidth};
+    })()`);
+    assert(help.visible, 'YouTube guidance and app buttons must fit the small phone');
+    assert.match(help.text, /official app.*TV’s setting.*Remote.*arrows and OK.*Apps → YouTube on the TV/);
+    const {nodes} = await wc.debugger.sendCommand('Accessibility.getFullAXTree');
+    const shortcut = nodes.find(n => n.role?.value === 'button' && n.name?.value === 'YouTube');
+    assert.equal(shortcut?.description?.value, help.text, 'Missing YouTube shortcut description');
+    assert.deepEqual(calls, [], 'Opening Apps or focusing YouTube sent a command');
+    await activate();
+    await expect('app.launch', {id:'youtube'});
+    assert(await js("$('#apps').hidden && !$('#remote').hidden"), 'Launch should return to Remote');
+    assert.deepEqual(calls, [], 'Direct shortcut dispatched another command');
+
+    // The TV decides where these keys land. No fixed sequence selects a provider.
+    await click('[data-panel=apps]');
+    await activate('[data-panel=remote]');
+    assert(await js("!$('#remote').hidden && !$('#youtube-help').getClientRects().length"));
+    assert.deepEqual(calls, [], 'Switching panels must not launch an app');
+    for (const key of ['Right', 'Return']) {
+      await activate('#remote [data-key=' + key + ']');
+      await expect('input.key', {key});
+      assert.deepEqual(calls, [], 'Navigation must send only the selected key');
+    }
+  } finally {
+    wc.debugger.detach();
+  }
+  console.log('YouTube shortcut and TV navigation stayed distinct with keyboard guidance at 320px');
+}
+
 async function enterActivations(wc, js, click, waitFor, expect, enter) {
   wc.debugger.attach();
   for (const [id, key] of [['remote', 'Back'], ['remote', 'Return'], ['touch', 'Return']]) {
@@ -979,7 +1031,8 @@ async function run() {
   }
   for (const [width, height] of [[320, 568], [390, 844], [360, 740]]) {
     win.setContentSize(width, height);
-    await waitFor('innerWidth === ' + width);
+    await waitFor('innerWidth === ' + width + ' && innerHeight === ' + height);
+    if (width === 320) await youtubeRoutes(wc, js, click, waitFor, expect, enter);
     assert(await js(`[...document.querySelectorAll('#remote button')].every(button => {
       const box = button.getBoundingClientRect();
       const hit = document.elementFromPoint(box.x + box.width/2, box.y + box.height/2);
