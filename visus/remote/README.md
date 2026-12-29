@@ -73,15 +73,32 @@ use its reply. The remote drops waiting input without resending the
 command. Check the TV and the focused field before sending a kept draft
 or tapping another control. A status refresh is not a receipt.
 
+## Updating the phone remote
+
+**Before reloading**, keep the remote open and the TV field focused
+until **Sending** ends. Check the TV. If the result is unclear, postpone
+the update. Never resend to test. Save any unsent draft separately.
+Closing can lose the draft or drop queued input, but cannot recall a
+sent command.
+
+Once the updated TV is reachable, close all remote tabs and installed
+app windows. Reopen online at the same trusted address in the same
+paired browser profile or installed app. Do not use **Forget pairing**,
+clear site data or reinstall to update.
+
+**Check connection** refreshes TV status without retrying a command or
+updating the page. A new cache doesn't replace an open page. An installed
+app may resume an old window, and offline files may be out of date.
+Cache 33 already checked typed text and single-line pastes for overflow
+when the browser reported them. Cache 34 added the TV cursor note.
+Seeing it doesn't prove all the scripts updated.
+
 ## Playback controls after an update
 
-If asked to reload, reconnect to the TV, close old remote tabs and reopen
-the remote at the same trusted address. You don't need to pair again.
 Older TV software cannot verify which player a tap was meant for, so
 the six playback buttons stay dimmed until the TV is updated.
 
 If controls change during a press, release and check the TV before acting.
-**Check connection** updates the remote without retrying the command.
 
 **Control unavailable** means the TV could not safely send that command.
 Use the app's own controls. **Playback result unknown** means the player
