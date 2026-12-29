@@ -23,9 +23,9 @@ command and you haven't edited the draft since sending. That reply does
 not confirm that the text appeared in the TV app. If the reply is missing
 or unclear, check the TV and the focused field before tapping
 **Send** again. The separate **Enter** button sends a key to the TV,
-not the text in the draft. With a keyboard focused on **Remote → OK**
+not the text in the draft. With a keyboard focused on **Back**, **Remote → OK**
 or **Touch & type → Enter**, release Enter and press again to send
-another key. Holding it does not repeat either button. With the touchpad
+another key. Holding it does not repeat these buttons. With the touchpad
 focused, press Enter once per click. Sliding still moves the pointer.
 
 The phone field holds 256 UTF-16 units (some symbols count as two).

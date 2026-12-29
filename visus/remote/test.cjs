@@ -219,17 +219,17 @@ async function launchRepeats(wc, js, click, waitFor, expect, enter) {
   console.log('Delayed and missing launches ignored held Enter; fresh key and pointer passed');
 }
 
-async function returnKeys(wc, js, click, waitFor, expect, enter) {
+async function enterActivations(wc, js, click, waitFor, expect, enter) {
   wc.debugger.attach();
-  for (const id of ['remote', 'touch']) {
+  for (const [id, key] of [['remote', 'Back'], ['remote', 'Return'], ['touch', 'Return']]) {
     await click('[data-panel=' + id + ']');
-    const selector = '#' + id + ' [data-key=Return]';
+    const selector = key === 'Back' ? 'button[data-key=Back]' : '#' + id + ' [data-key=Return]';
     await js("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
     const box = await js("$('" + selector + "').getBoundingClientRect().toJSON()");
     const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
     for (const type of ['mouseDown', 'mouseUp'])
       wc.sendInputEvent({type, x, y, button:'left', clickCount:1});
-    await expect('input.key', {key:'Return'});
+    await expect('input.key', {key});
     await waitFor("document.hasFocus() && document.activeElement === $('" + selector + "')");
     assert.deepEqual(calls, []);
 
@@ -255,24 +255,24 @@ async function returnKeys(wc, js, click, waitFor, expect, enter) {
     await waitFor('!!window.finishReturn');
     await enter('keyDown', true);
     await waitFor('returnRepeats === 1');
-    assert(await js('busy && !pending.length && returnClicks === 1'), id);
+    assert(await js('busy && !pending.length && returnClicks === 1'), 'Queued repeat on ' + selector);
     await js('finishReturn(); delete window.finishReturn');
-    await expect('input.key', {key:'Return'});
+    await expect('input.key', {key});
     await enter('keyDown', true);
     await enter('keyUp');
     await waitFor('returnRepeats === 2 && !busy');
-    assert.equal(await js('returnClicks'), 1, id);
+    assert.equal(await js('returnClicks'), 1, 'Repeated click on ' + selector);
     assert.deepEqual(calls, []);
 
     await enter('keyDown');
     await enter('keyUp');
-    await expect('input.key', {key:'Return'});
+    await expect('input.key', {key});
     await click(selector); // Detail-zero activation without keydown.
-    await expect('input.key', {key:'Return'});
+    await expect('input.key', {key});
     assert.deepEqual(calls, []);
   }
   wc.debugger.detach();
-  console.log('OK and Touch Enter ignored repeats before and after the reply');
+  console.log('Back, OK and Touch Enter ignored repeats before and after the reply');
 }
 
 async function textSubmissions(wc, js, click, waitFor, expect, enter) {
@@ -830,7 +830,7 @@ async function run() {
     await click(button);
     await check();
   }
-  await returnKeys(wc, js, click, waitFor, expect, enter);
+  await enterActivations(wc, js, click, waitFor, expect, enter);
   await click('[data-panel=touch]');
   await js(`$('#text').value='München'; $('#keyboard').requestSubmit()`);
   await expect('input.text', { text: 'München' });
